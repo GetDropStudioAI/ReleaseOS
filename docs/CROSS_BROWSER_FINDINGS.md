@@ -68,6 +68,20 @@ Evidence: run 46187242795. Edge's job was not read.
 - **`deployments.spec.ts:61` light: not diagnosed.** The chart's hover readout kept its placeholder after `hover()`; the line was never reached on macOS before because the test timed out first. Dark passed. The spec now moves across two points of the chart, as a pointer does. The cause (a single move lost when the page scrolls the chart into view) is a guess.
 - Not re-run on the runners: the limit was two reads of the cross-browser run, both used. **The `modules` fix (both engines) and the hover change are therefore unverified on macOS.** Firefox's `releases:119` is confirmed fixed by the second run.
 
+### Third run (476cbff, 2026-11-28 21:41 UTC; dispatched by someone else, not me)
+
+Evidence: run 46192853941.
+
+| Engine | Result |
+|---|---|
+| msedge on windows-latest | **341 passed, 0 failed** (31 min). Second green Edge run |
+| webkit on macos-latest | **341 passed, 1 failed** (32 min): `deployments.spec.ts:61` (light) |
+| firefox on macos-latest | not read when this was written (still running) |
+
+- `modules:68` passed on WebKit (the user-scoping fix works there), and so did the hover step (`deployments:61` got past it).
+- **`deployments:61` light: a budget, found in the trace.** The test hit its 150 s limit at the `focus` call. The trace (`artifact playwright-webkit`) shows every step slow on this run, not one stuck: typing an email 4.7 s, a click 8 s, a page 2 to 5 s, a hover 6 s, 154 s in steps over 2 s in all. The same test takes about 21 s on Linux WebKit, where it passes 4 of 4 here (a Linux WebKit was installed in the container for this). The macOS runner was starved. Budget 300 s. This also suggests the earlier "hover readout unchanged" failure was the same slowness; the second hover is kept because it costs nothing, but nothing shows it was needed.
+- **Linux WebKit now runs in the container** (`npx playwright install webkit` and `npx playwright install-deps webkit`, as root). It is not Safari, and it did not reproduce any macOS failure, but it runs `E2E_CROSS_BROWSER=1 npx playwright test --project=webkit`.
+
 ### What stays unverified
 
 The session fix, the `connectors` budget and the `ai-inventory` change were run on Chromium only. The only evidence for the other engines is the cross-browser run, so the plan is a run on the final commit. Safari itself is covered by `docs/SAFARI_CHECKLIST.md`, which never blocks a build.

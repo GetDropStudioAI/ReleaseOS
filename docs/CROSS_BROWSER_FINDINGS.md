@@ -22,7 +22,7 @@ Evidence: Cross-browser run 46097892473 (schedule, 2026-11-28 02:24 UTC) on `mai
 |---|---|---|---|
 | chromium (per-PR gate, not in this workflow) | | | full local run: 340 passed, then one spec (`ai-inventory`) failed on a loading race and was fixed: 5 of 5 pass; 341 tests in all |
 | msedge on windows-latest | 339 passed, **1 failed** | **340 passed, 0 failed** (39 min) | |
-| firefox on macos-latest | 337 passed, **3 failed** | 339 passed, **1 failed**: `releases.spec.ts:119` (35 min) | session race fixed in the app, see below |
+| firefox on macos-latest | 337 passed, **3 failed** | 339 passed, **1 failed**: `releases.spec.ts:119` (35 min) | second run at b53abcc: 340 passed, **1 failed** (`modules:68`, my regression, fixed in 5994f31; `releases:119` passed) |
 | webkit on macos-latest | 318 passed, 5 skipped, **17 failed** | 339 passed, **1 failed**: `connectors.spec.ts:9` (44 min) | second run at b53abcc: 339 passed, **2 failed** (`deployments:61` light, `modules:68`); fixes below, not run on macOS |
 
 So on the branch run Edge is green, Firefox and WebKit each have one failure, and no spec skips for a browser. **No engine has yet had a fully green run**; the last two fixes below are only verified on Chromium.
@@ -57,15 +57,16 @@ Also fixed on the way: `ai-inventory.spec.ts` `openInventory` waited for "the ta
 
 ### Second branch run (b53abcc, 2026-11-28 20:36 UTC)
 
-Evidence: run 46187242795. Edge and Firefox are not read here (Firefox's job result was not needed to see the cause below: its one failure on the first run, `releases:119`, is the session race, which this commit also fixes).
+Evidence: run 46187242795. Edge's job was not read.
 
 | Engine | Result |
 |---|---|
+| firefox on macos-latest | 340 passed, **1 failed** (46 min): `modules.spec.ts:68`, the regression below. **`releases:119` passed**, so the session fix works on a real Firefox |
 | webkit on macos-latest | 339 passed, **2 failed** (33 min): `deployments.spec.ts:61` (light) and `modules.spec.ts:68`. `connectors:9` passed with its new budget |
 
 - **`modules.spec.ts:68`: a regression I introduced, now fixed.** The spec signs two roles into the same tab in turn. The tab-scoped copy of unsaved state from the session fix was keyed by tab only, so the second person started on the first person's last page (the artifact snapshot shows "Teams & settings" instead of Releases). That is also a leak of the first person's unsaved route and drafts to the next person. The copy now carries the user's id and is applied, and deleted, only for that user. New spec in `session.spec.ts` (two people, one tab, saves refused). It would have been caught on Chromium had the full suite been re-run after the first spec existed; the spec that did exercise it (`modules`) simply passed there because the saves landed in time. Lesson recorded in Q-150b.
 - **`deployments.spec.ts:61` light: not diagnosed.** The chart's hover readout kept its placeholder after `hover()`; the line was never reached on macOS before because the test timed out first. Dark passed. The spec now moves across two points of the chart, as a pointer does. The cause (a single move lost when the page scrolls the chart into view) is a guess.
-- Not re-run on the runners: the user's limit was two reads of the cross-browser run, both used. **The result of these three fixes on macOS WebKit is therefore unverified**, and so is Firefox's `releases:119` on the runner.
+- Not re-run on the runners: the limit was two reads of the cross-browser run, both used. **The `modules` fix (both engines) and the hover change are therefore unverified on macOS.** Firefox's `releases:119` is confirmed fixed by the second run.
 
 ### What stays unverified
 

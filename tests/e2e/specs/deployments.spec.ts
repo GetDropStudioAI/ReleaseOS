@@ -111,7 +111,10 @@ for (const scheme of ['light', 'dark'] as const) {
       await expect(page.getByText('Rollback threshold 0.5%')).toBeVisible()
       await expect(page.getByText('Rollback threshold 300 ms')).toBeVisible()
       const plot = page.locator('.dp-plot').first()
+      // A person's pointer crosses the chart; one Playwright hover is a single move, which WebKit on macOS lost once (light theme, REOS-152: the readout kept its
+      // placeholder), probably because the page scrolled the chart into view just before. Two moves to different points are what the handler is built for. Cause not confirmed.
       await plot.locator('rect').hover()
+      await plot.locator('rect').hover({ position: { x: 60, y: 25 } })
       await expect(page.locator('.dp-readout').first()).toContainText(/\d\d:\d\d:\d\d UTC · Canary · v3\.18\.0 0\.\d+% · Stable 0\.\d+% · threshold 0\.5%/)
       await page.mouse.move(0, 0)
       await plot.focus()

@@ -63,7 +63,7 @@ export default function App() {
   if (me === undefined) return <Starting />
   if (me === null) return <SignIn onDone={refresh} />
   if (!isKnownPath(window.location.pathname)) return <NotFound path={window.location.pathname} />
-  return <WorkspaceGate me={me} onMe={setMe}><SessionProvider enabled><Signed me={me} onSignedOut={() => setMe(null)} onStopped={() => setStopped(true)} /></SessionProvider></WorkspaceGate>
+  return <WorkspaceGate me={me} onMe={setMe}><SessionProvider enabled userId={me.id}><Signed me={me} onSignedOut={() => setMe(null)} onStopped={() => setStopped(true)} /></SessionProvider></WorkspaceGate>
 }
 
 function Signed({ me, onSignedOut, onStopped }: { me: Me; onSignedOut: () => void; onStopped: () => void }) {

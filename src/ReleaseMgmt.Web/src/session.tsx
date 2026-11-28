@@ -29,11 +29,16 @@ let memoryId: string | undefined
  * keepalive; the next page's GET can arrive before that PUT lands (seen on Firefox on a macOS runner: a filter typed a moment before a reload came back empty and the
  * new page then saved the empty state over it). The next page applies this copy over what the server returned and saves it again. Cleared once a save succeeds.
  */
-interface Pending { schemaVersion: number; activeTrainId: string | null; ui: unknown }
+interface Pending { userId: string; schemaVersion: number; activeTrainId: string | null; ui: unknown }
 const pendingKey = (id: string) => `reos.session.pending.${id}`
-function readPending(id: string): Pending | null {
-  try { const raw = window.sessionStorage.getItem(pendingKey(id)); return raw ? JSON.parse(raw) as Pending : null }
-  catch (e) { console.warn('Could not read the unsaved session state', e); return null }
+/** Only for the person who left it: a tab can sign out and in as someone else, and their unsaved route and drafts must never reach the next person. */
+function readPending(id: string, userId: string): Pending | null {
+  try {
+    const raw = window.sessionStorage.getItem(pendingKey(id))
+    const p = raw ? JSON.parse(raw) as Pending : null
+    if (p && p.userId !== userId) { window.sessionStorage.removeItem(pendingKey(id)); return null }
+    return p
+  } catch (e) { console.warn('Could not read the unsaved session state', e); return null }
 }
 function writePending(id: string, p: Pending | null) {
   try { if (p) window.sessionStorage.setItem(pendingKey(id), JSON.stringify(p)); else window.sessionStorage.removeItem(pendingKey(id)) }
@@ -68,7 +73,7 @@ export function useDraft<T>(key: string): [T | undefined, (v: T | undefined) => 
   return [s.draft<T>(key), (v: T | undefined) => s.setDraft(key, v)]
 }
 
-export function SessionProvider({ enabled, children }: { enabled: boolean; children: ReactNode }) {
+export function SessionProvider({ enabled, userId, children }: { enabled: boolean; userId: string; children: ReactNode }) {
   const id = useMemo(clientId, [])
   const ui = useRef<Ui>(empty())
   const activeTrainId = useRef<string | null>(null)
@@ -95,11 +100,11 @@ export function SessionProvider({ enabled, children }: { enabled: boolean; child
 
   const touch = useCallback(() => {
     dirty.current = true
-    writePending(id, { schemaVersion: SCHEMA_VERSION, activeTrainId: activeTrainId.current, ui: ui.current })
+    writePending(id, { userId, schemaVersion: SCHEMA_VERSION, activeTrainId: activeTrainId.current, ui: ui.current })
     window.clearTimeout(timer.current)
     timer.current = window.setTimeout(() => save(), DEBOUNCE_MS)
     bump(n => n + 1)
-  }, [save, id])
+  }, [save, id, userId])
 
   useEffect(() => {
     if (!enabled) { setReady(false); return }
@@ -109,7 +114,7 @@ export function SessionProvider({ enabled, children }: { enabled: boolean; child
       .catch(e => { if (!(e instanceof ApiError && e.status === 404)) console.warn('Could not load saved session state', e) })
       .finally(() => {
         if (!live) return
-        const p = readPending(id)   // newer than the server's copy when the last page left before its PUT landed
+        const p = readPending(id, userId)   // newer than the server's copy when the last page left before its PUT landed
         if (p) {
           ui.current = migrate(p.schemaVersion, p.ui); activeTrainId.current = p.activeTrainId; dirty.current = true
           setRestored(ui.current.route?.workspace === (currentWorkspace() ?? undefined) ? ui.current.route : undefined)
@@ -118,7 +123,7 @@ export function SessionProvider({ enabled, children }: { enabled: boolean; child
         bump(n => n + 1); setReady(true)
       })
     return () => { live = false }
-  }, [enabled, id, save])
+  }, [enabled, id, userId, save])
 
   useEffect(() => {
     const flush = () => { window.clearTimeout(timer.current); save(true) }

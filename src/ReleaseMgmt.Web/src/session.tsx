@@ -24,6 +24,22 @@ function clientId(): string {
 }
 let memoryId: string | undefined
 
+/**
+ * Changes not yet confirmed saved, kept in this tab's sessionStorage as well as sent to the server. A save is debounced and, when the page goes away, sent with
+ * keepalive; the next page's GET can arrive before that PUT lands (seen on Firefox on a macOS runner: a filter typed a moment before a reload came back empty and the
+ * new page then saved the empty state over it). The next page applies this copy over what the server returned and saves it again. Cleared once a save succeeds.
+ */
+interface Pending { schemaVersion: number; activeTrainId: string | null; ui: unknown }
+const pendingKey = (id: string) => `reos.session.pending.${id}`
+function readPending(id: string): Pending | null {
+  try { const raw = window.sessionStorage.getItem(pendingKey(id)); return raw ? JSON.parse(raw) as Pending : null }
+  catch (e) { console.warn('Could not read the unsaved session state', e); return null }
+}
+function writePending(id: string, p: Pending | null) {
+  try { if (p) window.sessionStorage.setItem(pendingKey(id), JSON.stringify(p)); else window.sessionStorage.removeItem(pendingKey(id)) }
+  catch (e) { console.warn('Could not keep the unsaved session state in this tab', e) }   // storage blocked or full: the server copy is still sent
+}
+
 /** An unknown SchemaVersion resets the layout but keeps the drafts as raw text, so nobody loses what they typed (5.4). */
 export function migrate(version: number, ui: unknown): Ui {
   const drafts = (ui && typeof ui === 'object' ? (ui as { drafts?: unknown }).drafts : undefined)
@@ -63,16 +79,6 @@ export function SessionProvider({ enabled, children }: { enabled: boolean; child
   const [restoredRoute, setRestored] = useState<Route | undefined>()
   const [saveError, setSaveError] = useState<string | null>(null)
 
-  useEffect(() => {
-    if (!enabled) { setReady(false); return }
-    let live = true
-    get<{ schemaVersion: number; activeTrainId: string | null; ui: unknown }>(`/api/v1/me/session/${id}`)
-      .then(s => { if (!live) return; ui.current = migrate(s.schemaVersion, s.ui); activeTrainId.current = s.activeTrainId; setRestored(ui.current.route?.workspace === (currentWorkspace() ?? undefined) ? ui.current.route : undefined) })
-      .catch(e => { if (!(e instanceof ApiError && e.status === 404)) console.warn('Could not load saved session state', e) })
-      .finally(() => { if (live) { bump(n => n + 1); setReady(true) } })
-    return () => { live = false }
-  }, [enabled, id])
-
   const save = useCallback((keepalive = false) => {
     if (!dirty.current) return
     dirty.current = false
@@ -80,7 +86,7 @@ export function SessionProvider({ enabled, children }: { enabled: boolean; child
       method: 'PUT', headers: { 'Content-Type': 'application/json' }, keepalive,
       body: JSON.stringify({ schemaVersion: SCHEMA_VERSION, activeTrainId: activeTrainId.current, ui: ui.current }),
     }).then(async r => {
-      if (r.ok) { setSaveError(null); return }
+      if (r.ok) { setSaveError(null); if (!dirty.current) writePending(id, null); return }
       dirty.current = true   // keep the change; the next edit retries. Never drop a draft silently.
       const b = await r.json().catch(() => null) as { message?: string } | null
       setSaveError(b?.message ?? `Could not save your draft (${r.status})`)
@@ -89,10 +95,30 @@ export function SessionProvider({ enabled, children }: { enabled: boolean; child
 
   const touch = useCallback(() => {
     dirty.current = true
+    writePending(id, { schemaVersion: SCHEMA_VERSION, activeTrainId: activeTrainId.current, ui: ui.current })
     window.clearTimeout(timer.current)
     timer.current = window.setTimeout(() => save(), DEBOUNCE_MS)
     bump(n => n + 1)
-  }, [save])
+  }, [save, id])
+
+  useEffect(() => {
+    if (!enabled) { setReady(false); return }
+    let live = true
+    get<{ schemaVersion: number; activeTrainId: string | null; ui: unknown }>(`/api/v1/me/session/${id}`)
+      .then(s => { if (!live) return; ui.current = migrate(s.schemaVersion, s.ui); activeTrainId.current = s.activeTrainId; setRestored(ui.current.route?.workspace === (currentWorkspace() ?? undefined) ? ui.current.route : undefined) })
+      .catch(e => { if (!(e instanceof ApiError && e.status === 404)) console.warn('Could not load saved session state', e) })
+      .finally(() => {
+        if (!live) return
+        const p = readPending(id)   // newer than the server's copy when the last page left before its PUT landed
+        if (p) {
+          ui.current = migrate(p.schemaVersion, p.ui); activeTrainId.current = p.activeTrainId; dirty.current = true
+          setRestored(ui.current.route?.workspace === (currentWorkspace() ?? undefined) ? ui.current.route : undefined)
+          window.clearTimeout(timer.current); timer.current = window.setTimeout(() => save(), DEBOUNCE_MS)
+        }
+        bump(n => n + 1); setReady(true)
+      })
+    return () => { live = false }
+  }, [enabled, id, save])
 
   useEffect(() => {
     const flush = () => { window.clearTimeout(timer.current); save(true) }

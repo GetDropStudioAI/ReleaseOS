@@ -85,8 +85,10 @@ test('Inbox: unread notice is semibold with words, nav shows the count, opening 
   if (target > 0) await page.keyboard.press('j')   // k moved up one; j comes back, so the selection arrived by keyboard either way
   await expect(drillRow).toHaveAttribute('aria-current', 'true')
   await expect(drillRow).toBeFocused()
+  const markedRead = page.waitForResponse(r => /\/notifications\/[^/]+:read$/.test(new URL(r.url()).pathname) && r.request().method() === 'POST')   // opening a notice marks it read; wait for that request to land before leaving (a slow runner raced it)
   await page.keyboard.press('Enter')
   await expect(page).toHaveURL(new RegExp(`/orchestration/${d.trainId}/live`))
+  await markedRead
 
   await inboxBell(page).click()
   await expect(lateNotice().locator('.os-chip', { hasText: /^Read$/ })).toBeVisible()

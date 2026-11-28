@@ -112,7 +112,7 @@ public class LiveBackupConsistencyTests : IDisposable
             Assert.False(File.Exists(file + "-wal"), "a backup is one self-contained file");
             using (var jm = c.CreateCommand()) { jm.CommandText = "PRAGMA journal_mode"; Assert.Equal("delete", jm.ExecuteScalar()); }
             await Task.Delay(20);
-            if (clock.Elapsed.TotalSeconds >= seconds && Interlocked.Read(ref writes) > 50 && backups.Count >= 3) break;
+            if (clock.Elapsed.TotalSeconds >= seconds && Interlocked.Read(ref writes) > 50 && backups.Count >= 3 && backups[^1].AuditRows > backups[0].AuditRows) break;   // also until the writers have been seen at work across the backups (a slow runner needs longer, not a weaker test)
         }
         stop.Cancel();
         await Task.WhenAll(writers);   // a failed writer (for example SQLITE_BUSY surfacing as an exception) fails the test here

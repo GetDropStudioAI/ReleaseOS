@@ -28,8 +28,10 @@ public sealed class EmailProviderTests
         private readonly TcpListener _listener = new(IPAddress.Loopback, 0);
         private readonly CancellationTokenSource _stop = new();
         public int Port => ((IPEndPoint)_listener.LocalEndpoint).Port;
-        public List<string> Messages { get; } = [];
-        public List<string> Commands { get; } = [];
+        private readonly List<string> _messages = [], _commands = [];
+        // Snapshots: the server thread is still adding (QUIT) while a test reads, so a test never enumerates the live list.
+        public IReadOnlyList<string> Messages { get { lock (_messages) return _messages.ToList(); } }
+        public IReadOnlyList<string> Commands { get { lock (_commands) return _commands.ToList(); } }
         public Func<string, string?> RcptAnswer { get; set; } = _ => null;     // null = 250
         public Func<string, string?> MailAnswer { get; set; } = _ => null;
 
@@ -52,7 +54,7 @@ public sealed class EmailProviderTests
                 await Say("220 fake.example.com ESMTP");
                 while (await reader.ReadLineAsync(_stop.Token) is { } line)
                 {
-                    lock (Commands) Commands.Add(line);
+                    lock (_commands) _commands.Add(line);
                     var cmd = line.Split(' ')[0].ToUpperInvariant();
                     if (cmd is "EHLO") await Say("250-fake.example.com\r\n250 8BITMIME");
                     else if (cmd == "HELO") await Say("250 fake.example.com");
@@ -64,7 +66,7 @@ public sealed class EmailProviderTests
                         await Say("354 End data with <CR><LF>.<CR><LF>");
                         var sb = new StringBuilder();
                         while (await reader.ReadLineAsync(_stop.Token) is { } l && l != ".") sb.AppendLine(l);
-                        lock (Messages) Messages.Add(sb.ToString());
+                        lock (_messages) _messages.Add(sb.ToString());
                         await Say("250 2.0.0 queued as FAKE123");
                     }
                     else if (cmd == "QUIT") { await Say("221 bye"); break; }

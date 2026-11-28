@@ -58,8 +58,10 @@ for (const scheme of ['light', 'dark'] as const) {
   test.describe(`${scheme} theme`, () => {
     test.use({ colorScheme: scheme })
 
-    test('the list finds a deployment, filters it, opens it from its key, and passes axe; the monitoring page shows the cards, charts and events and passes axe', async ({ page, playwright, browserName }) => {
-      test.skip(browserName === 'webkit' && process.platform === 'darwin' && scheme === 'light', 'REOS-152: on macOS WebKit the filter search box never appeared within 60 s (once, light only; the dark run and Edge pass; not diagnosed, the trace is in the workflow artifact)')
+    test('the list finds a deployment, filters it, opens it from its key, and passes axe; the monitoring page shows the cards, charts and events and passes axe', async ({ page, playwright }) => {
+      // This test signs in, creates a deployment scenario, then runs axe on two pages: about 20 s on Chromium and 40 to 60 s on a macOS runner (it timed out at 60 s on
+      // WebKit there, light once and dark once). The budget is set for that machine, not skipped (REOS-152).
+      test.setTimeout(150_000)
       await signIn(page, `deploy-${scheme}@example.com`)
       const s = await scenario(page, playwright, `l-${scheme}`)
 

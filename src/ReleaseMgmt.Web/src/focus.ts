@@ -1,18 +1,30 @@
 import { useEffect, useRef } from 'react'
 
-// REOS-152: Safari (macOS WebKit) does not focus a button when it is clicked, so after a mouse click `document.activeElement` is <body>
-// and a dialog or drawer that remembers it cannot give focus back on close. Remember the last control pressed with a pointer as well.
+// REOS-152: Safari (macOS WebKit, and Firefox on macOS) does not focus a button when it is clicked. Focus stays where it was, or goes to the nearest focusable
+// ancestor (the page's scroll container, a panel with tabindex="-1"), or falls to <body>. Three things then go wrong for a person who clicks and goes on by keyboard:
+// a dialog or drawer cannot give focus back to the button that opened it, Escape and the arrow keys are pressed with focus outside the panel the button sits in,
+// and "the clicked button" is not the active element. So a button (or link, summary, role=button) that was pressed with the pointer is focused on mouseup, before
+// its click handler runs, as Chromium does on its own. Nothing changes where the engine already focused it.
+const CONTROL = 'button, a[href], summary, [role="button"], [tabindex]'
 let pressed: Element | null = null
 if (typeof document !== 'undefined') {
-  document.addEventListener('pointerdown', e => { pressed = e.target instanceof Element ? e.target.closest('button, a[href], summary, [role="button"], [tabindex]') : null }, true)
+  document.addEventListener('pointerdown', e => { pressed = e.target instanceof Element ? e.target.closest(CONTROL) : null }, true)
   document.addEventListener('keydown', () => { pressed = null }, true)
+  document.addEventListener('mouseup', e => {
+    const el = e.target instanceof Element ? e.target.closest<HTMLElement>('button, a[href], summary, [role="button"]') : null
+    if (!el || el !== pressed || el.matches(':disabled') || el.getAttribute('aria-disabled') === 'true' || document.activeElement === el) return
+    el.focus({ preventScroll: true })
+  }, true)
 }
 
-/** What to give focus back to when a dialog or drawer closes: the focused control, else (Safari, after a click) the control that was just pressed. */
+/** What to give focus back to when a dialog or drawer closes: the control just pressed with a pointer, else the focused element. */
 export function focusOpener(): HTMLElement | null {
   const a = document.activeElement as HTMLElement | null
+  const p = pressed instanceof HTMLElement && pressed.isConnected ? pressed : null
+  // Focus is nowhere (body) or on an ancestor of the pressed control (the engine focused its container): the pressed control is the opener.
+  if (p && (!a || a === document.body || a.contains(p))) return p
   if (a && a !== document.body && a.isConnected) return a
-  return pressed instanceof HTMLElement && pressed.isConnected ? pressed : a
+  return p ?? a
 }
 
 /** Focus the element when `when` becomes true: an inline form's first field, a confirm button, a drawer heading (WCAG 2.4.3). */

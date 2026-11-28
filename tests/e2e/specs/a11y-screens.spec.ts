@@ -1,6 +1,6 @@
 import AxeBuilder from '@axe-core/playwright'
 import { expect, test, type Page } from '@playwright/test'
-import { firstStep, openPage, primaryNav, releaseRow, signIn, trainByTitle } from './support'
+import { firstStep, openPage, pressTab, primaryNav, releaseRow, signIn, trainByTitle } from './support'
 
 // REOS-53 (M8): accessibility pass over EVERY view in route.ts, in light and dark, driven and checked from the keyboard.
 //   1. Keyboard-only tour: from the top of the page Tab to each primary-navigation link and press Enter, in navigation order; the view must open,
@@ -55,7 +55,7 @@ const nameOf = () => {
 /** Press Tab until the focused element's name matches (a keyboard user reaching a control); fails after `max` presses. */
 async function tabTo(page: Page, name: RegExp, max = 80) {
   for (let i = 0; i < max; i++) {
-    await page.keyboard.press('Tab')
+    await pressTab(page)
     if (name.test(await page.evaluate(nameOf))) return
   }
   throw new Error(`Tab never reached ${name} in ${max} presses`)
@@ -78,7 +78,7 @@ async function tabThrough(page: Page, max = 260): Promise<Stop[]> {
   await toTop(page)
   const stops: Stop[] = []
   for (let i = 0; i < max; i++) {
-    await page.keyboard.press('Tab')
+    await pressTab(page)
     const s = await page.evaluate(probeFocus)
     if (!s) break                                   // left the page (browser chrome) - a full cycle
     if (stops.length > 2 && s.key === stops[0].key) break   // came round to the start
@@ -90,7 +90,7 @@ async function tabThrough(page: Page, max = 260): Promise<Stop[]> {
     for (let k = stops.length - 1; k >= 0 && stops[k].key === s.key; k--) run++
     if (run >= 6) {
       let out = false
-      for (let k = 0; k < 8 && !out; k++) { await page.keyboard.press('Shift+Tab'); const back = await page.evaluate(probeFocus); out = !back || back.key !== s.key }
+      for (let k = 0; k < 8 && !out; k++) { await pressTab(page, true); const back = await page.evaluate(probeFocus); out = !back || back.key !== s.key }
       if (out) break                                // the end of the tab order, not a trap
     }
     stops.push(s)

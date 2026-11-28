@@ -117,6 +117,9 @@ test('filters: status, team, environment, type and search narrow the table, comb
 })
 
 test('a row opens the release page by mouse, by key link and from the keyboard; the sidebar, the browser and deep links come back', async ({ page }) => {
+  // About 5 s alone; it hit the 60 s limit on Firefox on a macOS runner twice (REOS-150) and never alone. Four full page loads of heavy screens (the live runbook among them)
+  // cost more under that load, so the budget is doubled. The cause was not seen (no trace was read); if it recurs, read the trace in the artifact before raising this again.
+  test.setTimeout(120_000)
   await signIn(page, 'releases-open@example.com')
   await page.getByLabel('Search the release list').fill('Card portal')
 

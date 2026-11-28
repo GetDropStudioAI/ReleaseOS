@@ -1,6 +1,6 @@
 # Cross-browser findings (REOS-149)
 
-Input for REOS-150 (Firefox), REOS-151 (Edge) and REOS-152 (WebKit/Safari). Nothing in the product was fixed in REOS-149.
+Input for REOS-150 (Firefox), REOS-151 (Edge) and REOS-152 (WebKit/Safari). Nothing in the product was fixed in REOS-149. **Round 2 (2026-11-28) is first; the tables after it are the history of rounds 0 and 1** (the 2026-11-26 container run, then the first fixes) and their "skipped with a ticket key" statements are out of date: no spec skips for a browser any more.
 
 **How this was produced.** `tests/e2e` (275 specs) run once per engine against a fresh host started through `start.py` (demo seed, one worker), on 2026-11-26 in the Linux dev container, Playwright 1.63:
 `E2E_CROSS_BROWSER=1 npx playwright test --project=<name>`.
@@ -13,6 +13,51 @@ Input for REOS-150 (Firefox), REOS-151 (Edge) and REOS-152 (WebKit/Safari). Noth
 | msedge | **275 passed, 0 failed, 0 skipped** (windows-latest, see the Edge section) | not run in the Linux container; the `cross-browser` workflow run on 2026-11-27 is the evidence |
 
 Each failure below is a spec failure (light and dark theme variants counted separately). Every one of them is currently skipped with its ticket key in the spec, so the `cross-browser` job is green and a *new* regression shows up. Remove the skip when the story fixes the cause.
+
+## Round 2 (2026-11-28): the run on `main` e8c2bfc, and what was done about it
+
+Evidence: Cross-browser run 46097892473 (schedule, 2026-11-28 02:24 UTC), Playwright 1.63 on the real runners. The full suite is now 340 tests per engine.
+
+| Engine | Run on `main` e8c2bfc | This branch (`reos-xb-round2`) |
+|---|---|---|
+| chromium (per-PR gate) | not part of this workflow | **340 passed, 0 skipped, 0 failed** (33 min, local, Linux Chromium) |
+| msedge on windows-latest | 339 passed, **1 failed** (46 min) | fix below; **not yet run on Windows** |
+| firefox on macos-latest | 337 passed, **3 failed** (59 min) | fix below; **not yet run on macOS** |
+| webkit on macos-latest | 318 passed, 5 skipped, **17 failed** (55 min) | fix below; **not yet run on macOS** |
+
+Local checks on this branch: web build, web unit tests (249), `dotnet build -c Release` (0 warnings), schema oracle (706), workflow check, and the full Chromium suite above. The three other engines have only the CI run to go by (see "What stays unverified").
+
+### Edge: 1 failure, a test that assumed an empty page
+
+| Spec | Error | Cause | Fix |
+|---|---|---|---|
+| `qa-142.spec.ts:70` "the five frames that use the token shell" | `Portfolio & calendar: heading top (frame: 28 below the bar)`: expected 92, received 127.84 | **Test.** The error context in artifact `playwright-msedge` shows the Sync health banner on the page ("Jira rejected our credentials since Sat 28 Nov 02:44 UTC"), an alert left by an earlier spec in the shared demo database. The banner is 35.84 px tall and moves the page down, as designed. The heading was exactly 28 px below the top of the content (127.84 - 99.84) | The spec asserts 28 below the top of the page content, and that the content starts at 64 or lower; the frame's 28 is still exact |
+
+### Firefox: 3 failures
+
+| Spec | Error | Cause | Fix |
+|---|---|---|---|
+| `api-tokens.spec.ts:67` | `grantPermissions: Unknown permission: clipboard-read` | **Test setup.** The spec is newer than the clipboard fix and granted the permissions itself | `captureClipboard` / `copiedText` from `support.ts` |
+| `workspaces.spec.ts:42` | `page.evaluate: Test timeout of 60000ms exceeded` inside axe | **Slow, not wrong.** Six axe scans of Teams & settings (about a thousand text nodes); 45 s on Edge | Budget 180 s |
+| `releases.spec.ts:119` | `locator.click: Test timeout of 60000ms exceeded`, waiting for "Clear filters" | **Not diagnosed.** Passes in 5 s alone and in earlier full runs; failed twice in the full macOS Firefox run. The trace is in artifact `playwright-firefox` and was not read | Budget 120 s. **Open if it recurs**; one candidate is the saved filter not reaching the server before the next page load, which would be a product race, not slowness |
+
+### WebKit on macOS: 17 failures, 4 causes
+
+| Spec(s) | Count | Error | Cause | Fix |
+|---|---|---|---|---|
+| `train-close:29`, `deployments:186`, `gallery:70`, `orchestration:139`, `redesign-qa:341`, `cab:110` | 6 | `toBeFocused` on the button that opened the dialog or the edit: `inactive` | **Product.** The first Safari fix (REOS-152 part 1) did not work on macOS: after a click the engine focuses the nearest focusable container, not `<body>`, so `focusOpener()` returned the container. The 5 earlier failures of this kind were the same | `focus.ts`: the pressed control is focused on `mouseup` and `focusOpener()` prefers it when focus is on `<body>` or an ancestor of it. Unit test `focus.test.ts` |
+| `synchealth:30` ("Close (Esc)" focused), `audit:30` (Escape closes the panel; light, dark) | 4 | focus not on the clicked button, so Enter and Escape went nowhere | **Product**, same cause: the spec presses Enter and Escape right after clicking a button | same fix |
+| `a11y-screens:131` (tour; light, dark), `:234` (Dark and Light choice), `api-tokens:148` | 5 | `Tab never reached /^Overview$/ in 80 presses`; `/account and appearance/`; `toBeFocused` on "Make token" | **Safari's keyboard model.** Without "Press Tab to highlight each item", Tab skips buttons and links; Option+Tab reaches them | `pressTab(page)` presses Alt+Tab on macOS WebKit, Tab elsewhere; same assertions. The three `REOS-152` Tab skips (`analytics`, `gallery`, `importexport`) are removed for the same reason. **Unverified that Playwright's WebKit honours Alt+Tab** |
+| `api-tokens:67` | 1 | `grantPermissions: Unknown permission: clipboard-write` | Test setup (as Firefox) | `captureClipboard` / `copiedText` |
+| `deployments:61` (dark) | 1 | test timeout 60 s, in `toContainText` after scenario set-up | Slow (the light run failed the same way in the previous run and was skipped, not diagnosed) | budget 150 s; the light skip is removed |
+
+Counts: 6 + 4 + 5 + 1 + 1 = 17.
+
+### What stays unverified
+
+Everything above was run on **Chromium only** (all affected specs and the full suite), plus web unit tests. The macOS and Windows runs are the only evidence for the other engines, and the push of this branch is what produces it. Safari itself is covered by `docs/SAFARI_CHECKLIST.md`, which never blocks a build.
+
+# History: rounds 0 and 1
 
 ## Firefox (REOS-150) — 30 failures, 7 causes
 

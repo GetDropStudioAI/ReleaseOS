@@ -72,5 +72,6 @@ npx playwright test                              # from tests/e2e
   - Stories that do not touch the schema (documents, tests, tooling, front-end only, pure services) can all run at once.
   - The coordinating session reviews each diff, merges them one at a time into `main`, regenerates the EF migrations **once** after any schema merge (delete the scaffolds and the snapshot, then run the migration commands below), renumbers colliding upgrade scripts, runs the full regression, and pushes `main` and `Team` together only when it is green.
   - Worker sessions verify locally and do not poll CI. Move each story through its Jira statuses as work starts and finishes.
+- **`/start-sprint`** (`.claude/commands/start-sprint.md`, runbook in `.claude/skills/start-sprint/SKILL.md`) runs the active REOS sprint end to end: probe, classify, fan out sessions, serial merge, `tools/regress.sh`, push `main` and `Team` together only when green, tickets, docs, exit checks. It never starts or closes a sprint in Jira.
 - Open items in `docs/DECISIONS.md` list a **provisional default**. Build to the default behind the named config key, and do not treat it as settled.
 - Mockups in `docs/ui/mockups/` are the visual reference. Match layout, density and copy; the data in them is illustrative.

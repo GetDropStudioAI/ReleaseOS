@@ -15,3 +15,4 @@ logs/
 /data/
 **/data/attachments/
 **/data/exports/
+.regress-logs/

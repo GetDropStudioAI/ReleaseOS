@@ -28,7 +28,8 @@ const detail = (page: Page) => page.getByRole('region', { name: 'Release notes d
 async function openInventory(page: Page) {
   await openPage(page, '/ai-inventory')
   await expect(page.getByRole('heading', { level: 1, name: 'AI inventory' })).toBeVisible()
-  await expect(trail(page).or(page.getByText('No AI action has been recorded yet'))).toBeVisible()
+  // The table is always there: its empty message sits inside it while the list loads, so matching the table or the message is two elements (a strict-mode error). The callers wait for the row they need.
+  await expect(trail(page)).toBeVisible()
 }
 
 test('an RTE finds AI inventory in the sidebar, and it states the kill switches, features, models and data rules in words', async ({ page }) => {

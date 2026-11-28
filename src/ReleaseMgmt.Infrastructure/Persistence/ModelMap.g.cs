@@ -97,6 +97,9 @@ public static class ModelMap
         b.Entity<AiAllowancePeriods>(e => { e.ToTable("AiAllowancePeriods"); e.HasKey(e => e.Id);  });
         b.Entity<AiUsageLedger>(e => { e.ToTable("AiUsageLedger"); e.HasKey(e => e.Id);  });
         b.Entity<AiCreditPacks>(e => { e.ToTable("AiCreditPacks"); e.HasKey(e => e.Id);  });
+        b.Entity<EmailOutbox>(e => { e.ToTable("EmailOutbox"); e.HasKey(e => e.Id);  });
+        b.Entity<EmailSuppressions>(e => { e.ToTable("EmailSuppressions"); e.HasKey(e => e.Id);  });
+        b.Entity<NotificationPreferences>(e => { e.ToTable("NotificationPreferences"); e.HasKey(e => e.Id);  });
 
         // Foreign keys (from REFERENCES): let EF order dependent inserts and deletes
         b.Entity<WorkspaceMembers>().HasOne<Workspaces>().WithMany().HasForeignKey(e => e.WorkspaceId).HasPrincipalKey(p => p.Id).OnDelete(DeleteBehavior.NoAction);
@@ -329,5 +332,11 @@ public static class ModelMap
         b.Entity<AiCreditPacks>().HasOne<Workspaces>().WithMany().HasForeignKey(e => e.WorkspaceId).HasPrincipalKey(p => p.Id).OnDelete(DeleteBehavior.NoAction);
         b.Entity<AiCreditPacks>().HasOne<AiAllowancePeriods>().WithMany().HasForeignKey(e => e.PeriodId).HasPrincipalKey(p => p.Id).OnDelete(DeleteBehavior.NoAction);
         b.Entity<AiCreditPacks>().HasOne<Users>().WithMany().HasForeignKey(e => e.GrantedByUserId).HasPrincipalKey(p => p.Id).OnDelete(DeleteBehavior.NoAction);
+        b.Entity<EmailOutbox>().HasOne<Workspaces>().WithMany().HasForeignKey(e => e.WorkspaceId).HasPrincipalKey(p => p.Id).OnDelete(DeleteBehavior.NoAction);
+        b.Entity<EmailOutbox>().HasOne<Users>().WithMany().HasForeignKey(e => e.UserId).HasPrincipalKey(p => p.Id).OnDelete(DeleteBehavior.NoAction);
+        b.Entity<EmailSuppressions>().HasOne<Workspaces>().WithMany().HasForeignKey(e => e.WorkspaceId).HasPrincipalKey(p => p.Id).OnDelete(DeleteBehavior.NoAction);
+        b.Entity<EmailSuppressions>().HasOne<Users>().WithMany().HasForeignKey(e => e.CreatedByUserId).HasPrincipalKey(p => p.Id).OnDelete(DeleteBehavior.NoAction);
+        b.Entity<NotificationPreferences>().HasOne<Workspaces>().WithMany().HasForeignKey(e => e.WorkspaceId).HasPrincipalKey(p => p.Id).OnDelete(DeleteBehavior.NoAction);
+        b.Entity<NotificationPreferences>().HasOne<Users>().WithMany().HasForeignKey(e => e.UserId).HasPrincipalKey(p => p.Id).OnDelete(DeleteBehavior.NoAction);
     }
 }

@@ -1,7 +1,7 @@
 import AxeBuilder from '@axe-core/playwright'
 import { readFile } from 'node:fs/promises'
 import { expect, test, type Page } from '@playwright/test'
-import { signIn } from './support'
+import { pressTab, signIn } from './support'
 
 // REOS-48/49: the Imports & exports screen. A file with one bad row shows row + column and cannot be committed; a good file commits; the export list serves CSV and XLSX.
 const TAGS = ['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'best-practice']
@@ -126,8 +126,7 @@ for (const scheme of ['light', 'dark'] as const) {
       await scan(page, `imports with diff markers (${scheme})`)
     })
 
-    test('the import can be driven from the keyboard', async ({ page, browserName }) => {
-      test.skip(browserName === 'webkit' && process.platform === 'darwin', 'REOS-152: Safari on macOS does not Tab to buttons and links unless "Press Tab to highlight each item" is on (Option+Tab otherwise); this spec walks by Tab. Not a product defect; see findings')
+    test('the import can be driven from the keyboard', async ({ page }) => {
       await signIn(page, `importexport-keys-${scheme}@example.com`, 'RTE')
       await page.locator('nav[aria-label=Primary] a', { hasText: 'Imports & exports' }).click()
       const holidays = page.locator('[role=group][aria-label="Import kind"] button', { hasText: /^Holidays$/ })
@@ -135,7 +134,7 @@ for (const scheme of ['light', 'dark'] as const) {
       await page.keyboard.press('Enter')
       await expect(holidays).toHaveAttribute('aria-pressed', 'true')
       const chooser = page.getByRole('button', { name: 'Choose CSV file…' })
-      for (let i = 0; i < 20 && !(await chooser.evaluate(el => el === document.activeElement)); i++) await page.keyboard.press('Tab')
+      for (let i = 0; i < 20 && !(await chooser.evaluate(el => el === document.activeElement)); i++) await pressTab(page)
       await expect(chooser).toBeFocused()
     })
 

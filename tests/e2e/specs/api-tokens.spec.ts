@@ -1,6 +1,6 @@
 import AxeBuilder from '@axe-core/playwright'
 import { expect, test, type Page } from '@playwright/test'
-import { openPage, primaryNav, signIn } from './support'
+import { captureClipboard, copiedText, openPage, pressTab, primaryNav, signIn } from './support'
 
 // REOS-162: the API tokens screen (/api-tokens, Management group, RTE and Release Manager only). Make, rotate and revoke (the last two behind a confirmation), the secret shown once and
 // gone afterwards, 409 and 422 in words, loading / empty / error / no-permission states, no checkbox or switch, and axe in both themes. Adds its own tokens (unique names) to the shared demo database.
@@ -64,8 +64,8 @@ test('the sidebar has Integrations in the Management group for an RTE; API token
   await expect(page.getByText('/api/public/v1')).toBeVisible()
 })
 
-test('a Release Manager makes a token: the secret is shown once, copied, and gone when the panel closes, after a reload and from every store', async ({ page, context }) => {
-  await context.grantPermissions(['clipboard-read', 'clipboard-write'])
+test('a Release Manager makes a token: the secret is shown once, copied, and gone when the panel closes, after a reload and from every store', async ({ page, context, browserName }) => {
+  await captureClipboard(context, browserName)   // real clipboard on Chromium and Edge; the page's own copy call elsewhere (support.ts)
   const name = `E2E build server ${stamp}`
   await signIn(page, 'tk-make-rm@example.com', 'ReleaseManager')
   await openTokens(page)
@@ -113,7 +113,7 @@ test('a Release Manager makes a token: the secret is shown once, copied, and gon
   // Copy token: the clipboard holds the secret and "Copied" is announced
   await page.getByRole('button', { name: 'Copy token' }).click()
   await expect(announcer(page)).toHaveText('Copied')
-  expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(secret)
+  expect(await copiedText(page, browserName)).toBe(secret)
 
   // the secret is in no store and not in the URL
   const stores = await page.evaluate(() => JSON.stringify([{ ...localStorage }, { ...sessionStorage }, location.href]))
@@ -155,13 +155,13 @@ test('the make form works from the keyboard alone, and selecting another row dro
   await expect(makeForm(page).getByLabel('Name')).toBeVisible()
   await makeForm(page).getByLabel('Name').focus()
   await page.keyboard.type(name)
-  await page.keyboard.press('Tab')                       // Access
+  await pressTab(page)                                   // Access
   await expect(makeForm(page).getByLabel('Access')).toBeFocused()
   // ArrowDown on a focused native select opens the list on macOS and changes the value elsewhere, so the value is set the OS-independent way; reaching the control by Tab is the keyboard claim
   await makeForm(page).getByLabel('Access').selectOption({ label: 'Read and write (read, write)' })
-  await page.keyboard.press('Tab')                       // Expires
+  await pressTab(page)                                   // Expires
   await expect(makeForm(page).getByLabel('Expires')).toBeFocused()
-  await page.keyboard.press('Tab')                       // Make token
+  await pressTab(page)                                   // Make token
   await expect(makeForm(page).getByRole('button', { name: 'Make token' })).toBeFocused()
   await page.keyboard.press('Enter')
   await expect(page.getByText('Copy this token now')).toBeVisible()

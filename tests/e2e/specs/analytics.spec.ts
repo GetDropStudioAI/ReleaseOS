@@ -1,7 +1,7 @@
 import AxeBuilder from '@axe-core/playwright'
 import { readFileSync } from 'node:fs'
 import { expect, test, type Page } from '@playwright/test'
-import { signIn } from './support'
+import { pressTab, signIn } from './support'
 
 // REOS-47: Analytics screen. The e2e app runs the real demo seed, so this asserts SHAPES (six headline figures, a finding per chart, downloads that are real files,
 // both themes), never exact numbers. Exact numbers are pinned by the API tests (AnalyticsTests) and the web unit tests (npm test).
@@ -176,13 +176,12 @@ test('a quick period fills the dates, reloads and is announced', async ({ page }
   expect((Date.parse(to) - Date.parse(from)) / 86_400_000).toBe(30)
 })
 
-test('keyboard: the period, a chart\'s exports and View data are reachable and operable without a mouse', async ({ page, browserName }) => {
-  test.skip(browserName === 'webkit' && process.platform === 'darwin', 'REOS-152: Safari on macOS does not Tab to buttons and links unless "Press Tab to highlight each item" is on (Option+Tab otherwise); this spec walks by Tab. Not a product defect; see findings')
+test('keyboard: the period, a chart\'s exports and View data are reachable and operable without a mouse', async ({ page }) => {
   await openAnalytics(page, 'analytics-keys@example.com')
   await page.getByLabel('Period from').focus(); await expect(page.getByLabel('Period from')).toBeFocused()
   await page.getByLabel('to', { exact: true }).focus(); await expect(page.getByLabel('to', { exact: true })).toBeFocused()
   await page.getByRole('button', { name: 'Apply' }).focus()
-  await page.keyboard.press('Tab'); await expect(page.getByRole('button', { name: 'Last 30 days' })).toBeFocused()
+  await pressTab(page); await expect(page.getByRole('button', { name: 'Last 30 days' })).toBeFocused()
   const first = page.locator('[data-testid=chart]', { has: page.getByRole('button', { name: 'View data' }) }).first()
   test.skip((await first.count()) === 0, 'the demo seed has no chart data in this window')
   const card = page.locator(`[data-testid=chart][data-metric=${await first.getAttribute('data-metric')}]`)   // stable once the button's name flips

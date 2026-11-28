@@ -40,6 +40,9 @@ test('a person with one workspace sees its name and region without a menu', asyn
 })
 
 test('an admin creates a workspace, switches to it from the keyboard, and the choice is remembered', async ({ page }) => {
+  // Six axe scans (three pages of this flow, light and dark) of the Teams & settings page, which holds about a thousand text nodes: 45 s on Edge, over 60 s on Firefox on a
+  // macOS runner (REOS-150). Nothing waits on a missing element; the budget is the measured cost, not a skip.
+  test.setTimeout(180_000)
   const id = Date.now().toString(36)
   await signIn(page, `ws-admin-${id}@example.com`, 'RTE')
   await openWorkspaceTab(page)

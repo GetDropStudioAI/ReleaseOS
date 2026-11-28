@@ -7,6 +7,9 @@ import { signIn } from './support'
 const SECRET = 'e2e-Secret-Token-31337'
 
 test('an RTE configures a connector; the secret is never shown back and a failed test says why inline', async ({ page }) => {
+  // The test ends with a Test connection against a name that cannot resolve (.invalid) and an axe scan of the page. On a macOS WebKit runner it passed on main and hit the 60 s limit
+  // inside the axe call on this branch's run (REOS-152): the time before it was not measured (a slow lookup of the unresolvable name is the likely part), so this is a budget, not a diagnosis.
+  test.setTimeout(150_000)
   await signIn(page, 'connectors-rte@example.com', 'RTE')
   await page.click('nav[aria-label=Primary] a:has-text("Connectors")')
   await expect(page.locator('main h1')).toHaveText('Connectors')

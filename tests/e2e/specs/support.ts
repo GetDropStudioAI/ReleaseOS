@@ -96,6 +96,15 @@ export async function approveAsGovernanceOfficer(page: Page, template: { id: str
 }
 
 /**
+ * The engine's own Tab key (REOS-152). Safari on macOS does not Tab to buttons and links unless "Press Tab to highlight each item" is on; Option+Tab is the
+ * key that reaches them there, and WebKit reads it as Alt+Tab. Everywhere else (Chromium, Edge, Firefox, WebKit on Linux, whose engine tabs to links) it is plain Tab.
+ * The check is the same as on every other engine: the keyboard reaches the control, in order. Nothing is relaxed.
+ */
+export const isMacWebKit = (page: Page) => process.platform === 'darwin' && page.context().browser()?.browserType().name() === 'webkit'
+export const pressTab = (page: Page, backwards = false) =>
+  page.keyboard.press(`${isMacWebKit(page) ? 'Alt+' : ''}${backwards ? 'Shift+' : ''}Tab`)
+
+/**
  * Clipboard checks that work on every engine (REOS-150, REOS-152). Playwright grants `clipboard-read`/`clipboard-write` only on Chromium and Edge; Firefox and
  * WebKit reject those names, so a context that asks for them is never created. There is no way to read the real clipboard on those engines.
  * Call once per test before the first navigation.

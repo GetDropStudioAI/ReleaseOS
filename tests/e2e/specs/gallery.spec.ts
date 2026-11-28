@@ -1,6 +1,6 @@
 import AxeBuilder from '@axe-core/playwright'
 import { expect, test } from '@playwright/test'
-import { signIn } from './support'
+import { pressTab, signIn } from './support'
 
 // REOS-93: the redesign's components in the gallery (/gallery), light and dark side by side. No serious axe violation in either half, a visible
 // focus ring on every interactive component, status chips that say their status in words, tabs that work from the keyboard, and a confirmation
@@ -30,12 +30,11 @@ test('every status chip names its status in words; the dark half really is dark'
   expect(await bg('Light theme')).not.toEqual(await bg('Dark theme'))
 })
 
-test('focus rings are visible on buttons, tabs, table rows, the filter and the search field', async ({ page, browserName }) => {
-  test.skip(browserName === 'webkit' && process.platform === 'darwin', 'REOS-152: Safari on macOS does not Tab to buttons and links unless "Press Tab to highlight each item" is on (Option+Tab otherwise); this spec walks by Tab. Not a product defect; see findings')
+test('focus rings are visible on buttons, tabs, table rows, the filter and the search field', async ({ page }) => {
   const light = page.locator('section[aria-label="Light theme"]')
   const ring = async (focusTarget: string, ringTarget = focusTarget) => {
     await light.locator(focusTarget).first().focus()
-    await page.keyboard.press('Shift+Tab'); await page.keyboard.press('Tab')   // keyboard focus, so :focus-visible applies
+    await pressTab(page, true); await pressTab(page)   // keyboard focus, so :focus-visible applies
     const outline = await light.locator(ringTarget).first().evaluate(el => getComputedStyle(el).outlineStyle)
     expect(outline, ringTarget).not.toBe('none')
   }

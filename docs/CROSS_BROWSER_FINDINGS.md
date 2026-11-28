@@ -1,6 +1,6 @@
 # Cross-browser findings (REOS-149)
 
-Input for REOS-150 (Firefox), REOS-151 (Edge) and REOS-152 (WebKit/Safari). Nothing in the product was fixed in REOS-149.
+Input for REOS-150 (Firefox), REOS-151 (Edge) and REOS-152 (WebKit/Safari). Nothing in the product was fixed in REOS-149. **Round 2 (2026-11-28) is first; the tables after it are the history of rounds 0 and 1** (the 2026-11-26 container run, then the first fixes) and their "skipped with a ticket key" statements are out of date: no spec skips for a browser any more.
 
 **How this was produced.** `tests/e2e` (275 specs) run once per engine against a fresh host started through `start.py` (demo seed, one worker), on 2026-11-26 in the Linux dev container, Playwright 1.63:
 `E2E_CROSS_BROWSER=1 npx playwright test --project=<name>`.
@@ -13,6 +13,66 @@ Input for REOS-150 (Firefox), REOS-151 (Edge) and REOS-152 (WebKit/Safari). Noth
 | msedge | **275 passed, 0 failed, 0 skipped** (windows-latest, see the Edge section) | not run in the Linux container; the `cross-browser` workflow run on 2026-11-27 is the evidence |
 
 Each failure below is a spec failure (light and dark theme variants counted separately). Every one of them is currently skipped with its ticket key in the spec, so the `cross-browser` job is green and a *new* regression shows up. Remove the skip when the story fixes the cause.
+
+## Round 2 (2026-11-28): the run on `main` e8c2bfc, and what was done about it
+
+Evidence: Cross-browser run 46097892473 (schedule, 2026-11-28 02:24 UTC) on `main`, then run 46180274917 (workflow_dispatch on this branch at 87fb978, 19:16 UTC), Playwright 1.63 on the real runners. The full suite is 340 tests per engine (341 with the session spec added after that run).
+
+| Engine | Run on `main` e8c2bfc | This branch at 87fb978 | Since then (not yet run on the runner) |
+|---|---|---|---|
+| chromium (per-PR gate, not in this workflow) | | | full local run: 340 passed, then one spec (`ai-inventory`) failed on a loading race and was fixed: 5 of 5 pass; 341 tests in all |
+| msedge on windows-latest | 339 passed, **1 failed** | **340 passed, 0 failed** (39 min) | |
+| firefox on macos-latest | 337 passed, **3 failed** | 339 passed, **1 failed**: `releases.spec.ts:119` (35 min) | second run at b53abcc: 340 passed, **1 failed** (`modules:68`, my regression, fixed in 5994f31; `releases:119` passed) |
+| webkit on macos-latest | 318 passed, 5 skipped, **17 failed** | 339 passed, **1 failed**: `connectors.spec.ts:9` (44 min) | second run at b53abcc: 339 passed, **2 failed** (`deployments:61` light, `modules:68`); fixes below, not run on macOS |
+
+So on the branch run Edge is green, Firefox and WebKit each have one failure, and no spec skips for a browser. **No engine has yet had a fully green run**; the last two fixes below are only verified on Chromium.
+
+### Edge: 1 failure, fixed and confirmed green
+
+`qa-142.spec.ts:70` "the five frames that use the token shell": heading expected at y 92, received 127.84. **Test.** The error context in artifact `playwright-msedge` shows the Sync health banner ("Jira rejected our credentials since Sat 28 Nov 02:44 UTC"), an alert left by an earlier spec in the shared demo database. The banner is 35.84 px tall and moves the page down, as designed; the heading was exactly 28 px below the top of the content. The spec asserts 28 below the top of the page content and that the content starts at 64 or lower; the frame's 28 is still exact. **Green on the branch run.**
+
+### Firefox: 3 failures on `main`, 2 fixed and confirmed, 1 diagnosed on the second run
+
+| Spec | Error | Cause | Fix and result |
+|---|---|---|---|
+| `api-tokens.spec.ts:67` | `grantPermissions: Unknown permission: clipboard-read` | **Test setup**: the spec granted the permissions itself | `captureClipboard` / `copiedText`. **Passed on the branch run** |
+| `workspaces.spec.ts:42` | timeout inside axe | **Slow**: six axe scans of Teams & settings | budget 180 s. **Passed on the branch run** |
+| `releases.spec.ts:119` | waiting for "Clear filters" (the doubled 120 s budget did not help: the button never appeared) | **Product race, diagnosed from the artifact.** The page snapshot shows the Releases list with the search box empty: the filter typed at the start was gone after the full page loads. The session is saved 1 s after the last change and, when a page goes, with `keepalive`; the next page's `GET` can overtake that `PUT`, load the old state, and then save it over the new one. The specs are faster than the 1 s debounce, so the only save is the one at page exit. A person who types a filter and reloads within a second can lose it the same way | `session.tsx` keeps the unsaved state in the tab's sessionStorage as well and applies it on load; cleared when a save succeeds. New spec `session.spec.ts` "a filter typed just before a reload survives a save that never landed" refuses every `PUT`, reloads, and expects the filter: **it fails on the old `session.tsx` and passes on the new one** (Chromium). The doubled budget is removed: it was never slowness |
+
+### WebKit on macOS: 17 failures on `main`, 16 fixed and confirmed, 1 new
+
+The 16 are the four causes below, all **passed on the branch run**. Alt+Tab is therefore honoured by Playwright's macOS WebKit (the assumption in Q-150b held).
+
+| Spec(s) | Count | Cause | Fix |
+|---|---|---|---|
+| `train-close:29`, `deployments:186`, `gallery:70`, `orchestration:139`, `redesign-qa:341`, `cab:110` | 6 | **Product.** The first Safari fix did not work on macOS: after a click the engine focuses the nearest focusable container, not `<body>`, so `focusOpener()` returned the container | `focus.ts`: the pressed control is focused on `mouseup` and `focusOpener()` prefers it when focus is on `<body>` or an ancestor of it. Unit test `focus.test.ts` |
+| `synchealth:30`, `audit:30` (light, dark) | 4 | **Product**, same cause: Enter and Escape pressed right after clicking a button | same fix |
+| `a11y-screens:131` (tour), `:234` (Dark and Light choice), `api-tokens:148` | 5 | **Safari's keyboard model**: without "Press Tab to highlight each item", Tab skips buttons and links; Option+Tab reaches them | `pressTab(page)`: Alt+Tab on macOS WebKit, Tab elsewhere; same assertions. The three `REOS-152` Tab skips (`analytics`, `gallery`, `importexport`) are gone |
+| `api-tokens:67` | 1 | Test setup | `captureClipboard` / `copiedText` |
+| `deployments:61` (dark; light was skipped) | 1 | Slow | budget 150 s; the light skip is gone |
+
+New on the branch run: `connectors.spec.ts:9` timed out at 60 s inside axe, after a Test connection against a name that cannot resolve. It passed on `main`'s run. **Not diagnosed** (no trace read; a slow lookup of the unresolvable name on the runner is a guess). Budget 150 s. Treat as open if it recurs.
+
+Also fixed on the way: `ai-inventory.spec.ts` `openInventory` waited for "the table or the empty message", which is two elements while the list loads (a strict-mode error, any engine; seen once on Chromium). It waits for the table; the callers wait for the row they need.
+
+### Second branch run (b53abcc, 2026-11-28 20:36 UTC)
+
+Evidence: run 46187242795. Edge's job was not read.
+
+| Engine | Result |
+|---|---|
+| firefox on macos-latest | 340 passed, **1 failed** (46 min): `modules.spec.ts:68`, the regression below. **`releases:119` passed**, so the session fix works on a real Firefox |
+| webkit on macos-latest | 339 passed, **2 failed** (33 min): `deployments.spec.ts:61` (light) and `modules.spec.ts:68`. `connectors:9` passed with its new budget |
+
+- **`modules.spec.ts:68`: a regression I introduced, now fixed.** The spec signs two roles into the same tab in turn. The tab-scoped copy of unsaved state from the session fix was keyed by tab only, so the second person started on the first person's last page (the artifact snapshot shows "Teams & settings" instead of Releases). That is also a leak of the first person's unsaved route and drafts to the next person. The copy now carries the user's id and is applied, and deleted, only for that user. New spec in `session.spec.ts` (two people, one tab, saves refused). It would have been caught on Chromium had the full suite been re-run after the first spec existed; the spec that did exercise it (`modules`) simply passed there because the saves landed in time. Lesson recorded in Q-150b.
+- **`deployments.spec.ts:61` light: not diagnosed.** The chart's hover readout kept its placeholder after `hover()`; the line was never reached on macOS before because the test timed out first. Dark passed. The spec now moves across two points of the chart, as a pointer does. The cause (a single move lost when the page scrolls the chart into view) is a guess.
+- Not re-run on the runners: the limit was two reads of the cross-browser run, both used. **The `modules` fix (both engines) and the hover change are therefore unverified on macOS.** Firefox's `releases:119` is confirmed fixed by the second run.
+
+### What stays unverified
+
+The session fix, the `connectors` budget and the `ai-inventory` change were run on Chromium only. The only evidence for the other engines is the cross-browser run, so the plan is a run on the final commit. Safari itself is covered by `docs/SAFARI_CHECKLIST.md`, which never blocks a build.
+
+# History: rounds 0 and 1
 
 ## Firefox (REOS-150) — 30 failures, 7 causes
 

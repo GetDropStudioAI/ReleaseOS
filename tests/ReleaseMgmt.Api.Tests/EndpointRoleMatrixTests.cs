@@ -294,6 +294,8 @@ public class EndpointRoleMatrixTests
         GET /api/v1/ai/actions/{id}                              Read
         POST /api/v1/ai/actions/{id}:decide                      Read
         GET /api/v1/cab/changes                                  Read
+        GET /api/v1/cab/meetings/proposals                       Read
+        POST /api/v1/cab/meetings/{id}:respond                   Read
         GET /api/v1/cab/changes/{id}                             Read
         POST /api/v1/cab/changes                                 Plan
         PATCH /api/v1/cab/changes/{id}                           Plan

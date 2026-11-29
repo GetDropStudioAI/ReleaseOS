@@ -84,12 +84,13 @@ public static class FieldLimits
         [typeof(NewChange)] = new() { ["Title"] = Name, ["ChangeType"] = Code, ["Description"] = 4000, ["RequestedByUserId"] = Id, ["ReleaseTrainId"] = Id, ["GoNoGoDecisionId"] = Id, ["RollbackNote"] = 4000 },
         [typeof(ChangePatch)] = new() { ["Title"] = Name, ["ChangeType"] = Code, ["Description"] = 4000, ["ReleaseTrainId"] = Id, ["GoNoGoDecisionId"] = Id, ["RollbackNote"] = 4000, ["Clear"] = Code },
         [typeof(CabEndpoints.DecisionBody)] = new() { ["Decision"] = Code, ["Rationale"] = 2000, ["MeetingId"] = Id },
-        [typeof(CabEndpoints.MeetingBody)] = new() { ["Title"] = Name, ["ChairUserId"] = Id, ["Location"] = 200 },
+        [typeof(CabEndpoints.MeetingBody)] = new() { ["Title"] = Name, ["ChairUserId"] = Id, ["Location"] = 200, ["Repeat"] = Code, ["AttendeeUserIds"] = Id },
         [typeof(CabEndpoints.MeetingPatchBody)] = new() { ["Title"] = Name, ["ChairUserId"] = Id, ["Location"] = 200, ["Minutes"] = 8000 },
         [typeof(CabEndpoints.AgendaBody)] = new() { ["ChangeRequestId"] = Id, ["Notes"] = 2000 },
         [typeof(CabEndpoints.AgendaPatchBody)] = new() { ["Notes"] = 2000 },
         [typeof(CabEndpoints.InviteBody)] = new() { ["UserId"] = Id, ["Role"] = Code },
         [typeof(CabEndpoints.AttendanceBody)] = new() { ["Attendance"] = Code },
+        [typeof(CabEndpoints.RespondBody)] = new() { ["Response"] = Code },   // REOS-178
         [typeof(SyncDevEndpoints.RaiseBody)] = new() { ["Source"] = Code, ["Kind"] = Code, ["Key"] = Name, ["Message"] = 500, ["TrainId"] = Id },   // SyncAlertWriter keeps 500
         [typeof(SyncDevEndpoints.ConnectorBody)] = new() { ["Source"] = Code, ["BaseUrl"] = Url },
         // Freezes (REOS-33)

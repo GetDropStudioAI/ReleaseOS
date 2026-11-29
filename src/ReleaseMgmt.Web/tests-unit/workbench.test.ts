@@ -110,7 +110,7 @@ test('completing says how many items have no decision', () => {
 })
 
 test('attendees: the chair is named, and connected people are counted', () => {
-  const a = (id: string, isChair = false): Attendee => ({ person: { id, name: id }, attendeeRole: 'Member', attendance: 'Invited', isChair, version: 1 })
+  const a = (id: string, isChair = false): Attendee => ({ person: { id, name: id }, attendeeRole: 'Member', attendance: 'Invited', isChair, version: 1, response: 'NoResponse', respondedAt: null, invitedAt: null })
   assert.equal(roleWord(a('u1', true)), 'Chair')
   assert.equal(roleWord(a('u2')), 'Member')
   assert.equal(connectedCount([a('u1'), a('u2'), a('u3')], new Set(['u2', 'u9'])), 1)

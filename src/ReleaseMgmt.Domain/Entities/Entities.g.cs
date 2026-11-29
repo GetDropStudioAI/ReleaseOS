@@ -1133,6 +1133,8 @@ public class CabMeetings
     public string? LastChangedByUserId { get; set; }
     public DateTime? LastChangedAt { get; set; }
     public int Version { get; set; } = 1;
+    public string? SeriesId { get; set; }
+    public int? SeriesIndex { get; set; }
 }
 
 public class CabAgendaItems
@@ -1156,6 +1158,9 @@ public class CabAttendees
     public string? LastChangedByUserId { get; set; }
     public DateTime? LastChangedAt { get; set; }
     public int Version { get; set; } = 1;
+    public string Response { get; set; } = "NoResponse";
+    public DateTime? RespondedAt { get; set; }
+    public DateTime? InvitedAt { get; set; }
 }
 
 public class CabDecisions
@@ -1328,5 +1333,19 @@ public class NotificationPreferences
     public string Channel { get; set; } = "";
     public string Mode { get; set; } = "";
     public DateTime UpdatedAt { get; set; }
+    public int Version { get; set; } = 1;
+}
+
+public class CabMeetingSeries
+{
+    public string Id { get; set; } = Ids.New();
+    public string WorkspaceId { get; set; } = "default";
+    public string Pattern { get; set; } = "";
+    public int OccurrenceCount { get; set; }
+    public DateTime FirstStartsAt { get; set; }
+    public int DurationMinutes { get; set; }
+    public string ChairUserId { get; set; } = "";
+    public string CreatedByUserId { get; set; } = "";
+    public DateTime CreatedAt { get; set; }
     public int Version { get; set; } = 1;
 }

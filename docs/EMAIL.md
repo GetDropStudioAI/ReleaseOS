@@ -33,6 +33,10 @@ Four kinds are mailed: approval requested, decision made, escalation level 1, es
 
 A message holds **structure only**: the workspace, the release key, the kind of notification, a time (UTC, with the host's display zone beside it) and a link. Never ticket text, notes, release titles or customer data (D12).
 
+### CAB meeting invitations (REOS-178)
+
+An invitation to a CAB meeting, a change of it and its cancellation are one more kind of mail (`CabInvitation`). They follow the Email channel being on (there is no per-person choice for them), carry the meeting's time in UTC with the local time beside it and **no title**, and come with an iCalendar file (`METHOD:REQUEST`, or `METHOD:CANCEL`) built when the message is sent, so it is always the meeting as it is then. The file's UID is the one the calendar and the ICS feeds use, so the event shows once. A recurring series is one mail whose file holds every planned meeting. Answers are given in ReleaseOS, not by replying. See Q-178a.
+
 ## Delivery, retries, bounces
 
 * The sender picks up queued mail every few seconds and sends it, retrying a temporary failure with growing waits and giving up after the last attempt (`DeadLetter`).

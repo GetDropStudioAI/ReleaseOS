@@ -12,7 +12,8 @@ namespace ReleaseMgmt.Infrastructure.Email;
 /// </summary>
 public static class EmailCategories
 {
-    public const string ApprovalRequested = "ApprovalRequested", DecisionMade = "DecisionMade", EscalationLevel1 = "EscalationLevel1", EscalationLevel2 = "EscalationLevel2", DailyDigest = "DailyDigest", Test = "Test";
+    public const string ApprovalRequested = "ApprovalRequested", DecisionMade = "DecisionMade", EscalationLevel1 = "EscalationLevel1", EscalationLevel2 = "EscalationLevel2", DailyDigest = "DailyDigest", Test = "Test",
+        CabInvitation = "CabInvitation";   // REOS-178: an invitation to, a change of or a cancellation of a CAB meeting; not a choice a person makes (it follows the Email channel being on), with the calendar file attached
 
     /// <summary>The four kinds a person can set a preference for, in the order screens list them.</summary>
     public static readonly IReadOnlyList<string> Choosable = [ApprovalRequested, DecisionMade, EscalationLevel1, EscalationLevel2];
@@ -26,6 +27,7 @@ public static class EmailCategories
     /// <summary>The category of an in-app notification, or null when it is not one that is mailed. A decision kind wins over its escalation level (an override declined is a decision).</summary>
     public static string? Of(string kind, int escalationLevel)
     {
+        if (kind is "CabInvitation" or "CabMeetingUpdated" or "CabMeetingCancelled") return CabInvitation;
         if (kind == "ApprovalRequested") return ApprovalRequested;
         if (kind.StartsWith("Approval", StringComparison.Ordinal) || kind == "FreezeOverrideDeclined") return DecisionMade;
         return escalationLevel switch { >= 2 => EscalationLevel2, 1 => EscalationLevel1, _ => null };
@@ -38,6 +40,7 @@ public static class EmailCategories
         EscalationLevel1 => "Escalation, level 1",
         EscalationLevel2 => "Escalation, level 2",
         DailyDigest => "Daily digest",
+        CabInvitation => "CAB meeting invitation",
         _ => "Test email",
     };
 
@@ -45,7 +48,8 @@ public static class EmailCategories
 }
 
 /// <summary>What the provider is given: the whole message, with the sender already decided. Never logged.</summary>
-public sealed record EmailEnvelope(string To, string FromAddress, string? FromName, string Subject, string Text, string Html, string MessageKey);
+/// <summary><paramref name="CalendarText"/> (REOS-178) is an iCalendar file to send with the message, <paramref name="CalendarMethod"/> its METHOD (REQUEST or CANCEL); both null for every other kind of mail.</summary>
+public sealed record EmailEnvelope(string To, string FromAddress, string? FromName, string Subject, string Text, string Html, string MessageKey, string? CalendarText = null, string? CalendarMethod = null);
 
 /// <summary>
 /// How an attempt ended. <see cref="Rejected"/> means the provider says this recipient can never be reached (a hard bounce): the address is suppressed. <see cref="Failed"/> is a permanent refusal that is not about the

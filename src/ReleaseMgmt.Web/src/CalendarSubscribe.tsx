@@ -87,7 +87,7 @@ export function CalendarSubscribe({ current }: { current?: string | null }) {
 
   return (
     <div ref={region} id="subscribe" tabIndex={-1} className="os-cal-subscribe">
-      <Panel title="Subscribe" subtitle="Add the calendar to Outlook, Apple Calendar or Google Calendar with a link. Anyone who has the link can see gate, milestone, window and freeze titles and times, so keep it private. You have one link; it works until you rotate or revoke it.">
+      <Panel title="Subscribe" subtitle="Add the calendar to Outlook, Apple Calendar or Google Calendar with a link. Anyone who has the link can see gate, milestone, window and freeze titles and times, so keep it private. You have one link; it works until you rotate or revoke it. When the CAB module is on, CAB meetings are in the all-trains and My release work feeds.">
         <div className="os-cal-stack">
           {error && <ErrorState what="Your calendar links" message={error} onRetry={() => void load()} />}
           {actionError && <Notice tone="danger" title="That did not work" live>{actionError}</Notice>}

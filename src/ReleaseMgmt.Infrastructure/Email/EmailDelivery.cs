@@ -20,7 +20,7 @@ namespace ReleaseMgmt.Infrastructure.Email;
 public sealed class EmailDeliveryProcessor(IDbContextFactory<ReleaseDbContext> dbf, TimeProvider time, EmailOptions options, IEmailProvider provider, SyncAlertWriter alerts, ILogger<EmailDeliveryProcessor> log,
     IRealtimePublisher? realtime = null) : ServiceBase(dbf, time, realtime)
 {
-    private sealed record Due(string Id, string WorkspaceId, string To, string Subject, string Text, string Html, string Category);
+    private sealed record Due(string Id, string WorkspaceId, string To, string Subject, string Text, string Html, string Category, string? UserId, string? EntityType, string? EntityId);
 
     /// <summary>Sends up to <c>Batch</c> messages whose time has come, oldest first. Returns how many were handled. Does nothing when email is off.</summary>
     public async Task<int> ProcessDueAsync(CancellationToken ct = default)
@@ -32,7 +32,7 @@ public sealed class EmailDeliveryProcessor(IDbContextFactory<ReleaseDbContext> d
             await using var db = await OpenAsync(ct);
             var now = Now;
             due = await db.Set<EmailOutbox>().AsNoTracking().Where(m => m.Status == "Pending" && m.NextAttemptAt <= now).OrderBy(m => m.NextAttemptAt).ThenBy(m => m.CreatedAt).ThenBy(m => m.Id).Take(options.Batch)
-                .Select(m => new Due(m.Id, m.WorkspaceId, m.ToAddress, m.Subject, m.BodyText, m.BodyHtml, m.Category)).ToListAsync(ct);
+                .Select(m => new Due(m.Id, m.WorkspaceId, m.ToAddress, m.Subject, m.BodyText, m.BodyHtml, m.Category, m.UserId, m.EntityType, m.EntityId)).ToListAsync(ct);
         }
         foreach (var d in due)
         {
@@ -45,9 +45,16 @@ public sealed class EmailDeliveryProcessor(IDbContextFactory<ReleaseDbContext> d
     private async Task AttemptAsync(Due d, CancellationToken ct)
     {
         bool suppressed;
-        await using (var db = await OpenAsync(ct)) suppressed = await db.Set<EmailSuppressions>().AsNoTracking().AnyAsync(s => s.Address == d.To, ct);
+        string? calendar = null;
+        await using (var db = await OpenAsync(ct))
+        {
+            suppressed = await db.Set<EmailSuppressions>().AsNoTracking().AnyAsync(s => s.Address == d.To, ct);
+            // REOS-178: a CAB invitation carries its calendar file, built now from the meeting as it is now (an update or a cancellation sent later is the same event, its UID never changes)
+            if (!suppressed && d.Category == EmailCategories.CabInvitation && d.UserId is not null && d.EntityType is not null && d.EntityId is not null)
+                calendar = await CabCalendar.InvitationForAsync(db, d.EntityType, d.EntityId, d.UserId, await ReleaseFacts.WorkspaceNameAsync(db, ct), options.FromAddress, ct);
+        }
         EmailSendResult? result = null;
-        if (!suppressed) result = await provider.SendAsync(new EmailEnvelope(d.To, options.FromAddress, options.FromName, d.Subject, d.Text, d.Html, d.Id), ct);
+        if (!suppressed) result = await provider.SendAsync(new EmailEnvelope(d.To, options.FromAddress, options.FromName, d.Subject, d.Text, d.Html, d.Id, calendar, calendar is null ? null : calendar.Contains("METHOD:CANCEL", StringComparison.Ordinal) ? "CANCEL" : "REQUEST"), ct);
 
         string? state = null;
         var outcome = await RunAsync<string?>(async db =>

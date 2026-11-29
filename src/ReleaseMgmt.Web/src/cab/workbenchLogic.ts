@@ -18,7 +18,7 @@ export const isHeld = (m: Pick<Meeting, 'status'>) => m.status === 'InProgress'
 export const canRun = (me: Pick<Me, 'roles'>, m: Pick<Meeting, 'status'>) => canPlan(me) && isOpen(m)
 export const canDecideHere = (me: Pick<Me, 'roles'>, m: Pick<Meeting, 'status'>) => canDecide(me) && isHeld(m)
 
-export const ATTENDANCE_WORD: Record<string, string> = { Invited: 'Invited, no answer yet', Attended: 'Attended', Absent: 'Absent' }
+export const ATTENDANCE_WORD: Record<string, string> = { Invited: 'Not marked yet', Attended: 'Attended', Absent: 'Absent' }
 export function attendanceTone(a: string): Tone { return a === 'Attended' ? 'success' : a === 'Absent' ? 'danger' : 'neutral' }
 export const roleWord = (a: Pick<Attendee, 'isChair' | 'attendeeRole'>) => (a.isChair ? 'Chair' : a.attendeeRole)
 

@@ -298,6 +298,8 @@ public class EndpointRoleMatrixTests
         POST /api/v1/ai/risk/releases/{id}:explain               AuditRead
         GET /api/v1/ai/risk/accuracy                             AuditRead
         GET /api/v1/cab/changes                                  Read
+        GET /api/v1/cab/meetings/proposals                       Read
+        POST /api/v1/cab/meetings/{id}:respond                   Read
         GET /api/v1/cab/changes/{id}                             Read
         POST /api/v1/cab/changes                                 Plan
         PATCH /api/v1/cab/changes/{id}                           Plan

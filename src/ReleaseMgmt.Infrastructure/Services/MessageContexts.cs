@@ -16,7 +16,7 @@ public static class MessageContexts
         links ??= PublicLinks.None;
         trainId ??= await TrainOfAsync(db, entityType, entityId, ct);
         var workspace = await ReleaseFacts.WorkspaceNameAsync(db, ct);
-        if (trainId is null) return new MessageSubject(workspace, null, null, entityType == "SyncAlert" ? links.To("/sync") : entityType == "Approval" ? links.To("/approvals") : links.To("/"));
+        if (trainId is null) return new MessageSubject(workspace, null, null, entityType == "SyncAlert" ? links.To("/sync") : entityType == "Approval" ? links.To("/approvals") : entityType == "CabMeeting" ? links.To($"/cab/meetings/{Uri.EscapeDataString(entityId)}") : entityType == "CabMeetingSeries" ? links.To("/cab/meetings") : links.To("/"));
 
         var t = await db.Set<ReleaseTrains>().AsNoTracking().Where(x => x.Id == trainId).Select(x => new { x.ReleaseKey, x.Title }).SingleOrDefaultAsync(ct);
         var e = Uri.EscapeDataString(trainId);

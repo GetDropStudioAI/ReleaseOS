@@ -29,14 +29,16 @@ public static class IcsScopes
 /// the UIDs are untouched, since they are the subscriber's event identity. PRODID names the product.
 /// RT5 (REOS-120): every release event carries the release's type and version as CATEGORIES and in its DESCRIPTION, and a CERT or Production release adds its client dates: one all-day event for all Standard
 /// clients (<c>{train}-standard-clients@releasemgmt</c>) and one per On-Demand client (<c>{train}-{client}-clientdate@releasemgmt</c>, so a moved date updates the same event; SEQUENCE counts the client row's Version).
+/// REOS-178: while the CAB module is on, the all-trains feed carries every CAB meeting and "My release work" the ones the person is on the roll of and has not declined, each once with its stable UID (<see cref="CabCalendar"/>);
+/// the other scopes do not.
 /// Timed events (deployment windows, runbook steps) are UTC in the file; gate due dates, milestones, target dates and freeze/chill ranges are all-day (VALUE=DATE).
 /// </summary>
-public sealed class IcsFeedService(IDbContextFactory<ReleaseDbContext> dbf, IConfiguration? config = null)
+public sealed class IcsFeedService(IDbContextFactory<ReleaseDbContext> dbf, IConfiguration? config = null, IModuleGate? modules = null)
 {
     public const string ProdId = "-//ReleaseOS//Release calendar//EN";
     private static readonly DateTime Epoch = new(2000, 1, 1, 0, 0, 0, DateTimeKind.Utc);
 
-    private sealed record Ev(string Uid, string Summary, CalDateTime Start, CalDateTime End, int Sequence, DateTime Stamp, string? TrainId = null, string? Note = null);
+    private sealed record Ev(string Uid, string Summary, CalDateTime Start, CalDateTime End, int Sequence, DateTime Stamp, string? TrainId = null, string? Note = null, string? Status = null, string? Location = null);
 
     /// <summary>Null when the scope names a train that does not exist (the endpoint answers 404).</summary>
     public async Task<string?> BuildAsync(string scope, string? trainId, string userId, CancellationToken ct = default)
@@ -72,6 +74,7 @@ public sealed class IcsFeedService(IDbContextFactory<ReleaseDbContext> dbf, ICon
                 events.Add(new Ev($"{s.Id}-step@releasemgmt", $"{Name(t)}: {s.StepCode} {s.Title}", Utc(s.PlannedStartAt), Utc(s.PlannedStartAt.AddMinutes(Math.Max(1, s.PlannedDurationMin))),
                     (s.Version - 1) + (t.Version - 1), t.UpdatedAt, t.Id));
             }
+            events.AddRange(await MeetingEvents(db, workspaceId, userId, ct));
         }
         else
         {
@@ -100,6 +103,7 @@ public sealed class IcsFeedService(IDbContextFactory<ReleaseDbContext> dbf, ICon
                 events.AddRange(ClientEvents(byId[tid], days));
             // A train feed and the all-trains feed carry the freezes too, so the calendar shows why a date is blocked.
             events.AddRange(await FreezeEvents(db, ct));
+            if (scope == IcsScopes.All) events.AddRange(await MeetingEvents(db, workspaceId, null, ct));
         }
 
         var notes = await DescribeAsync(db, described, ct);
@@ -112,7 +116,7 @@ public sealed class IcsFeedService(IDbContextFactory<ReleaseDbContext> dbf, ICon
             var ev = new CalendarEvent
             {
                 Uid = e.Uid, Summary = $"{workspace} · {e.Summary}", DtStart = e.Start, DtEnd = e.End, Sequence = e.Sequence,
-                DtStamp = Utc(e.Stamp), LastModified = Utc(e.Stamp), Transparency = "TRANSPARENT",
+                DtStamp = Utc(e.Stamp), LastModified = Utc(e.Stamp), Transparency = "TRANSPARENT", Status = e.Status, Location = e.Location,
                 Description = string.Join("\n", new[] { note?.Text, e.Note }.Where(x => !string.IsNullOrEmpty(x))) is { Length: > 0 } d ? d : null,
             };
             if (note?.Type is { } type) ev.Categories.Add(type);
@@ -176,6 +180,21 @@ public sealed class IcsFeedService(IDbContextFactory<ReleaseDbContext> dbf, ICon
             var kind = w.Kind == "Chill" ? "chill" : "freeze";
             return new Ev($"{w.Id}-{kind}@releasemgmt", $"{(kind == "chill" ? "Chill" : "Freeze")}: {w.Name}", Day(first), Day(lastExclusive), w.Version - 1, w.StartsAt);
         });
+
+    /// <summary>REOS-178: the CAB meetings, once each (UID from the meeting's id), only while the module is on. <paramref name="forUser"/> limits them to the roll the person is on, without a Declined answer.</summary>
+    private async Task<IEnumerable<Ev>> MeetingEvents(ReleaseDbContext db, string workspaceId, string? forUser, CancellationToken ct)
+    {
+        if (modules is null || !await modules.IsEnabledAsync(workspaceId, ModuleKeys.Cab, ct)) return [];
+        var q = db.Set<CabMeetings>().AsNoTracking();
+        if (forUser is not null) q = q.Where(m => db.Set<CabAttendees>().Any(a => a.MeetingId == m.Id && a.UserId == forUser && a.Response != CabResponses.Declined));
+        var meetings = await q.ToListAsync(ct);
+        var ids = meetings.Select(m => m.ChairUserId).Distinct().ToList();
+        var names = await db.Set<Users>().AsNoTracking().Where(u => ids.Contains(u.Id)).ToDictionaryAsync(u => u.Id, u => u.DisplayName, ct);
+        var sids = meetings.Select(m => m.SeriesId).OfType<string>().Distinct().ToList();
+        var counts = sids.Count == 0 ? [] : await db.Set<CabMeetingSeries>().AsNoTracking().Where(s => sids.Contains(s.Id)).ToDictionaryAsync(s => s.Id, s => s.OccurrenceCount, ct);
+        return meetings.Select(m => new Ev(CabCalendarIds.Uid(m.Id), CabCalendar.Summary(m), Utc(m.StartsAt), Utc(m.EndsAt), CabCalendar.SequenceOf(m), CabCalendar.StampOf(m), null,
+            CabCalendar.Description(names.GetValueOrDefault(m.ChairUserId, m.ChairUserId), m.SeriesIndex, m.SeriesId is { } sid && counts.TryGetValue(sid, out var n) ? n : null), CabCalendar.StatusOf(m), m.Location)).ToList();
+    }
 
     private static CalDateTime Day(DateOnly d) => new(d.Year, d.Month, d.Day);
     private static CalDateTime Utc(DateTime t) => new(DateTime.SpecifyKind(t, DateTimeKind.Utc), "UTC");

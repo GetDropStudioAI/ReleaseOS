@@ -5,7 +5,7 @@ import { buildPath, ROOT, type Route } from './route'
 import { CalendarSubscribe } from './CalendarSubscribe'
 import {
   addDays, addMonths, applyFilters, conflictsOf, filtered, dayLabel, durationText, entriesByDay, freezeDays, NO_FILTER, parseDay, RISKS, rangeTitle, releaseRows, riskLabel, STATUSES,
-  startOfWeek, stamp, utcDay, visibleDays, SEGMENT_FILTERS, kindText, trainTypeText, type CalendarPayload, type CalFreeze, type Conflict, type Entry, type Filters, type Mode,
+  startOfWeek, stamp, utcDay, visibleDays, SEGMENT_FILTERS, kindText, meetingsInRange, trainTypeText, type CalendarPayload, type CalMeeting, type CalFreeze, type Conflict, type Entry, type Filters, type Mode,
 } from './calendarModel'
 import './calendar.css'
 import { listReleaseTypes } from './mgmt/releaseTypesApi'
@@ -16,7 +16,8 @@ import { segmentLabel } from './mgmt/clientsLogic'
 import { browserZone } from './shell/clock'
 import { serverNow } from './time'
 import { ChangeCalendarOverlay } from './cab/ConflictPanels'   // REOS-180: the CAB module's changes and blackout days; renders nothing while the module is off
-import { Button, DataTable, EmptyState, ErrorState, FilterSelect, LoadingState, Notice, PageHeading, Panel, PropertyList, StatusChip, TabPanel, Tabs, TwoLine, type Column } from './ui'
+import { meetingStatusWord, meetingTone } from './cab/workbenchLogic'
+import { Button, DataTable, EmptyState, ErrorState, FilterSelect, LoadingState, Notice, PageHeading, Panel, PropertyList, StatusChip, TabPanel, Tabs, TimeRange, TwoLine, type Column } from './ui'
 
 /**
  * Screen "Portfolio & calendar" (REOS-96, REOS-134, REOS-51 underneath; docs/UI.md, docs/proposals/redesign-mapping.md). Tabs: Week calendar (the designed one), Month, Timeline and
@@ -332,6 +333,8 @@ export function Calendar({ onOpen, onPlan, trainId: current }: { me: Me; onOpen?
         </TabPanel>
       )}
 
+      {data && tab !== 'list' && <CabMeetingsPanel meetings={meetingsInRange(data, first, last)} onOpen={id => { window.history.pushState(null, '', `/cab/meetings/${encodeURIComponent(id)}`); window.dispatchEvent(new PopStateEvent('popstate')) }} />}
+
       <ChangeCalendarOverlay from={first} to={last} onOpenChange={id => { window.history.pushState(null, '', `/cab/${encodeURIComponent(id)}`); window.dispatchEvent(new PopStateEvent('popstate')) }} />
 
       <div className="os-cal-lower">
@@ -361,6 +364,26 @@ export function Calendar({ onOpen, onPlan, trainId: current }: { me: Me; onOpen?
 
       <CalendarSubscribe current={current} />
     </div>
+  )
+}
+
+/**
+ * The CAB meetings of the days shown (REOS-178): one row each, with its time in UTC and the person's own beside it, its status as a word (a cancelled meeting stays listed, marked), its
+ * place in a series and the chair. Opening one goes to the workbench. `meetings` is null while the CAB module is off (the API leaves the field out): nothing is drawn then.
+ */
+function CabMeetingsPanel({ meetings, onOpen }: { meetings: CalMeeting[] | null; onOpen: (id: string) => void }) {
+  if (meetings === null) return null
+  const columns: Column<CalMeeting>[] = [
+    { key: 'meeting', header: 'Meeting', cell: m => <TwoLine primary={m.title}
+      secondary={[m.seriesIndex != null && m.seriesCount != null ? `Meeting ${m.seriesIndex} of ${m.seriesCount}` : '', m.location ?? ''].filter(Boolean).join(' · ') || undefined} /> },
+    { key: 'when', header: 'When', cell: m => <TimeRange from={m.startsAt} to={m.endsAt} /> },
+    { key: 'status', header: 'Status', cell: m => <StatusChip tone={meetingTone(m.status)}>{meetingStatusWord(m.status)}</StatusChip> },
+    { key: 'chair', header: 'Chair', cell: m => m.chair },
+  ]
+  return (
+    <Panel title="CAB meetings in this period" subtitle="Change advisory board meetings that start in the days shown">
+      <DataTable caption="CAB meetings in this period" columns={columns} rows={meetings} rowKey={m => m.id} onSelect={m => onOpen(m.id)} empty="No CAB meeting is scheduled in these days." />
+    </Panel>
   )
 }
 

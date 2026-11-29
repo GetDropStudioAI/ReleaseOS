@@ -48,7 +48,15 @@ public sealed class EmailQueue(EmailOptions options, PublicLinks links, DisplayC
         if (user is null) return [];   // not an active member of this workspace: the inbox row stays, there is nobody to mail here
         if (await ModeAsync(db, user.Id, category, "Email", ct) != "Immediate") return [];
         if (!EmailGuards.IsAddress(user.Email)) { unmailable.Add(user.Email); return []; }   // the table would refuse it; the caller raises it after the commit (never silent, never a lost inbox row)
-        var content = new EmailContent(category, subject.Workspace, subject.Key, subject.Link, now, SettingsLink);
+        DateTime? start = null, end = null;
+        if (category == EmailCategories.CabInvitation)   // REOS-178: the meeting's time goes in the mail (a series: its first meeting)
+        {
+            var q = db.Set<CabMeetings>().AsNoTracking();
+            var t = n.EntityType == "CabMeetingSeries" ? await q.Where(m => m.SeriesId == n.EntityId).OrderBy(m => m.StartsAt).Select(m => new { m.StartsAt, m.EndsAt }).FirstOrDefaultAsync(ct)
+                : await q.Where(m => m.Id == n.EntityId).Select(m => new { m.StartsAt, m.EndsAt }).FirstOrDefaultAsync(ct);
+            if (t is not null) { start = t.StartsAt; end = t.EndsAt; }
+        }
+        var content = new EmailContent(category, subject.Workspace, subject.Key, subject.Link, now, SettingsLink, EventStart: start, EventEnd: end, Variant: category == EmailCategories.CabInvitation ? n.Kind : null);
         return [await BuildAsync(db, user.Id, user.Email, content, n.EntityType, n.EntityId, null, now, ct)];
     }
 

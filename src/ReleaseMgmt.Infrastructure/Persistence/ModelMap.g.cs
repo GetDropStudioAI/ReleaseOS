@@ -100,6 +100,7 @@ public static class ModelMap
         b.Entity<EmailOutbox>(e => { e.ToTable("EmailOutbox"); e.HasKey(e => e.Id);  });
         b.Entity<EmailSuppressions>(e => { e.ToTable("EmailSuppressions"); e.HasKey(e => e.Id);  });
         b.Entity<NotificationPreferences>(e => { e.ToTable("NotificationPreferences"); e.HasKey(e => e.Id);  });
+        b.Entity<CabMeetingSeries>(e => { e.ToTable("CabMeetingSeries"); e.HasKey(e => e.Id);  });
 
         // Foreign keys (from REFERENCES): let EF order dependent inserts and deletes
         b.Entity<WorkspaceMembers>().HasOne<Workspaces>().WithMany().HasForeignKey(e => e.WorkspaceId).HasPrincipalKey(p => p.Id).OnDelete(DeleteBehavior.NoAction);
@@ -309,6 +310,7 @@ public static class ModelMap
         b.Entity<CabMeetings>().HasOne<Users>().WithMany().HasForeignKey(e => e.ChairUserId).HasPrincipalKey(p => p.Id).OnDelete(DeleteBehavior.NoAction);
         b.Entity<CabMeetings>().HasOne<Users>().WithMany().HasForeignKey(e => e.CreatedByUserId).HasPrincipalKey(p => p.Id).OnDelete(DeleteBehavior.NoAction);
         b.Entity<CabMeetings>().HasOne<Users>().WithMany().HasForeignKey(e => e.LastChangedByUserId).HasPrincipalKey(p => p.Id).OnDelete(DeleteBehavior.NoAction);
+        b.Entity<CabMeetings>().HasOne<CabMeetingSeries>().WithMany().HasForeignKey(e => e.SeriesId).HasPrincipalKey(p => p.Id).OnDelete(DeleteBehavior.NoAction);
         b.Entity<CabAgendaItems>().HasOne<CabMeetings>().WithMany().HasForeignKey(e => e.MeetingId).HasPrincipalKey(p => p.Id).OnDelete(DeleteBehavior.NoAction);
         b.Entity<CabAgendaItems>().HasOne<ChangeRequests>().WithMany().HasForeignKey(e => e.ChangeRequestId).HasPrincipalKey(p => p.Id).OnDelete(DeleteBehavior.NoAction);
         b.Entity<CabAgendaItems>().HasOne<Users>().WithMany().HasForeignKey(e => e.LastChangedByUserId).HasPrincipalKey(p => p.Id).OnDelete(DeleteBehavior.NoAction);
@@ -338,5 +340,8 @@ public static class ModelMap
         b.Entity<EmailSuppressions>().HasOne<Users>().WithMany().HasForeignKey(e => e.CreatedByUserId).HasPrincipalKey(p => p.Id).OnDelete(DeleteBehavior.NoAction);
         b.Entity<NotificationPreferences>().HasOne<Workspaces>().WithMany().HasForeignKey(e => e.WorkspaceId).HasPrincipalKey(p => p.Id).OnDelete(DeleteBehavior.NoAction);
         b.Entity<NotificationPreferences>().HasOne<Users>().WithMany().HasForeignKey(e => e.UserId).HasPrincipalKey(p => p.Id).OnDelete(DeleteBehavior.NoAction);
+        b.Entity<CabMeetingSeries>().HasOne<Workspaces>().WithMany().HasForeignKey(e => e.WorkspaceId).HasPrincipalKey(p => p.Id).OnDelete(DeleteBehavior.NoAction);
+        b.Entity<CabMeetingSeries>().HasOne<Users>().WithMany().HasForeignKey(e => e.ChairUserId).HasPrincipalKey(p => p.Id).OnDelete(DeleteBehavior.NoAction);
+        b.Entity<CabMeetingSeries>().HasOne<Users>().WithMany().HasForeignKey(e => e.CreatedByUserId).HasPrincipalKey(p => p.Id).OnDelete(DeleteBehavior.NoAction);
     }
 }

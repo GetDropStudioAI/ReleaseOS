@@ -12,7 +12,9 @@ public sealed record DigestItem(string Category, string? ReleaseKey, DateTime At
 /// Everything a template may use. This is the whole of D12: <b>structure only</b>. The workspace name, the release <i>key</i>, the kind of notification, a time and a link. There is deliberately no field for a message,
 /// a note, a title, a ticket summary or a customer name, so none can reach a mail body however a caller is written.
 /// </summary>
-public sealed record EmailContent(string Category, string Workspace, string? ReleaseKey, string? Link, DateTime At, string? SettingsLink, IReadOnlyList<DigestItem>? Items = null, int? TotalItems = null)
+/// <remarks>REOS-178: a CAB invitation also carries <c>EventStart</c> and <c>EventEnd</c> (the meeting's time, which is structure) and <c>Variant</c> (CabInvitation, CabMeetingUpdated or CabMeetingCancelled, the kind of notice). The meeting's title is not here, as no title is.</remarks>
+public sealed record EmailContent(string Category, string Workspace, string? ReleaseKey, string? Link, DateTime At, string? SettingsLink, IReadOnlyList<DigestItem>? Items = null, int? TotalItems = null,
+    DateTime? EventStart = null, DateTime? EventEnd = null, string? Variant = null)
 {
     /// <summary>How many notifications the digest stands for: more than the lines it lists when it was capped.</summary>
     public int Total => TotalItems ?? Items?.Count ?? 0;
@@ -40,12 +42,19 @@ public static class EmailTemplates
             EmailCategories.EscalationLevel1 => ("An item you own is late and has been escalated (level 1).", "Open it to see what is late and what it is waiting for.", "Escalation level 1"),
             EmailCategories.EscalationLevel2 => ("An item you own is still late and has been escalated again (level 2). It needs attention now.", "Open it to see what is late and what it is waiting for.", "Escalation level 2: needs attention"),
             EmailCategories.DailyDigest => ($"Your daily digest: {c.Total} notification{(c.Total == 1 ? "" : "s")} since the last one.", "Open the inbox for the details; this summary lists only what kind and where.", "Your daily digest"),
+            EmailCategories.CabInvitation => c.Variant switch
+            {
+                "CabMeetingCancelled" => ("A CAB meeting you were invited to was cancelled.", "Open it to see the meeting. The attached calendar file removes it from your calendar.", "CAB meeting cancelled"),
+                "CabMeetingUpdated" => ("A CAB meeting you were invited to was changed.", "Open it to see what changed. The attached calendar file updates the event in your calendar.", "CAB meeting changed"),
+                _ => ("You are invited to a CAB meeting.", "Open it to accept, decline or mark yourself tentative. The attached calendar file puts the meeting in your calendar.", "CAB meeting invitation"),
+            },
             _ => ("This is a test email from ReleaseOS.", "If you can read this, email delivery works.", "Test email"),
         };
         var subject = Clean(c.Category == EmailCategories.DailyDigest || c.Category == EmailCategories.Test ? $"[{c.Workspace}] {subjectLead}" : $"[{c.Workspace}] {subjectLead}{(c.ReleaseKey is { Length: > 0 } rk ? $": {rk}" : "")}");
 
         var text = new StringBuilder();
         text.Append(headline).Append("\n\n").Append("Where: ").Append(where).Append('\n');
+        if (c.EventStart is { } es) text.Append("Meeting: ").Append(When(es, zone)).Append(c.EventEnd is { } ee ? " to " + DateTime.SpecifyKind(ee, DateTimeKind.Utc).ToString("HH:mm", Inv) + " UTC" : "").Append('\n');
         if (c.Items is { Count: > 0 } items) foreach (var i in items) text.Append("  - ").Append(EmailCategories.Label(i.Category)).Append(i.ReleaseKey is { Length: > 0 } ik ? " · " + ik : "").Append(", ").Append(MessageStyle.Utc(i.At)).Append(i.Link is { } l ? " " + l : "").Append('\n');
         if (c.Total > (c.Items?.Count ?? 0)) text.Append("  - and ").Append(c.Total - (c.Items?.Count ?? 0)).Append(" more\n");
         text.Append('\n').Append(detail).Append('\n');
@@ -57,6 +66,7 @@ public static class EmailTemplates
         h.Append("<!doctype html><html><body style=\"font-family:system-ui,-apple-system,'Segoe UI',sans-serif;line-height:1.5;color:#1f2933\">");
         h.Append("<p><strong>").Append(E(headline)).Append("</strong></p>");
         h.Append("<p>Where: ").Append(E(where)).Append("</p>");
+        if (c.EventStart is { } hs) h.Append("<p>Meeting: ").Append(E(When(hs, zone))).Append(c.EventEnd is { } he ? E(" to " + DateTime.SpecifyKind(he, DateTimeKind.Utc).ToString("HH:mm", Inv) + " UTC") : "").Append("</p>");
         if (c.Items is { Count: > 0 } its)
         {
             h.Append("<ul>");

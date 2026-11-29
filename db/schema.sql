@@ -1213,6 +1213,8 @@ CREATE TABLE CabMeetings (                                -- a CAB meeting: a ch
     LastChangedByUserId TEXT REFERENCES Users(Id),
     LastChangedAt TEXT,
     Version INTEGER NOT NULL DEFAULT 1,
+    SeriesId TEXT REFERENCES CabMeetingSeries(Id),        -- UPGRADE 020 (REOS-178): the series it was made by, NULL for a single meeting
+    SeriesIndex INTEGER CHECK (SeriesIndex IS NULL OR SeriesIndex >= 1),   -- UPGRADE 020: 1 for the first meeting of the series
     CHECK (EndsAt > StartsAt)
 );
 
@@ -1236,6 +1238,9 @@ CREATE TABLE CabAttendees (                               -- who is invited and 
     LastChangedByUserId TEXT REFERENCES Users(Id),
     LastChangedAt TEXT,
     Version INTEGER NOT NULL DEFAULT 1,
+    Response TEXT NOT NULL DEFAULT 'NoResponse' CHECK (Response IN ('NoResponse','Accepted','Declined','Tentative')),   -- UPGRADE 020 (REOS-178): the person's answer to the invitation; Attendance above is what happened at the meeting
+    RespondedAt TEXT,                                     -- UPGRADE 020: when they answered (UTC), NULL until they do
+    InvitedAt TEXT,                                       -- UPGRADE 020: when the invitation went out (UTC), NULL for a row written before invitations existed
     PRIMARY KEY (MeetingId, UserId)
 );
 
@@ -1397,7 +1402,7 @@ CREATE TABLE EmailOutbox (                                -- the outbox AND the 
     WorkspaceId TEXT NOT NULL DEFAULT 'default' REFERENCES Workspaces(Id),
     UserId TEXT REFERENCES Users(Id),                     -- the person it is for; NULL for a test to an address typed by an administrator
     ToAddress TEXT NOT NULL COLLATE NOCASE CHECK (length(ToAddress) BETWEEN 3 AND 320 AND ToAddress GLOB '*@*' AND ToAddress NOT GLOB '*[ <>,;"]*'),
-    Category TEXT NOT NULL CHECK (Category IN ('ApprovalRequested','DecisionMade','EscalationLevel1','EscalationLevel2','DailyDigest','Test')),   -- also the template: one template per category
+    Category TEXT NOT NULL CHECK (Category IN ('ApprovalRequested','DecisionMade','EscalationLevel1','EscalationLevel2','DailyDigest','Test','CabInvitation')),   -- also the template: one template per category. UPGRADE 020 (REOS-178): CabInvitation
     Subject TEXT NOT NULL CHECK (length(Subject) BETWEEN 1 AND 200 AND Subject NOT GLOB '*[' || char(10) || char(13) || ']*'),
     BodyText TEXT NOT NULL CHECK (length(BodyText) BETWEEN 1 AND 20000),
     BodyHtml TEXT NOT NULL CHECK (length(BodyHtml) BETWEEN 1 AND 40000),
@@ -1448,6 +1453,23 @@ CREATE TABLE NotificationPreferences (                    -- a person's choice p
     UNIQUE (WorkspaceId, UserId, Category, Channel)
 );
 -- <<< UPGRADE 019 TABLES <<<
+
+-- >>> UPGRADE 020 (REOS-178, D56, D63): CAB meeting scheduling. TABLES. Delimited so a merge with another session's block is a paste. >>>
+-- Also in this upgrade, edited in place and marked "UPGRADE 020": CabMeetings gains SeriesId + SeriesIndex, CabAttendees gains Response + RespondedAt + InvitedAt (ALTER TABLE ADD COLUMN, so existing rows keep their values),
+-- and EmailOutbox.Category accepts 'CabInvitation' (a rebuild of that one table, with its triggers and indexes re-applied).
+CREATE TABLE CabMeetingSeries (                           -- how a recurring CAB meeting was made: one pattern from a small fixed set, never a custom recurrence. The meetings are ordinary CabMeetings rows (SeriesId, SeriesIndex), each with its own stable UID, so one can be moved or cancelled without touching the others
+    Id TEXT PRIMARY KEY,
+    WorkspaceId TEXT NOT NULL DEFAULT 'default' REFERENCES Workspaces(Id),
+    Pattern TEXT NOT NULL CHECK (Pattern IN ('Weekly','Every2Weeks','Every4Weeks')),
+    OccurrenceCount INTEGER NOT NULL CHECK (OccurrenceCount IN (4,8,12,26)),
+    FirstStartsAt TEXT NOT NULL,                          -- UTC; the first meeting before any holiday move
+    DurationMinutes INTEGER NOT NULL CHECK (DurationMinutes BETWEEN 5 AND 1440),
+    ChairUserId TEXT NOT NULL REFERENCES Users(Id),
+    CreatedByUserId TEXT NOT NULL REFERENCES Users(Id),
+    CreatedAt TEXT NOT NULL,
+    Version INTEGER NOT NULL DEFAULT 1
+);
+-- <<< UPGRADE 020 TABLES <<<
 
 -- =====================================================================
 -- 10. Enforcement triggers
@@ -2728,6 +2750,33 @@ WHEN NEW.Status IS NOT OLD.Status AND (OLD.Status IN ('Bounced','DeadLetter','Su
 BEGIN SELECT RAISE(ABORT, 'A finished email does not change state again'); END;
 -- <<< UPGRADE 019 TRIGGERS <<<
 
+-- >>> UPGRADE 020 (REOS-178, D56, D63): CAB meeting scheduling. TRIGGERS, in file order (SQLite fires same-event triggers newest-first, so the rule written last is the one reported first). >>>
+-- The rules the services check first and the triggers back up for any other writer (DbRule 422):
+--   1  A series' chair is a member of its workspace, and a series never moves workspace    2  A meeting and its series share a workspace, and a meeting keeps its place in its series
+--   3  A response carries the time it was given    4  A meeting that is over takes no more responses
+CREATE TRIGGER trg_Ws_CabMeetingSeries_Insert BEFORE INSERT ON CabMeetingSeries
+BEGIN
+    SELECT RAISE(ABORT, 'The chair is not a member of this workspace')
+     WHERE NOT EXISTS (SELECT 1 FROM WorkspaceMembers m WHERE m.UserId = NEW.ChairUserId AND m.WorkspaceId = NEW.WorkspaceId);
+END;
+CREATE TRIGGER trg_Ws_CabMeetingSeries_Update BEFORE UPDATE OF WorkspaceId ON CabMeetingSeries WHEN NEW.WorkspaceId IS NOT OLD.WorkspaceId
+BEGIN SELECT RAISE(ABORT, 'A row cannot move to another workspace'); END;
+CREATE TRIGGER trg_Ws_CabMeetings_Series BEFORE INSERT ON CabMeetings WHEN NEW.SeriesId IS NOT NULL
+BEGIN
+    SELECT RAISE(ABORT, 'The series belongs to another workspace than the meeting')
+     WHERE NOT EXISTS (SELECT 1 FROM CabMeetingSeries s WHERE s.Id = NEW.SeriesId AND s.WorkspaceId = NEW.WorkspaceId);
+END;
+CREATE TRIGGER trg_CabMeetings_SeriesFixed BEFORE UPDATE OF SeriesId, SeriesIndex ON CabMeetings WHEN NEW.SeriesId IS NOT OLD.SeriesId OR NEW.SeriesIndex IS NOT OLD.SeriesIndex
+BEGIN SELECT RAISE(ABORT, 'A meeting keeps its place in its series'); END;
+CREATE TRIGGER trg_CabAttendee_ResponseStamp BEFORE UPDATE OF Response ON CabAttendees WHEN NEW.Response <> 'NoResponse' AND NEW.RespondedAt IS NULL
+BEGIN SELECT RAISE(ABORT, 'A response carries the time it was given'); END;
+CREATE TRIGGER trg_CabAttendee_ResponseOpen BEFORE UPDATE OF Response ON CabAttendees WHEN NEW.Response IS NOT OLD.Response
+BEGIN
+    SELECT RAISE(ABORT, 'A meeting that is over takes no more responses')
+     WHERE EXISTS (SELECT 1 FROM CabMeetings m WHERE m.Id = NEW.MeetingId AND m.Status IN ('Completed','Cancelled'));
+END;
+-- <<< UPGRADE 020 TRIGGERS <<<
+
 -- =====================================================================
 -- 11. Indexes
 -- =====================================================================
@@ -2796,3 +2845,8 @@ CREATE INDEX IX_EmailOutbox_Due ON EmailOutbox(NextAttemptAt) WHERE Status = 'Pe
 CREATE INDEX IX_EmailOutbox_Workspace ON EmailOutbox(WorkspaceId, Status, CreatedAt);
 CREATE UNIQUE INDEX UX_EmailOutbox_Dedup ON EmailOutbox(WorkspaceId, DedupKey) WHERE DedupKey IS NOT NULL;
 -- <<< UPGRADE 019 INDEXES <<<
+
+-- >>> UPGRADE 020 (REOS-178, D56, D63): CAB meeting scheduling. INDEXES. >>>
+CREATE INDEX IX_CabMeetingSeries_Workspace ON CabMeetingSeries(WorkspaceId, FirstStartsAt);
+CREATE UNIQUE INDEX UX_CabMeetings_Series ON CabMeetings(SeriesId, SeriesIndex) WHERE SeriesId IS NOT NULL;
+-- <<< UPGRADE 020 INDEXES <<<

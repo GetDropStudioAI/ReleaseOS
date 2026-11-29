@@ -17,7 +17,16 @@ export interface CalMilestone { id: string; name: string; dueOn: string; done: b
 export type Segment = 'Standard' | 'OnDemand'
 /** RT5 (D47): the day some of a release's clients get it; one entry per release, segment and day. `wave` is "Standard" when the day is the release's Standard date. */
 export interface CalClientDate { trainId: string; trainTitle: string; trainStatus: string; kind: 'Cert' | 'Production'; segment: Segment; date: string; wave: 'Standard' | 'On-Demand'; count: number; clients: string[] }
-export interface CalendarPayload { from: string; to: string; trains: CalTrain[]; gates: CalGate[]; freezeWindows: CalFreeze[]; milestones?: CalMilestone[]; clientDates?: CalClientDate[] }
+/** REOS-178: a CAB meeting in the range. `chair` is the chair's name. */
+export interface CalMeeting { id: string; title: string; startsAt: string; endsAt: string; status: string; chair: string; location: string | null; uid: string; seriesIndex: number | null; seriesCount: number | null }
+/** `meetings` is absent (or null) while the CAB module is off: the screen then shows no CAB entries at all. */
+export interface CalendarPayload { from: string; to: string; trains: CalTrain[]; gates: CalGate[]; freezeWindows: CalFreeze[]; milestones?: CalMilestone[]; clientDates?: CalClientDate[]; meetings?: CalMeeting[] | null }
+
+/** The meetings that start on a visible UTC day, in order of start. Null when the payload has no `meetings` field (module off): nothing to show, not even an empty panel. */
+export function meetingsInRange(d: CalendarPayload, first: string, last: string): CalMeeting[] | null {
+  if (!Array.isArray(d.meetings)) return null
+  return d.meetings.filter(m => { const day = new Date(m.startsAt).toISOString().slice(0, 10); return day >= first && day <= last }).sort((a, b) => a.startsAt.localeCompare(b.startsAt) || a.id.localeCompare(b.id))
+}
 
 /** "Production" for a numbered or plain type, "Beta 2" for a numbered Beta; empty when the release has no type. */
 export const trainTypeText = (t: Pick<CalTrain, 'type' | 'betaNumber'>): string => typeLabel(t.type, t.betaNumber)

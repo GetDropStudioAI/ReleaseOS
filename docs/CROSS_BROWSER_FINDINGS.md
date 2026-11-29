@@ -40,6 +40,21 @@ Evidence: Cross-browser run 46285524764 (push to `main`, 16:42 UTC), 362 tests p
 
 **WebKit `csp.spec.ts:26`.** The test got past sign-in (the Firefox fix works here too) and walked the sidebar. The trace's action timeline shows about **10 s per screen** (the click about 7 s, the heading check about 1.5 s, the same uniform 1.3 s per protocol call as in `deployments:61`) and about 40 s for sign-in. At 177 s it was clicking "Imports & exports", screen 12 of 14, and the budget ran out. Every screen loaded; nothing was stuck in the app. **Cause: budget on a slow runner, not a defect.** **Fix:** `test.setTimeout(360_000)` (Chromium needs about 10 s). The run also showed that the job itself was close to its limit: WebKit took 71 minutes against `timeout-minutes: 75` and Firefox 63, so a job timeout would cancel a run that was passing. `cross-browser.yml` now says `timeout-minutes: 100` (a hang is still stopped); `tests/tools/test_workflows.py` passes. The after-state of this fix is on the next confirmation run, below.
 
+### Confirmation run 2 (workflow_dispatch on `reos-xb-round3` at 44e9830, run 46304715678)
+
+| Engine | Result | Detail |
+|---|---|---|
+| msedge on windows-latest | **362 of 362 green** (51 min) | |
+| firefox on macos-latest | 361 passed, **1 failed** (53 min) | `versions.spec.ts:70`, new. |
+| webkit on macos-latest | 359 passed, **3 failed** (69 min) | `csp:26`, `service-catalog` x3 and `qa-142` pass. New: `cab.spec.ts:311`, `deployments.spec.ts:61` light (again, a different line), `importexport.spec.ts:107` dark. |
+
+| Engine | Spec | What the artifact shows | Cause | Fix |
+|---|---|---|---|---|
+| webkit | `cab.spec.ts:311` | After choosing Status = Closed and Type = Standard the page snapshot shows both selects set but the table lists **"Emergency fix ... CHG-0015 Emergency Closed"**: a row the Type filter excludes. | **Product defect.** `ChangeList` sent one request per filter change and let any answer set the rows, so the Status-only answer arriving after the Status+Type answer replaced it. The same would happen to a person choosing quickly on a slow connection. | `ChangeList.tsx`: a request counter; only the newest request sets rows or the error. Test unchanged. |
+| webkit | `importexport.spec.ts:107` dark | Notice reads "Committed Holidays: **0 new, 2 updated**, 0 unchanged"; the audit rows show one commit. The rows already existed. | **Test data collision.** The holidays calendar is shared by every test and each picked `3000 + random(5000)` as its year. | `uniqueYear()`: seconds since the epoch folded into 3000..9998, so no two tests of one server life share a year. |
+| webkit | `deployments.spec.ts:61` light | The "View data" `toPass` timed out at 10 s. The trace shows calls of about 2 s and evaluates of 5 s; the test was at 214 s (of 300) and an iteration is three or four calls, so the retry got one and a half attempts. | **Budget on a starved runner.** Not the chart. | Test budget 300 s to 600 s; the retry 10 s to 60 s. Same assertions. |
+| firefox | `versions.spec.ts:70` | `openDependencies` clicked the Dependencies tab 70 ms after it appeared, Playwright reported the click done, and `aria-selected` stayed false for 10 s. The same click on the previous page took 35 ms to select. | **Test race**, cause inferred: the page was still settling when the click went in. No app defect found. | Click and check together in a `toPass` (20 s); the assertion is unchanged. |
+
 ## Round 2 (2026-11-28): the run on `main` e8c2bfc, and what was done about it
 
 Evidence: Cross-browser run 46097892473 (schedule, 2026-11-28 02:24 UTC) on `main`, then run 46180274917 (workflow_dispatch on this branch at 87fb978, 19:16 UTC), Playwright 1.63 on the real runners. The full suite is 340 tests per engine (341 with the session spec added after that run).

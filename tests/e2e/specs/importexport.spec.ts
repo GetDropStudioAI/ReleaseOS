@@ -13,6 +13,9 @@ async function scan(page: Page, where: string) {
   expect(bad, `axe violations on ${where}:\n${detail}`).toEqual([])
 }
 
+// A year no other import in this server's life has used: the holidays calendar is shared by every test, and a random year collided on the WebKit macOS run 46304715678
+// (the notice said "0 new, 2 updated" because the rows were already there). Seconds since the epoch, folded into 3000..9998: tests are seconds apart, and the wrap is about 2 hours.
+const uniqueYear = () => 3000 + (Math.floor(Date.now() / 1000) % 6999)
 const csv = (rows: string[][]) => Buffer.from(rows.map(r => r.join(',')).join('\r\n') + '\r\n')
 
 for (const scheme of ['light', 'dark'] as const) {
@@ -26,7 +29,7 @@ for (const scheme of ['light', 'dark'] as const) {
       await expect(page.locator('h1')).toHaveText('Imports & exports')
 
       // days nobody else uses: the demo database is shared by every spec
-      const year = 3000 + Math.floor(Math.random() * 5000)
+      const year = uniqueYear()
       const day = (n: number) => `${year}-01-${String(n).padStart(2, '0')}`
       const stamp = `${scheme}-${Date.now()}`
 
@@ -107,7 +110,7 @@ for (const scheme of ['light', 'dark'] as const) {
     test('the preview marks each row with a symbol and a word, and a changed cell shows its old and new value', async ({ page }) => {
       await signIn(page, `importexport-diff-${scheme}@example.com`, 'RTE')
       await page.locator('nav[aria-label=Primary] a', { hasText: 'Imports & exports' }).click()
-      const year = 3000 + Math.floor(Math.random() * 5000)
+      const year = uniqueYear()
       const day = (n: number) => `${year}-02-${String(n).padStart(2, '0')}`
       const stamp = `${scheme}-${Date.now()}`
       await page.locator('[role=group][aria-label="Import kind"] button', { hasText: /^Holidays$/ }).click()

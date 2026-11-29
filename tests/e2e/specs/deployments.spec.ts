@@ -63,7 +63,9 @@ for (const scheme of ['light', 'dark'] as const) {
       // macOS runner. On the macOS WebKit run 46285524764 every call took about 1.3 s (a click 6 s, a hover 6 s, newPage 9 s; the API calls themselves took 100 ms), so the
       // test reached "View data" at 144 s of 150 s and ran out of budget there. The trace shows the chart was fine: focusing it did fire onFocus (the readout showed the
       // newest sample), ArrowLeft moved it, and the chart has no remount key. The budget is for that machine, not a skip (REOS-152, round 3).
-      test.setTimeout(300_000)
+      // 300 s was not enough on the next run (46304715678): calls took about 2 s and an evaluate 5 s, the test reached "View data" at 214 s, and the 10 s retry
+      // below got one and a half attempts (an iteration is three or four calls). So the test has 600 s and the retry 60 s: a budget for that runner, not a weaker check.
+      test.setTimeout(600_000)
       await signIn(page, `deploy-${scheme}@example.com`)
       const s = await scenario(page, playwright, `l-${scheme}`)
 
@@ -133,7 +135,7 @@ for (const scheme of ['light', 'dark'] as const) {
       await expect(async () => {
         if (!(await data.evaluate(d => (d as HTMLDetailsElement).open))) await data.locator('summary').click()
         expect(await data.evaluate(d => (d as HTMLDetailsElement).open), `View data open; markup: ${(await data.evaluate(d => d.outerHTML)).slice(0, 400)}`).toBe(true)
-      }).toPass({ timeout: 10_000 })
+      }).toPass({ timeout: 60_000 })
       await expect(page.getByRole('table', { name: /Request error rate: samples in the range \(UTC\)/ }).locator('tbody tr')).not.toHaveCount(0)
 
       // the table of this release's services in this environment, and the events panel

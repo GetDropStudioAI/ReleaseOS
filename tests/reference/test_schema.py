@@ -271,7 +271,7 @@ roots = [t for (t,) in db6.execute("SELECT name FROM sqlite_master WHERE type='t
 assert_true(sorted(roots) == sorted(['Teams','Holidays','TrainTemplates','CommTemplateLibrary','ReleaseTrains','FreezeWindows','SyncAlerts','WebhookDestinations',
             'Notifications','ImportJobs','ExportJobs','IcsTokens','ConnectorState','AuditEvents',
             'ReleaseTypes','ReleaseVersions','Environments','CatalogServices','Clients','ReleaseClientDates','IngestKeys','Deployments','MetricSamples','MetricRollups','ThresholdBreaches','DeploymentControlActions',
-            'ApprovalPolicies','Approvals','ApiTokens','IdempotencyKeys','WebhookSubscriptions','WebhookDeliveries','WebhookDeliveryAttempts','ChangeRequests','CabMeetings',
+            'ApprovalPolicies','Approvals','ApiTokens','IdempotencyKeys','WebhookSubscriptions','WebhookDeliveries','WebhookDeliveryAttempts','ChangeRequests','CabMeetings','CabMeetingSeries',
             'AiActions','AiAllowancePeriods','AiUsageLedger','AiCreditPacks','EmailOutbox','EmailSuppressions','NotificationPreferences']), "WorkspaceId on every root table, and only there", str(sorted(roots)))
 moving = [t for t in roots if t != 'AuditEvents' and not db6.execute(f"SELECT 1 FROM sqlite_master WHERE type='trigger' AND name='trg_Ws_{t}_Update'").fetchone()]
 assert_true(moving == [], "every root table but the append-only audit log refuses a change of workspace", str(moving))
@@ -1327,6 +1327,54 @@ check(db19, "UPDATE NotificationPreferences SET WorkspaceId='w2' WHERE Id='p1'",
 check(db19, "UPDATE NotificationPreferences SET Mode='Immediate', Version=2 WHERE Id='p1'", True, "a preference changed")
 check(db19, "INSERT INTO SyncAlerts(Id,SourceSystem,Kind,Fingerprint,ErrorMessage,FirstOccurredAt,LastOccurredAt) VALUES('al19','Notifications','DeliveryFailed','fp19','gone@example.com is undeliverable',?,?)", True, "an undeliverable address can be raised as a sync alert", (NOW, NOW))
 # <<< UPGRADE 019 <<<
+
+# >>> UPGRADE 020 (REOS-178): CAB meeting scheduling. Own block so a merge with another session's tests is a paste. >>>
+print("\nCAB meeting scheduling: series, responses to invitations, invitation email (REOS-178)")
+db20 = db_fresh()
+db20.executescript(f"""
+INSERT INTO Users(Id,Email,DisplayName,Role) VALUES('out','out@x.com','Outsider','Viewer');
+INSERT INTO Workspaces(Id,Name,Slug,CreatedAt) VALUES('w2','EU','eu','{NOW}');
+INSERT INTO WorkspaceMembers(WorkspaceId,UserId,Role,AddedAt) VALUES('w2','out','Viewer','{NOW}');
+""")
+SE = "INSERT INTO CabMeetingSeries(Id,WorkspaceId,Pattern,OccurrenceCount,FirstStartsAt,DurationMinutes,ChairUserId,CreatedByUserId,CreatedAt) VALUES(?,?,?,?,?,?,?,?,?)"
+def se(i, ws='default', pat='Weekly', n=8, mins=60, chair='rte'):
+    return (i, ws, pat, n, '2026-12-01T15:00:00Z', mins, chair, chair, NOW)
+check(db20, SE, True, "a weekly series of eight", se('s1'))
+check(db20, SE, True, "a series every two weeks", se('s2', pat='Every2Weeks', n=12))
+check(db20, SE, False, "a pattern outside the fixed set (no custom recurrence)", se('sx', pat='Daily'), expect="CHECK")
+check(db20, SE, False, "a count outside the fixed set", se('sx', n=7), expect="CHECK")
+check(db20, SE, False, "a meeting of zero minutes", se('sx', mins=0), expect="CHECK")
+check(db20, SE, False, "a series chaired by someone outside the workspace", se('sx', chair='out'), expect="chair is not a member")
+check(db20, "UPDATE CabMeetingSeries SET WorkspaceId='w2' WHERE Id='s1'", False, "a series moved to another workspace", expect="cannot move to another workspace")
+CM = "INSERT INTO CabMeetings(Id,WorkspaceId,Title,StartsAt,EndsAt,ChairUserId,CreatedByUserId,CreatedAt,SeriesId,SeriesIndex) VALUES(?,?,?,?,?,?,?,?,?,?)"
+def cm(i, ws='default', series=None, idx=None, chair='rte'):
+    return (i, ws, 'CAB', '2026-12-01T15:00:00Z', '2026-12-01T16:00:00Z', chair, chair, NOW, series, idx)
+check(db20, CM, True, "the first meeting of a series", cm('m1', series='s1', idx=1))
+check(db20, CM, True, "the second", cm('m2', series='s1', idx=2))
+check(db20, CM, False, "the same place in a series twice", cm('mx', series='s1', idx=2), expect="UNIQUE")
+check(db20, CM, False, "a place before the first", cm('mx', series='s1', idx=0), expect="CHECK")
+check(db20, CM, True, "a single meeting (no series)", cm('m3'))
+check(db20, CM, True, "two single meetings do not clash on the empty place", cm('m4'))
+check(db20, CM, False, "a meeting in a series of another workspace", cm('mx', ws='w2', series='s1', idx=3, chair='out'), expect="series belongs to another workspace")
+check(db20, "UPDATE CabMeetings SET SeriesId=NULL, SeriesIndex=NULL WHERE Id='m1'", False, "a meeting taken out of its series", expect="keeps its place in its series")
+check(db20, "UPDATE CabMeetings SET SeriesIndex=9 WHERE Id='m1'", False, "a meeting renumbered inside its series", expect="keeps its place in its series")
+check(db20, "UPDATE CabMeetings SET StartsAt='2026-12-02T15:00:00Z', EndsAt='2026-12-02T16:00:00Z', Version=2 WHERE Id='m1'", True, "one meeting of a series moved alone")
+db20.execute("INSERT INTO CabAttendees(MeetingId,UserId) VALUES('m1','rte')")
+CR = "UPDATE CabAttendees SET Response=?, RespondedAt=?, Version=Version+1 WHERE MeetingId='m1' AND UserId='rte'"
+check(db20, "SELECT Response FROM CabAttendees WHERE MeetingId='m1'", True, "a new attendee has not responded")
+check(db20, CR, False, "a response without the time it was given", ('Accepted', None), expect="carries the time")
+check(db20, CR, False, "a response outside the four", ('Maybe', NOW), expect="CHECK")
+check(db20, CR, True, "accepted", ('Accepted', NOW))
+check(db20, CR, True, "changed to tentative", ('Tentative', NOW))
+check(db20, CR, True, "changed to declined", ('Declined', NOW))
+db20.execute("UPDATE CabMeetings SET Status='Cancelled' WHERE Id='m1'")
+check(db20, CR, False, "a response to a cancelled meeting", ('Accepted', NOW), expect="takes no more responses")
+check(db20, "UPDATE CabAttendees SET Attendance='Absent' WHERE MeetingId='m1' AND UserId='rte'", True, "the roll can still be marked after the meeting (that is Attendance, not Response)")
+EO = "INSERT INTO EmailOutbox(Id,UserId,ToAddress,Category,Subject,BodyText,BodyHtml,Status,NextAttemptAt,CreatedAt,EntityType,EntityId,DedupKey) VALUES(?,'rte','rte@x.com',?,'Subject','Body','<p>Body</p>','Pending',?,?,'CabMeeting','m2',?)"
+check(db20, EO, True, "a CAB invitation queued for the person", ('e1', 'CabInvitation', NOW, NOW, 'cab:m2:rte:1'))
+check(db20, EO, False, "the same invitation queued twice (idempotent by its key)", ('e2', 'CabInvitation', NOW, NOW, 'cab:m2:rte:1'), expect="UNIQUE")
+check(db20, EO, False, "a category that does not exist", ('e3', 'CabNagging', NOW, NOW, None), expect="CHECK")
+# <<< UPGRADE 020 <<<
 
 print(f"\n{passed} passed, {failed} failed")
 sys.exit(1 if failed else 0)

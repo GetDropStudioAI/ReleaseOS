@@ -364,6 +364,7 @@ check({k: v for k, v in after15.items() if k in before15} == before15, "015: no 
 # Upgrade 016 (REOS-175/177): the five CAB tables are new and EMPTY, the 21 CAB triggers are live (workspace boundary, append-only, separation of duties)
 t16 = baseline_db()
 for s in SCRIPTS:
+    if s.name[:3] > "016": break   # later upgrades change what this one left alone (020 widens a CHECK and adds columns)
     t16.executescript(s.read_text())
 check(all(t16.execute(f"SELECT COUNT(*) FROM {t}").fetchone() == (0,) for t in ("ChangeRequests", "CabMeetings", "CabAgendaItems", "CabAttendees", "CabDecisions")), "016: the CAB tables start empty")
 check(t16.execute("SELECT COUNT(*) FROM sqlite_master WHERE type='trigger' AND (name LIKE 'trg_Change_%' OR name LIKE 'trg_CabDecision_%' OR name LIKE 'trg_CabMeeting_%' OR name LIKE 'trg_Ws_Cab%' OR name LIKE 'trg_Ws_ChangeRequests_%')").fetchone() == (21,), "016: the 21 CAB triggers exist")
@@ -385,6 +386,7 @@ for sql, want, label in [
 # Upgrade 017 (REOS-184): AiActions and AiWorkspaceSettings are new and EMPTY, the 5 AI audit triggers are live, nothing else changes
 t17 = baseline_db()
 for s in SCRIPTS:
+    if s.name[:3] > "017": break   # later upgrades change what this one left alone (020 widens a CHECK and adds columns)
     if s.name.startswith("017_"):
         before17 = shape(t17)
         rows17 = {t: t17.execute(f"SELECT COUNT(*) FROM {t}").fetchone()[0] for t in ("Users", "ReleaseTrains", "AuditEvents", "SyncAlerts", "ChangeRequests")}
@@ -415,6 +417,7 @@ check({k: v for k, v in after17.items() if k in before17} == before17, "017: no 
 # Upgrade 018 (REOS-185): AiAllowancePeriods, AiUsageLedger and AiCreditPacks are new and EMPTY, the 15 allowance triggers are live, nothing else changes
 t18 = baseline_db()
 for s in SCRIPTS:
+    if s.name[:3] > "018": break   # later upgrades change what this one left alone (020 widens a CHECK and adds columns)
     if s.name.startswith("018_"):
         before18 = shape(t18)
         rows18 = {t: t18.execute(f"SELECT COUNT(*) FROM {t}").fetchone()[0] for t in ("Users", "ReleaseTrains", "AuditEvents", "AiActions", "AiWorkspaceSettings")}
@@ -443,6 +446,7 @@ check({k: v for k, v in after18.items() if k in before18} == before18, "018: no 
 # Upgrade 019 (REOS-167): EmailOutbox, EmailSuppressions and NotificationPreferences are new and EMPTY, the 7 email triggers are live, nothing else changes
 t19 = baseline_db()
 for s in SCRIPTS:
+    if s.name[:3] > "019": break   # later upgrades change what this one left alone (020 widens a CHECK and adds columns)
     if s.name.startswith("019_"):
         before19 = shape(t19)
         rows19 = {t: t19.execute(f"SELECT COUNT(*) FROM {t}").fetchone()[0] for t in ("Users", "ReleaseTrains", "AuditEvents", "SyncAlerts", "Notifications")}
@@ -469,6 +473,47 @@ for sql, want, label in [
         check(want is not None and want in str(e), label)
 after19 = shape(t19)
 check({k: v for k, v in after19.items() if k in before19} == before19, "019: no existing table, index or trigger changes")
+
+# Upgrade 020 (REOS-178): CabMeetingSeries is new and EMPTY; CabMeetings and CabAttendees gain columns and keep every row; EmailOutbox is rebuilt for 'CabInvitation' and keeps its rows and its four triggers; nothing else changes
+t20 = baseline_db()
+for s in SCRIPTS:
+    if s.name[:3] >= "020":
+        break
+    t20.executescript(s.read_text())
+t20.executescript("""
+INSERT OR IGNORE INTO WorkspaceMembers (WorkspaceId, UserId, Role, AddedAt) VALUES ('default', 'u1', 'GovernanceOfficer', '2026-11-29T00:00:00Z');
+INSERT INTO CabMeetings (Id, Title, StartsAt, EndsAt, ChairUserId, CreatedByUserId, CreatedAt) VALUES ('m1', 'Weekly CAB', '2026-12-01T15:00:00Z', '2026-12-01T16:00:00Z', 'u1', 'u1', '2026-11-29T00:00:00Z');
+INSERT INTO CabAttendees (MeetingId, UserId) VALUES ('m1', 'u1');
+INSERT INTO EmailOutbox (Id, UserId, ToAddress, Category, Subject, BodyText, BodyHtml, Status, NextAttemptAt, CreatedAt)
+    VALUES ('e1', 'u1', 'u1@example.com', 'ApprovalRequested', 'Approval requested', 'Open it', '<p>Open it</p>', 'Pending', '2026-11-29T00:00:00Z', '2026-11-29T00:00:00Z');
+""")
+before20 = shape(t20)
+rows20 = {t: t20.execute(f"SELECT COUNT(*) FROM {t}").fetchone()[0] for t in ("Users", "ReleaseTrains", "AuditEvents", "CabMeetings", "CabAttendees", "EmailOutbox")}
+for s in SCRIPTS:
+    if s.name.startswith("020_"):
+        t20.executescript(s.read_text())
+check(t20.execute("SELECT COUNT(*) FROM CabMeetingSeries").fetchone() == (0,), "020: no series is invented by the script")
+check({t: t20.execute(f"SELECT COUNT(*) FROM {t}").fetchone()[0] for t in rows20} == rows20, "020: existing rows are untouched (the rebuilt EmailOutbox kept its row)")
+check(t20.execute("SELECT Response, RespondedAt, InvitedAt FROM CabAttendees WHERE MeetingId='m1'").fetchone() == ("NoResponse", None, None), "020: an existing attendee starts as NoResponse")
+check(t20.execute("SELECT SeriesId, SeriesIndex FROM CabMeetings WHERE Id='m1'").fetchone() == (None, None), "020: an existing meeting has no series")
+check(t20.execute("SELECT COUNT(*) FROM sqlite_master WHERE type='trigger' AND (name LIKE 'trg_Ws_CabMeetingSeries_%' OR name LIKE 'trg_Ws_CabMeetings_Series' OR name = 'trg_CabMeetings_SeriesFixed' OR name LIKE 'trg_CabAttendee_Response%')").fetchone() == (6,), "020: the six scheduling triggers exist")
+check(t20.execute("SELECT COUNT(*) FROM sqlite_master WHERE type='trigger' AND tbl_name='EmailOutbox'").fetchone() == (4,), "020: the rebuilt EmailOutbox has its four triggers again")
+check(t20.execute("SELECT COUNT(*) FROM sqlite_master WHERE type='index' AND tbl_name='EmailOutbox' AND name NOT LIKE 'sqlite_%'").fetchone() == (3,), "020: and its three indexes")
+for sql, want, label in [
+    ("INSERT INTO EmailOutbox (Id, UserId, ToAddress, Category, Subject, BodyText, BodyHtml, Status, NextAttemptAt, CreatedAt) VALUES ('e2', 'u1', 'u1@example.com', 'CabInvitation', 'Invitation', 'Open it', '<p>x</p>', 'Pending', '2026-11-29T00:00:00Z', '2026-11-29T00:00:00Z')", None, "020: a CAB invitation can be queued"),
+    ("INSERT INTO EmailOutbox (Id, UserId, ToAddress, Category, Subject, BodyText, BodyHtml, Status, NextAttemptAt, CreatedAt) VALUES ('e3', 'u1', 'u1@example.com', 'Marketing', 'Hi', 'x', '<p>x</p>', 'Pending', '2026-11-29T00:00:00Z', '2026-11-29T00:00:00Z')", "CHECK", "020: another category is still refused"),
+    ("UPDATE EmailOutbox SET Subject = 'Other' WHERE Id = 'e1'", "queued email does not change", "020: a queued message still cannot be rewritten"),
+    ("UPDATE CabAttendees SET Response = 'Accepted' WHERE MeetingId = 'm1'", "carries the time", "020: a response needs its time"),
+    ("UPDATE CabAttendees SET Response = 'Accepted', RespondedAt = '2026-11-29T01:00:00Z' WHERE MeetingId = 'm1'", None, "020: an attendee responds"),
+    ("INSERT INTO CabMeetingSeries (Id, Pattern, OccurrenceCount, FirstStartsAt, DurationMinutes, ChairUserId, CreatedByUserId, CreatedAt) VALUES ('s1', 'Weekly', 7, '2026-12-01T15:00:00Z', 60, 'u1', 'u1', '2026-11-29T00:00:00Z')", "CHECK", "020: a count outside the fixed set is refused"),
+    ("INSERT INTO CabMeetingSeries (Id, Pattern, OccurrenceCount, FirstStartsAt, DurationMinutes, ChairUserId, CreatedByUserId, CreatedAt) VALUES ('s1', 'Weekly', 8, '2026-12-01T15:00:00Z', 60, 'u1', 'u1', '2026-11-29T00:00:00Z')", None, "020: a weekly series of eight is stored"),
+]:
+    try:
+        t20.execute(sql); check(want is None, label)
+    except sqlite3.IntegrityError as e:
+        check(want is not None and want in str(e), label)
+untouched20 = {k: v for k, v in shape(t20).items() if k in before20 and k[1] not in ("CabMeetings", "CabAttendees", "EmailOutbox") and v[0] not in ("CabMeetings", "CabAttendees", "EmailOutbox")}
+check(untouched20 == {k: v for k, v in before20.items() if k in untouched20}, "020: no other existing table, index or trigger changes")
 
 again = baseline_db()
 for s in SCRIPTS:

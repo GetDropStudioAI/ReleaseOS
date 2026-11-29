@@ -69,6 +69,7 @@ public class ReleaseDbContext(DbContextOptions options) : AppDbContext(options)
         // REOS-175/177 (CAB module): two roots; the agenda, attendees and decisions follow their parent
         b.Entity<ChangeRequests>().HasQueryFilter(e => WorkspaceId == null || e.WorkspaceId == WorkspaceId);
         b.Entity<CabMeetings>().HasQueryFilter(e => WorkspaceId == null || e.WorkspaceId == WorkspaceId);
+        b.Entity<CabMeetingSeries>().HasQueryFilter(e => WorkspaceId == null || e.WorkspaceId == WorkspaceId);   // REOS-178
         b.Entity<CabAgendaItems>().HasQueryFilter(e => WorkspaceId == null || Set<CabMeetings>().Any(p => p.Id == e.MeetingId && p.WorkspaceId == WorkspaceId));
         b.Entity<CabAttendees>().HasQueryFilter(e => WorkspaceId == null || Set<CabMeetings>().Any(p => p.Id == e.MeetingId && p.WorkspaceId == WorkspaceId));
         b.Entity<CabDecisions>().HasQueryFilter(e => WorkspaceId == null || Set<ChangeRequests>().Any(p => p.Id == e.ChangeRequestId && p.WorkspaceId == WorkspaceId));

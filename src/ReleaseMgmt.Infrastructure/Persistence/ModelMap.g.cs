@@ -100,6 +100,8 @@ public static class ModelMap
         b.Entity<EmailOutbox>(e => { e.ToTable("EmailOutbox"); e.HasKey(e => e.Id);  });
         b.Entity<EmailSuppressions>(e => { e.ToTable("EmailSuppressions"); e.HasKey(e => e.Id);  });
         b.Entity<NotificationPreferences>(e => { e.ToTable("NotificationPreferences"); e.HasKey(e => e.Id);  });
+        b.Entity<InboundWebhookEndpoints>(e => { e.ToTable("InboundWebhookEndpoints"); e.HasKey(e => e.Id);  });
+        b.Entity<InboundWebhookDeliveries>(e => { e.ToTable("InboundWebhookDeliveries"); e.HasKey(e => e.Id);  });
 
         // Foreign keys (from REFERENCES): let EF order dependent inserts and deletes
         b.Entity<WorkspaceMembers>().HasOne<Workspaces>().WithMany().HasForeignKey(e => e.WorkspaceId).HasPrincipalKey(p => p.Id).OnDelete(DeleteBehavior.NoAction);
@@ -338,5 +340,10 @@ public static class ModelMap
         b.Entity<EmailSuppressions>().HasOne<Users>().WithMany().HasForeignKey(e => e.CreatedByUserId).HasPrincipalKey(p => p.Id).OnDelete(DeleteBehavior.NoAction);
         b.Entity<NotificationPreferences>().HasOne<Workspaces>().WithMany().HasForeignKey(e => e.WorkspaceId).HasPrincipalKey(p => p.Id).OnDelete(DeleteBehavior.NoAction);
         b.Entity<NotificationPreferences>().HasOne<Users>().WithMany().HasForeignKey(e => e.UserId).HasPrincipalKey(p => p.Id).OnDelete(DeleteBehavior.NoAction);
+        b.Entity<InboundWebhookEndpoints>().HasOne<Workspaces>().WithMany().HasForeignKey(e => e.WorkspaceId).HasPrincipalKey(p => p.Id).OnDelete(DeleteBehavior.NoAction);
+        b.Entity<InboundWebhookEndpoints>().HasOne<Users>().WithMany().HasForeignKey(e => e.CreatedByUserId).HasPrincipalKey(p => p.Id).OnDelete(DeleteBehavior.NoAction);
+        b.Entity<InboundWebhookEndpoints>().HasOne<Users>().WithMany().HasForeignKey(e => e.LastChangedByUserId).HasPrincipalKey(p => p.Id).OnDelete(DeleteBehavior.NoAction);
+        b.Entity<InboundWebhookDeliveries>().HasOne<InboundWebhookEndpoints>().WithMany().HasForeignKey(e => e.EndpointId).HasPrincipalKey(p => p.Id).OnDelete(DeleteBehavior.NoAction);
+        b.Entity<InboundWebhookDeliveries>().HasOne<Workspaces>().WithMany().HasForeignKey(e => e.WorkspaceId).HasPrincipalKey(p => p.Id).OnDelete(DeleteBehavior.NoAction);
     }
 }

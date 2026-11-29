@@ -68,6 +68,8 @@ public class WorkspaceIsolationTests
         INSERT INTO EmailOutbox(Id,UserId,ToAddress,Category,Subject,BodyText,BodyHtml,Status,NextAttemptAt,CreatedAt) VALUES('ema','ua','zqalpha-owner@x.com','ApprovalRequested','[{Marker}] Approval requested','{Marker} body','<p>{Marker}</p>','Pending','2999-01-01T00:00:00Z','{t}');
         INSERT INTO EmailSuppressions(Id,Address,Reason,Detail,CreatedAt) VALUES('esa','zqalpha-bounced@example.com','Bounce','{Marker} bounce','{t}');
         INSERT INTO NotificationPreferences(Id,UserId,Category,Channel,Mode,UpdatedAt) VALUES('npa','ua','DecisionMade','Email','Off','{t}');
+        INSERT INTO InboundWebhookEndpoints(Id,Name,Source,CreatedByUserId,CreatedAt) VALUES('iea','{Marker} Inbound','GitHub','{rteId}','{t}');
+        INSERT INTO InboundWebhookDeliveries(Id,EndpointId,SenderDeliveryId,EventType,BodySha256,BodyBytes,Status,Outcome,ReceivedAt,ProcessedAt) VALUES('ida','iea','{Marker}-delivery','deployment_status',printf('%064d',6),10,'Processed','{Marker} outcome','{t}','{t}');
         INSERT INTO IngestKeys(Id,Name,KeyPrefix,KeySha256,CreatedAt,LastUsedAt) VALUES('ika','{Marker} Key','rk_zqalp',printf('%064d',3),'{t}','2999-01-01T00:00:00Z');
         UPDATE ReleaseTrains SET OwnerUserId='ua', OwnerTeamId='tma', ReleaseBranch='{Marker}-branch', ReleaseTypeId='rta', ReleaseVersionId='vera' WHERE Id='ta';
         INSERT INTO TrainEnvironments(ReleaseTrainId,EnvironmentId) VALUES('ta','enva');
@@ -158,7 +160,7 @@ public class WorkspaceIsolationTests
         }.ToList();
         foreach (var root in new[] { "Teams", "Holidays", "TrainTemplates", "CommTemplateLibrary", "ReleaseTrains", "FreezeWindows", "SyncAlerts", "WebhookDestinations",
                      "Notifications", "ImportJobs", "ExportJobs", "IcsTokens", "ConnectorState", "AuditEvents", "ReleaseTypes", "ReleaseVersions", "Environments", "Clients", "ReleaseClientDates", "CatalogServices", "IngestKeys", "Deployments",
-                     "MetricSamples", "MetricRollups", "ThresholdBreaches", "DeploymentControlActions", "ApprovalPolicies", "Approvals", "ApiTokens", "IdempotencyKeys", "WebhookSubscriptions", "WebhookDeliveries", "ChangeRequests", "CabMeetings", "WebhookDeliveryAttempts", "EmailOutbox", "EmailSuppressions", "NotificationPreferences" })
+                     "MetricSamples", "MetricRollups", "ThresholdBreaches", "DeploymentControlActions", "ApprovalPolicies", "Approvals", "ApiTokens", "IdempotencyKeys", "WebhookSubscriptions", "WebhookDeliveries", "ChangeRequests", "CabMeetings", "WebhookDeliveryAttempts", "EmailOutbox", "EmailSuppressions", "NotificationPreferences", "InboundWebhookEndpoints", "InboundWebhookDeliveries" })
             queries.Add($"SELECT * FROM {root} WHERE WorkspaceId='default'");
         foreach (var child in new[] { "ChangeRecords", "AffectedCIs", "DeploymentWindows", "BundledProducts", "StageGates", "Attachments", "RunbookSteps", "RunbookRuns", "Blockers",
                      "KnownIssues", "GoNoGoDecisions", "PostImplementationReviews", "FreezeOverrides", "Baselines", "ExternalLinks", "CommTemplates", "CommSchedule", "TrainMilestones", "TrainEnvironments" })

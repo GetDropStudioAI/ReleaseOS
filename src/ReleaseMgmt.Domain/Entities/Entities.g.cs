@@ -1330,3 +1330,41 @@ public class NotificationPreferences
     public DateTime UpdatedAt { get; set; }
     public int Version { get; set; } = 1;
 }
+
+public class InboundWebhookEndpoints
+{
+    public string Id { get; set; } = Ids.New();
+    public string WorkspaceId { get; set; } = "default";
+    public string Name { get; set; } = "";
+    public string Source { get; set; } = "";
+    public string Status { get; set; } = "Active";
+    public int SecretVersion { get; set; } = 1;
+    public DateTime? SecretRotatedAt { get; set; }
+    public DateTime? LastReceivedAt { get; set; }
+    public string CreatedByUserId { get; set; } = "";
+    public DateTime CreatedAt { get; set; }
+    public string? LastChangedByUserId { get; set; }
+    public DateTime? LastChangedAt { get; set; }
+    public int Version { get; set; } = 1;
+}
+
+public class InboundWebhookDeliveries
+{
+    public string Id { get; set; } = Ids.New();
+    public string EndpointId { get; set; } = "";
+    public string WorkspaceId { get; set; } = "default";
+    public string SenderDeliveryId { get; set; } = "";
+    public string EventType { get; set; } = "";
+    public string BodySha256 { get; set; } = "";
+    public long BodyBytes { get; set; }
+    public string? PayloadJson { get; set; }
+    public string Status { get; set; } = "";
+    public string? Outcome { get; set; }
+    public string? ErrorGuard { get; set; }
+    public string? ErrorMessage { get; set; }
+    public int AttemptCount { get; set; } = 1;
+    public int DuplicateCount { get; set; } = 0;
+    public DateTime ReceivedAt { get; set; }
+    public DateTime? ProcessedAt { get; set; }
+    public int Version { get; set; } = 1;
+}

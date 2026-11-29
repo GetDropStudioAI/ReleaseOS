@@ -470,6 +470,35 @@ for sql, want, label in [
 after19 = shape(t19)
 check({k: v for k, v in after19.items() if k in before19} == before19, "019: no existing table, index or trigger changes")
 
+# >>> UPGRADE 021 (REOS-166): InboundWebhookEndpoints and InboundWebhookDeliveries are new and EMPTY, the 5 inbound triggers are live, nothing else changes >>>
+t21 = baseline_db()
+for s in SCRIPTS:
+    if s.name.startswith("021_"):
+        before21 = shape(t21)
+        rows21 = {t: t21.execute(f"SELECT COUNT(*) FROM {t}").fetchone()[0] for t in ("Users", "ReleaseTrains", "AuditEvents", "SyncAlerts", "Notifications")}
+    t21.executescript(s.read_text())
+check(all(t21.execute(f"SELECT COUNT(*) FROM {t}").fetchone() == (0,) for t in ("InboundWebhookEndpoints", "InboundWebhookDeliveries")), "021: the inbound webhook tables start empty (no endpoint exists until an administrator makes one)")
+check({t: t21.execute(f"SELECT COUNT(*) FROM {t}").fetchone()[0] for t in rows21} == rows21, "021: existing rows are untouched")
+check(t21.execute("SELECT COUNT(*) FROM sqlite_master WHERE type='trigger' AND (name LIKE 'trg_Ws_InboundWebhook%' OR name LIKE 'trg_Inbound_%')").fetchone() == (5,), "021: the five inbound webhook triggers exist")
+t21.executescript("""
+INSERT INTO InboundWebhookEndpoints (Id, Name, Source, CreatedByUserId, CreatedAt) VALUES ('e1', 'GitHub', 'GitHub', 'u1', '2026-11-29T00:00:00Z');
+INSERT INTO InboundWebhookDeliveries (Id, EndpointId, SenderDeliveryId, EventType, BodySha256, BodyBytes, Status, ErrorGuard, ErrorMessage, PayloadJson, ReceivedAt)
+    VALUES ('d1', 'e1', 'g-1', 'deployment_status', '%s', 10, 'DeadLetter', 'UnknownService', 'No such service', '{}', '2026-11-29T00:00:00Z');
+""" % ("a" * 64))
+for sql, want, label in [
+    ("UPDATE InboundWebhookDeliveries SET BodySha256 = '%s' WHERE Id = 'd1'" % ("b" * 64), "received webhook event does not change", "021: a received body hash cannot be rewritten"),
+    ("UPDATE InboundWebhookDeliveries SET Status = 'Processed', PayloadJson = NULL, ErrorGuard = NULL, ErrorMessage = NULL, ProcessedAt = '2026-11-29T00:01:00Z' WHERE Id = 'd1'", None, "021: a dead letter can be processed"),
+    ("UPDATE InboundWebhookDeliveries SET Status = 'DeadLetter', ErrorMessage = 'x', ProcessedAt = NULL WHERE Id = 'd1'", "does not change state again", "021: a processed delivery is final"),
+    ("INSERT INTO InboundWebhookDeliveries (Id, EndpointId, SenderDeliveryId, EventType, BodySha256, BodyBytes, Status, ProcessedAt, ReceivedAt) VALUES ('d2', 'e1', 'g-1', 'ping', '%s', 1, 'Ignored', '2026-11-29T00:00:00Z', '2026-11-29T00:00:00Z')" % ("c" * 64), "UNIQUE", "021: one record per sender delivery id"),
+]:
+    try:
+        t21.execute(sql); check(want is None, label)
+    except sqlite3.IntegrityError as e:
+        check(want is not None and want in str(e), label)
+after21 = shape(t21)
+check({k: v for k, v in after21.items() if k in before21} == before21, "021: no existing table, index or trigger changes")
+# <<< UPGRADE 021 <<<
+
 again = baseline_db()
 for s in SCRIPTS:
     again.executescript(s.read_text())

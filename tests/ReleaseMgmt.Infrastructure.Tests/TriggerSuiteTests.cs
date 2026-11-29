@@ -354,7 +354,7 @@ public class TriggerSuiteTests(TriggerSuiteFixture fx) : IClassFixture<TriggerSu
         string[] expectedRoots = ["Teams", "Holidays", "TrainTemplates", "CommTemplateLibrary", "ReleaseTrains", "FreezeWindows", "SyncAlerts", "WebhookDestinations",
             "Notifications", "ImportJobs", "ExportJobs", "IcsTokens", "ConnectorState", "AuditEvents",
             "ReleaseTypes", "ReleaseVersions", "Environments", "Clients", "ReleaseClientDates", "CatalogServices", "IngestKeys", "Deployments", "MetricSamples", "MetricRollups", "ThresholdBreaches", "DeploymentControlActions",
-            "ApprovalPolicies", "Approvals", "ApiTokens", "IdempotencyKeys", "WebhookSubscriptions", "WebhookDeliveries", "WebhookDeliveryAttempts", "ChangeRequests", "CabMeetings", "AiActions", "EmailOutbox", "EmailSuppressions", "NotificationPreferences", "AiAllowancePeriods", "AiUsageLedger", "AiCreditPacks"];
+            "ApprovalPolicies", "Approvals", "ApiTokens", "IdempotencyKeys", "WebhookSubscriptions", "WebhookDeliveries", "WebhookDeliveryAttempts", "ChangeRequests", "CabMeetings", "AiActions", "EmailOutbox", "EmailSuppressions", "NotificationPreferences", "InboundWebhookEndpoints", "InboundWebhookDeliveries", "AiAllowancePeriods", "AiUsageLedger", "AiCreditPacks"];
         AssertTrue(roots.SequenceEqual(expectedRoots.Order()), "WorkspaceId on every root table, and only there", string.Join(",", roots));
         var moving = roots.Where(t => t != "AuditEvents" && Count(db6, "SELECT count(*) FROM sqlite_master WHERE type='trigger' AND name=?", $"trg_Ws_{t}_Update") == 0).ToList();
         AssertTrue(moving.Count == 0, "every root table but the append-only audit log refuses a change of workspace", string.Join(",", moving));
@@ -900,4 +900,36 @@ INSERT INTO TemplateTasks(Id,TemplateId,TemplateGateId,TaskDescription,SequenceO
         Check(db, "DELETE FROM WebhookSubscriptions WHERE Id='ws1'", true, "deleting a subscription removes its deliveries and their attempts");
         AssertTrue((long)Rows(db, "SELECT (SELECT COUNT(*) FROM WebhookDeliveries WHERE SubscriptionId='ws1') + (SELECT COUNT(*) FROM WebhookDeliveryAttempts)").Single()[0]! == 0, "no delivery or attempt outlives its subscription");
     }
+
+    // >>> UPGRADE 021 (REOS-166, D61): the inbound webhook tables, ported from tests/reference/test_schema.py. >>>
+    [Fact]
+    public void Inbound_webhooks_endpoints_deliveries_and_their_rules()
+    {
+        using var db = fx.Fresh();
+        Exec(db, "INSERT INTO Workspaces(Id,Name,Slug,CreatedAt) VALUES('w2','Payments EU','payments-eu',?)", Now);
+        const string IE = "INSERT INTO InboundWebhookEndpoints(Id,WorkspaceId,Name,Source,Status,CreatedByUserId,CreatedAt) VALUES(?,?,?,?,?,'rte',?)";
+        Check(db, IE, true, "a GitHub endpoint", ["ie1", "default", "GitHub main", "GitHub", "Active", Now]);
+        Check(db, IE, true, "the same name in another workspace", ["ie2", "w2", "GitHub main", "GitHub", "Active", Now]);
+        Check(db, IE, false, "the same name twice in a workspace", ["ie3", "default", "GitHub main", "Jenkins", "Active", Now], "UNIQUE");
+        Check(db, IE, false, "a source outside the four", ["ie3", "default", "Other", "GitLab", "Active", Now], "CHECK");
+        Check(db, IE, false, "a status outside Active and Paused", ["ie3", "default", "Other", "Jenkins", "Deleted", Now], "CHECK");
+        Check(db, "UPDATE InboundWebhookEndpoints SET WorkspaceId='w2' WHERE Id='ie1'", false, "an endpoint moved to another workspace", expect: "cannot move to another workspace");
+        const string ID = "INSERT INTO InboundWebhookDeliveries(Id,EndpointId,WorkspaceId,SenderDeliveryId,EventType,BodySha256,BodyBytes,PayloadJson,Status,Outcome,ErrorGuard,ErrorMessage,ReceivedAt,ProcessedAt) VALUES(?,?,?,?,'deployment_status',?,10,?,?,?,?,?,?,?)";
+        var h = new string('a', 64);
+        Check(db, ID, true, "a processed delivery", ["x1", "ie1", "default", "d1", h, null, "Processed", "Deployment gh-1: Created", null, null, Now, Now]);
+        Check(db, ID, false, "the same sender delivery id twice on one endpoint", ["x2", "ie1", "default", "d1", h, null, "Processed", null, null, null, Now, Now], "UNIQUE");
+        Check(db, ID, true, "the same sender delivery id on another endpoint", ["x3", "ie2", "w2", "d1", h, null, "Processed", null, null, null, Now, Now]);
+        Check(db, ID, false, "a delivery stored under another workspace than its endpoint", ["x4", "ie1", "w2", "d4", h, null, "Processed", null, null, null, Now, Now], "belongs to another workspace");
+        Check(db, ID, false, "a body hash that is not 64 hex characters", ["x5", "ie1", "default", "d5", "zz", null, "Processed", null, null, null, Now, Now], "CHECK");
+        Check(db, ID, false, "a processed delivery that keeps its body", ["x5", "ie1", "default", "d5", h, "{}", "Processed", null, null, null, Now, Now], "CHECK");
+        Check(db, ID, false, "a dead letter without a reason", ["x5", "ie1", "default", "d5", h, "{}", "DeadLetter", null, null, null, Now, null], "CHECK");
+        Check(db, ID, true, "a dead letter keeps its body and reason", ["x6", "ie1", "default", "d6", h, "{\"a\":1}", "DeadLetter", null, "UnknownService", "No service with that key", Now, null]);
+        Check(db, "UPDATE InboundWebhookDeliveries SET BodySha256=? WHERE Id='x6'", false, "a received body hash rewritten", [new string('b', 64)], "received webhook event does not change");
+        Check(db, "UPDATE InboundWebhookDeliveries SET EndpointId='ie2' WHERE Id='x6'", false, "a delivery moved to another endpoint", expect: "cannot move to another workspace");
+        Check(db, "UPDATE InboundWebhookDeliveries SET Status='Processed', PayloadJson=NULL, ErrorGuard=NULL, ErrorMessage=NULL, ProcessedAt=? WHERE Id='x6'", true, "a dead letter is processed on retry", [Now]);
+        Check(db, "UPDATE InboundWebhookDeliveries SET Status='DeadLetter', ErrorMessage='x', ProcessedAt=NULL WHERE Id='x6'", false, "a processed delivery sent back to dead letter", expect: "does not change state again");
+        Check(db, "DELETE FROM InboundWebhookEndpoints WHERE Id='ie2'", true, "deleting an endpoint removes its delivery record");
+        AssertTrue((long)Rows(db, "SELECT COUNT(*) FROM InboundWebhookDeliveries WHERE EndpointId='ie2'").Single()[0]! == 0, "no delivery outlives its endpoint");
+    }
+    // <<< UPGRADE 021 <<<
 }

@@ -285,6 +285,10 @@ In a web framework, make sure you hand `verify` the **raw** bytes: in Express us
 
 https only, no user name or password in the address, and the host must be on the administrator's list (`Webhooks:Out:AllowedHosts`, see [`docs/WEBHOOKS.md`](WEBHOOKS.md)). Private, loopback and link-local addresses are refused. The address is stored encrypted and only its host is shown. **Rotate secret** asks first: the old secret stops verifying at once, so give your receiver the new one first or accept refused deliveries (they are retried) until it has it.
 
+### Sending events to ReleaseOS (inbound webhooks)
+
+The other direction: a pipeline or source tool can push signed events to a receiver an administrator makes (Admin > Inbound webhooks). The receiver is `POST /api/inbound/v1/{endpointId}`, it is not part of the public API and no token opens it; its credential is a signing secret shown once. GitHub's own `X-Hub-Signature-256` is accepted for a GitHub receiver, and every other source signs with the same `v1=` scheme described above. A valid event becomes the same deployment record `POST /api/v1/ingest/*` makes. The payloads, the replay window, idempotency, dead letters and limits are in [`docs/WEBHOOKS.md`](WEBHOOKS.md) (Inbound).
+
 ## Versioning, changelog and deprecations
 
 The major version is in the path (`/api/public/v1`). Inside v1 the API only grows: new operations, optional fields, response members and enumerated values, so **ignore response members you do not know**. A breaking change is a new major version. A deprecated operation keeps working for at least 12 months after it is announced. The rules, the changelog and the list of deprecations (none yet) are in [`docs/API_VERSIONING.md`](API_VERSIONING.md).

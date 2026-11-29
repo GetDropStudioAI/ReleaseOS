@@ -28,10 +28,18 @@ fi
 step build dotnet build ReleaseMgmt.sln -c Release --no-incremental
 grep -E "Warning\(s\)|Error\(s\)" "$L/build.log"
 grep -q " 0 Warning(s)" "$L/build.log" || { echo "build has warnings: the rule is 0"; FAILED=1; }
-for t in Domain DrDrill Infrastructure PostgresSpike Api; do
+for t in Domain DrDrill Infrastructure PostgresSpike; do
   step "test-$t" dotnet test "tests/ReleaseMgmt.$t.Tests" -c Release --no-build
   grep -hE "Passed!|Failed!" "$L/test-$t.log"
 done
+# The Api tests take about 30 minutes: run them as 8 chunks of whole classes (every test once), each recorded, so a restart costs one chunk.
+dotnet test tests/ReleaseMgmt.Api.Tests -c Release --no-build --list-tests > "$L/api-list.txt" 2>&1
+python3 tools/test_chunks.py 8 < "$L/api-list.txt" > "$L/api-chunks.txt" 2> "$L/api-chunks.err"; cat "$L/api-chunks.err"
+i=0
+while IFS= read -r filter; do
+  i=$((i+1)); step "test-Api-$i" dotnet test tests/ReleaseMgmt.Api.Tests -c Release --no-build --filter "$filter"
+  grep -hE "Passed!|Failed!" "$L/test-Api-$i.log"
+done < "$L/api-chunks.txt"
 step schema python3 tests/reference/test_schema.py
 step upgrades python3 tests/reference/test_upgrades.py
 step seed python3 tests/reference/seed_and_query.py
@@ -40,7 +48,8 @@ step workflows python3 tests/tools/test_workflows.py
 ( cd src/ReleaseMgmt.Web && step webinstall npm ci && step webbuild npm run build )
 rm -rf src/ReleaseMgmt.Api/logs
 if [ $FAST -eq 0 ]; then
-  ( cd tests/e2e && { [ -d node_modules ] || npm ci > "$L/e2einstall.log" 2>&1; } && step e2e npx playwright test --trace off; tail -6 "$L/e2e.log" )
+  # The full Playwright suite (about 37 minutes) as 6 shards of the same spec set, each recorded; every spec runs exactly once.
+  ( cd tests/e2e && { [ -d node_modules ] || npm ci > "$L/e2einstall.log" 2>&1; } && for k in 1 2 3 4 5 6; do step "e2e-$k" npx playwright test --trace off --shard=$k/6; tail -4 "$L/e2e-$k.log" | grep -E "passed|failed" ; done )
 fi
 [ $FAILED -eq 0 ] && echo "REGRESSION GREEN" || echo "REGRESSION FAILED (see $L)"
 echo DONE

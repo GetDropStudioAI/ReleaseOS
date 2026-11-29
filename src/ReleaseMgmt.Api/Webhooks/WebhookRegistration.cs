@@ -43,4 +43,19 @@ public static class WebhookRegistration
         services.AddHostedService<WebhookDeliveryWorker>();
         return services;
     }
+
+    /// <summary>
+    /// REOS-166: the inbound webhook receiver (endpoints, Data Protection secrets, the receiver, its limiter and the retention worker). Needs the DbContext factory, TimeProvider, Data Protection, the sync options, the alert writer and
+    /// <c>DeploymentService</c> registered first. A test can replace <see cref="IInboundWebhookSecrets"/>.
+    /// </summary>
+    public static IServiceCollection AddInboundWebhooks(this IServiceCollection services, IConfiguration config)
+    {
+        services.AddSingleton(InboundWebhookOptions.From(config));
+        services.TryAddSingleton<IInboundWebhookSecrets, DataProtectionInboundSecrets>();
+        services.AddSingleton<InboundLimiter>();
+        services.AddSingleton<InboundWebhookService>();
+        services.AddSingleton<InboundWebhookReceiver>();
+        services.AddHostedService<InboundWebhookWorker>();
+        return services;
+    }
 }

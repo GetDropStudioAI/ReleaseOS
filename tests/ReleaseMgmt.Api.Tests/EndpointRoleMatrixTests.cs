@@ -379,6 +379,16 @@ public class EndpointRoleMatrixTests
         DELETE /api/v1/webhooks/{id}                             Admin
         GET /api/v1/webhooks/deliveries                          Admin
         GET /api/v1/webhooks/deliveries/{id}                     Admin
+        GET /api/v1/inbound-webhooks                             Admin
+        POST /api/v1/inbound-webhooks                            Admin
+        PUT /api/v1/inbound-webhooks/{id}                        Admin
+        POST /api/v1/inbound-webhooks/{id}:pause                 Admin
+        POST /api/v1/inbound-webhooks/{id}:resume                Admin
+        POST /api/v1/inbound-webhooks/{id}:rotate-secret         Admin
+        DELETE /api/v1/inbound-webhooks/{id}                     Admin
+        GET /api/v1/inbound-webhooks/deliveries                  Admin
+        GET /api/v1/inbound-webhooks/deliveries/{id}             Admin
+        POST /api/v1/inbound-webhooks/deliveries/{id}:replay     Admin
         POST /api/v1/webhooks/deliveries/{id}:replay             Admin
         DELETE /api/v1/email/credential                          Admin
         DELETE /api/v1/email/suppressions/{id}                   Admin
@@ -388,6 +398,7 @@ public class EndpointRoleMatrixTests
         GET /api/v1/email/suppressions                           Admin
         GET /api/v1/me/notification-preferences                  Read
         POST /api/v1/email/events                                Anonymous
+        POST /api/inbound/v1/{endpointId}                        Anonymous
         POST /api/v1/email/events-secret:rotate                  Admin
         POST /api/v1/email/suppressions                          Admin
         POST /api/v1/email/test                                  Admin

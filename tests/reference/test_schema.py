@@ -272,7 +272,7 @@ assert_true(sorted(roots) == sorted(['Teams','Holidays','TrainTemplates','CommTe
             'Notifications','ImportJobs','ExportJobs','IcsTokens','ConnectorState','AuditEvents',
             'ReleaseTypes','ReleaseVersions','Environments','CatalogServices','Clients','ReleaseClientDates','IngestKeys','Deployments','MetricSamples','MetricRollups','ThresholdBreaches','DeploymentControlActions',
             'ApprovalPolicies','Approvals','ApiTokens','IdempotencyKeys','WebhookSubscriptions','WebhookDeliveries','WebhookDeliveryAttempts','ChangeRequests','CabMeetings','CabMeetingSeries',
-            'AiActions','AiAllowancePeriods','AiUsageLedger','AiCreditPacks','EmailOutbox','EmailSuppressions','NotificationPreferences']), "WorkspaceId on every root table, and only there", str(sorted(roots)))
+            'AiActions','AiAllowancePeriods','AiUsageLedger','AiCreditPacks','EmailOutbox','EmailSuppressions','NotificationPreferences','InboundWebhookEndpoints','InboundWebhookDeliveries']), "WorkspaceId on every root table, and only there", str(sorted(roots)))
 moving = [t for t in roots if t != 'AuditEvents' and not db6.execute(f"SELECT 1 FROM sqlite_master WHERE type='trigger' AND name='trg_Ws_{t}_Update'").fetchone()]
 assert_true(moving == [], "every root table but the append-only audit log refuses a change of workspace", str(moving))
 check(db6, "INSERT INTO Workspaces(Id,Name,Slug,CreatedAt) VALUES('w3','X','Payments-EU',?)", False, "workspace slug with capitals", (NOW,), expect="CHECK")
@@ -1375,6 +1375,46 @@ check(db20, EO, True, "a CAB invitation queued for the person", ('e1', 'CabInvit
 check(db20, EO, False, "the same invitation queued twice (idempotent by its key)", ('e2', 'CabInvitation', NOW, NOW, 'cab:m2:rte:1'), expect="UNIQUE")
 check(db20, EO, False, "a category that does not exist", ('e3', 'CabNagging', NOW, NOW, None), expect="CHECK")
 # <<< UPGRADE 020 <<<
+# >>> UPGRADE 021 (REOS-166, D61): inbound webhooks. Own block so a merge with another session's tests is a paste. >>>
+print("\nInbound webhooks: receiver endpoints and the verified-delivery record / dead-letter queue (D61, REOS-166)")
+db21 = db_fresh()
+db21.executescript(f"""
+INSERT INTO Workspaces(Id,Name,Slug,CreatedAt) VALUES('w2','EU','eu','{NOW}');
+""")
+IE = "INSERT INTO InboundWebhookEndpoints(Id,WorkspaceId,Name,Source,Status,CreatedByUserId,CreatedAt) VALUES(?,?,?,?,?,'rte',?)"
+check(db21, IE, True, "a GitHub endpoint", ('ie1', 'default', 'GitHub main', 'GitHub', 'Active', NOW))
+check(db21, IE, True, "the same name in another workspace", ('ie2', 'w2', 'GitHub main', 'GitHub', 'Active', NOW))
+check(db21, IE, False, "the same name twice in a workspace", ('ie3', 'default', 'GitHub main', 'Jenkins', 'Active', NOW), expect="UNIQUE")
+check(db21, IE, False, "a source outside the four", ('ie3', 'default', 'Other', 'GitLab', 'Active', NOW), expect="CHECK")
+check(db21, IE, False, "a status outside Active/Paused", ('ie3', 'default', 'Other', 'Jenkins', 'Deleted', NOW), expect="CHECK")
+check(db21, IE, False, "a blank name", ('ie3', 'default', '   ', 'Jenkins', 'Active', NOW), expect="CHECK")
+check(db21, "UPDATE InboundWebhookEndpoints SET WorkspaceId='w2' WHERE Id='ie1'", False, "an endpoint moved to another workspace", expect="cannot move to another workspace")
+ID = ("INSERT INTO InboundWebhookDeliveries(Id,EndpointId,WorkspaceId,SenderDeliveryId,EventType,BodySha256,BodyBytes,PayloadJson,Status,Outcome,ErrorGuard,ErrorMessage,ReceivedAt,ProcessedAt) "
+      "VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?)")
+H1 = 'a' * 64
+def idl(i, ep='ie1', ws='default', did='d1', et='deployment_status', h=H1, payload=None, st='Processed', out='Deployment gh-1: Created', eg=None, em_=None, proc=NOW):
+    return (i, ep, ws, did, et, h, 10, payload, st, out, eg, em_, NOW, proc)
+check(db21, ID, True, "a processed delivery", idl('x1'))
+check(db21, ID, False, "the same sender delivery id twice on one endpoint", idl('x2'), expect="UNIQUE")
+check(db21, ID, True, "the same sender delivery id on another endpoint", idl('x3', ep='ie2', ws='w2'))
+check(db21, ID, False, "a delivery stored under another workspace than its endpoint", idl('x4', ws='w2', did='d4'), expect="belongs to another workspace")
+check(db21, ID, False, "a delivery id with a space", idl('x5', did='a b'), expect="CHECK")
+check(db21, ID, False, "a body hash that is not 64 hex", idl('x5', did='d5', h='zz'), expect="CHECK")
+check(db21, ID, False, "a processed delivery that keeps its body", idl('x5', did='d5', payload='{}'), expect="CHECK")
+check(db21, ID, False, "a dead letter without a reason", idl('x5', did='d5', st='DeadLetter', proc=None), expect="CHECK")
+check(db21, ID, False, "a dead letter that already has a processed time", idl('x5', did='d5', st='DeadLetter', em_='no such service'), expect="CHECK")
+check(db21, ID, True, "a dead letter keeps its body and reason", idl('x6', did='d6', st='DeadLetter', payload='{"a":1}', eg='UnknownService', em_='No service with the key "x" is in the catalog', proc=None, out=None))
+check(db21, "UPDATE InboundWebhookDeliveries SET BodySha256=? WHERE Id='x6'", False, "a received body hash rewritten", ('b' * 64,), expect="received webhook event does not change")
+check(db21, "UPDATE InboundWebhookDeliveries SET SenderDeliveryId='other' WHERE Id='x6'", False, "a sender delivery id rewritten", expect="received webhook event does not change")
+check(db21, "UPDATE InboundWebhookDeliveries SET EndpointId='ie2' WHERE Id='x6'", False, "a delivery moved to another endpoint", expect="cannot move to another workspace")
+check(db21, "UPDATE InboundWebhookDeliveries SET AttemptCount=2, DuplicateCount=1 WHERE Id='x6'", True, "a retry and a repeat are counted")
+check(db21, "UPDATE InboundWebhookDeliveries SET Status='Processed', PayloadJson=NULL, ErrorGuard=NULL, ErrorMessage=NULL, ProcessedAt=?, Outcome='Deployment gh-6: Created' WHERE Id='x6'", True, "a dead letter is processed on retry", (NOW,))
+check(db21, "UPDATE InboundWebhookDeliveries SET Status='DeadLetter', ErrorMessage='x', ProcessedAt=NULL WHERE Id='x6'", False, "a processed delivery sent back to dead letter", expect="does not change state again")
+check(db21, "UPDATE InboundWebhookDeliveries SET Status='DeadLetter', ErrorMessage='x', ProcessedAt=NULL WHERE Id='x1'", False, "a processed delivery turned into a dead letter", expect="does not change state again")
+check(db21, "DELETE FROM InboundWebhookEndpoints WHERE Id='ie2'", True, "deleting an endpoint removes its delivery record")
+assert_true(db21.execute("SELECT COUNT(*) FROM InboundWebhookDeliveries WHERE Id='x3'").fetchone() == (0,), "the cascade removed the other endpoint's deliveries")
+check(db21, "INSERT INTO SyncAlerts(Id,SourceSystem,Kind,Fingerprint,ErrorMessage,FirstOccurredAt,LastOccurredAt) VALUES('al21','Webhook','AuthFailed','fp21','A forged inbound webhook was refused',?,?)", True, "a refused inbound request can be raised as a sync alert", (NOW, NOW))
+# <<< UPGRADE 021 <<<
 
 print(f"\n{passed} passed, {failed} failed")
 sys.exit(1 if failed else 0)

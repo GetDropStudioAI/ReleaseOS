@@ -19,7 +19,7 @@ Each failure below is a spec failure (light and dark theme variants counted sepa
 Evidence: Cross-browser run 46285524764 (push to `main`, 16:42 UTC), 362 tests per engine, Playwright 1.63; its job logs and the three artifacts (traces, error contexts, `logs/`) were read. A newer run on `main` (46292897954, 40fb440) was still in progress when this was written. WebKit and Firefox were also installed in the work container this time, so every spec touched below was run locally on all three engines.
 
 **Before** (run 46285524764): msedge on windows-latest 1 failed; firefox on macos-latest 1 failed (361 passed, 1.1 h); webkit on macos-latest 4 failed (358 passed).
-**After**: the six failing specs pass locally on Chromium, Firefox and WebKit (Linux builds). **Not yet confirmed on the runners**: see "Confirmation run" at the end of this section.
+**After**: the six failing specs pass locally on Chromium, Firefox and WebKit (Linux builds). **First confirmation run on the runners**: see "Confirmation run 1" below (Edge and Firefox green; WebKit 1 failure, fixed in a second commit).
 
 | Engine | Spec | What the artifact shows | Cause | Fix |
 |---|---|---|---|---|
@@ -29,6 +29,16 @@ Evidence: Cross-browser run 46285524764 (push to `main`, 16:42 UTC), 362 tests p
 | msedge (Windows) | `qa-142.spec.ts:215` dark | "waiting for element to be visible, enabled and stable ... element was detached from the DOM, retrying" for 600 s. The page snapshot at the end shows the **Deployments table, no alert, no Retry button** | **Test race, real.** After the alert was shown the spec set `mode.fail = false`, then clicked Retry. The Deployments screen refetched on its own in between (live refresh), replaced the error state with the table, and the button was detached. `click()` has no budget of its own, so it retried against nothing until the 600 s test timeout (each of the 16 screens can do this) | The click has a 10 s budget. If it fails, the spec asserts the Retry button is **not** showing (the screen recovered by itself, which is a recovery); if Retry is still showing and cannot be clicked, that fails with the screen's name. Recovery still requires zero alerts |
 
 **What this round says about the product.** No product defect was found in these six failures. The two WebKit/Firefox slowdowns are runner-level (uniform 1 s round trips; a `load` event that never fires on a loaded page); the two others are test-side. The one product observation worth keeping: `LineChart` keeps the cursor as an *index* into `times`, so on a live refresh that adds a sample the cursor stays on the same index and so drifts to a different time. Not a failure, not changed here.
+
+### Confirmation run 1 (workflow_dispatch on `reos-xb-round3` at 3096b9c, run 46297861168)
+
+| Engine | Result | Detail |
+|---|---|---|
+| msedge on windows-latest | **362 of 362 green** (35 min) | `qa-142.spec.ts:215` dark passes. |
+| firefox on macos-latest | **362 of 362 green** (63 min) | `csp.spec.ts:26` passes with `domcontentloaded`; the earlier `load` stall did not recur. |
+| webkit on macos-latest | **361 passed, 1 failed** (71 min) | `service-catalog` x3 and `deployments:61` light pass. **New: `csp.spec.ts:26`** timed out at 180 s. |
+
+**WebKit `csp.spec.ts:26`.** The test got past sign-in (the Firefox fix works here too) and walked the sidebar. The trace's action timeline shows about **10 s per screen** (the click about 7 s, the heading check about 1.5 s, the same uniform 1.3 s per protocol call as in `deployments:61`) and about 40 s for sign-in. At 177 s it was clicking "Imports & exports", screen 12 of 14, and the budget ran out. Every screen loaded; nothing was stuck in the app. **Cause: budget on a slow runner, not a defect.** **Fix:** `test.setTimeout(360_000)` (Chromium needs about 10 s). The run also showed that the job itself was close to its limit: WebKit took 71 minutes against `timeout-minutes: 75` and Firefox 63, so a job timeout would cancel a run that was passing. `cross-browser.yml` now says `timeout-minutes: 100` (a hang is still stopped); `tests/tools/test_workflows.py` passes. The after-state of this fix is on the next confirmation run, below.
 
 ## Round 2 (2026-11-28): the run on `main` e8c2bfc, and what was done about it
 

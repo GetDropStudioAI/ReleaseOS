@@ -24,7 +24,10 @@ const SCREENS: { link: RegExp; heading: RegExp; where?: 'bell' | 'card' }[] = [
 ]
 
 test('the built app keeps its Content-Security-Policy and no screen violates it; the live connection still opens', async ({ page }) => {
-  test.setTimeout(180_000)
+  // 360 s: on the WebKit macOS run 46297861168 each of the 14 screens cost about 10 s (a click is about 7 s, its heading check about 1.5 s: every protocol call
+  // costs about 1.3 s on that runner) and the sign-in about 40 s, so the test was at 177 s on screen 12 of 14 when the 180 s budget ran out. The screens all
+  // loaded and the click was still waiting on the runner, not on the app: a real budget, with room for the runner's slow hours. Chromium needs about 10 s.
+  test.setTimeout(360_000)
   const home = await page.request.get(`${APP}/`)
   test.skip(!(home.headers()['content-type'] ?? '').includes('text/html'), 'no built web app in wwwroot: run npm run build in src/ReleaseMgmt.Web first')
   const csp = home.headers()['content-security-policy'] ?? ''

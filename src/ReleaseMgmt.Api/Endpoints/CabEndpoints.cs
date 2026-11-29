@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Security.Claims;
 using ReleaseMgmt.Api.Auth;
 using ReleaseMgmt.Api.Realtime;
@@ -14,13 +15,16 @@ namespace ReleaseMgmt.Api.Endpoints;
 public static class CabEndpoints
 {
     public sealed record DecisionBody(string? Decision, string? Rationale, string? MeetingId, bool Retroactive = false);
-    public sealed record MeetingBody(string? Title, DateTime StartsAt, DateTime EndsAt, string? ChairUserId, string? Location);
+    public sealed record MeetingBody(string? Title, DateTime StartsAt, DateTime EndsAt, string? ChairUserId, string? Location, IReadOnlyList<string>? AttendeeUserIds = null, string? Repeat = null, int? Occurrences = null);
     public sealed record MeetingPatchBody(string? Title, DateTime? StartsAt, DateTime? EndsAt, string? ChairUserId, string? Location, string? Minutes, bool ClearLocation = false, bool ClearMinutes = false);
     public sealed record AgendaBody(string? ChangeRequestId, string? Notes);
     public sealed record AgendaPatchBody(string? Notes, int? SequenceOrder);
     public sealed record AgendaMoveBody(int Position);
     public sealed record InviteBody(string? UserId, string? Role);
     public sealed record AttendanceBody(string? Attendance);
+    public sealed record RespondBody(string? Response, bool ApplyToSeries = false);
+
+    private static DateTime? Instant(string? s) => DateTime.TryParse(s, CultureInfo.InvariantCulture, DateTimeStyles.AdjustToUniversal | DateTimeStyles.AssumeUniversal, out var t) ? t : null;
 
     private static Actor ActorOf(ClaimsPrincipal u) => new(u.FindFirstValue("uid") ?? throw new InvalidOperationException("Signed-in user has no uid claim"));
 
@@ -48,9 +52,18 @@ public static class CabEndpoints
         // ---- meetings ----
         cab.MapGet("/meetings", async (string? status, CabService s, CancellationToken ct) => Results.Ok(await s.ListAsync(status, ct))).RequireAuthorization(Policies.Read);
         cab.MapGet("/meetings/{id}", async (string id, CabService s, CancellationToken ct) => await s.GetAsync(id, ct) is { } m ? Results.Ok(m) : Results.NotFound(new { message = "meeting not found" })).RequireAuthorization(Policies.Read);
-        cab.MapPost("/meetings", (MeetingBody b, ClaimsPrincipal u, CabService s, CancellationToken ct) => s.CreateAsync(new(b.Title, b.StartsAt, b.EndsAt, b.ChairUserId, b.Location), ActorOf(u), ct).ToHttpAsync()).RequireAuthorization(Policies.Plan);
+        // POST /cab/meetings { title, startsAt, endsAt, chairUserId?, location?, attendeeUserIds?: [], repeat?: Weekly|Every2Weeks|Every4Weeks, occurrences?: 4|8|12|26 } -> CabMeetingView (REOS-178). Everyone on the roll but the writer is invited
+        // (inbox, and email when it is on). With a repeat the response is the first meeting and carries "series" (every meeting, and which a holiday or weekend moved).
+        cab.MapPost("/meetings", (MeetingBody b, ClaimsPrincipal u, CabService s, CancellationToken ct) => s.CreateAsync(new(b.Title, b.StartsAt, b.EndsAt, b.ChairUserId, b.Location, b.AttendeeUserIds, b.Repeat, b.Occurrences), ActorOf(u), ct).ToHttpAsync()).RequireAuthorization(Policies.Plan);
+        // GET /cab/meetings/proposals?startsAt=&endsAt=&repeat=&occurrences= -> { pattern, count, slots: [{ index, startsAt, endsAt, movedFrom, movedBecause }], holidays: [{ day, name }] } (REOS-178): where the meetings would land, with the workspace holidays respected. Writes nothing.
+        cab.MapGet("/meetings/proposals", async (string? startsAt, string? endsAt, string? repeat, int? occurrences, CabService s, CancellationToken ct) =>
+            Instant(startsAt) is { } a && Instant(endsAt) is { } b ? (await s.ProposeAsync(a, b, repeat, occurrences, ct)).ToHttp()
+                : Results.Json(new { guard = CabGuards.CabMeetingInvalid, message = "startsAt and endsAt are instants like 2026-12-01T15:00:00Z" }, statusCode: StatusCodes.Status422UnprocessableEntity)).RequireAuthorization(Policies.Read);
         cab.MapPatch("/meetings/{id}", (string id, MeetingPatchBody b, ClaimsPrincipal u, HttpRequest r, CabService s, CancellationToken ct) =>
             s.UpdateAsync(id, new(b.Title, b.StartsAt, b.EndsAt, b.ChairUserId, b.Location, b.Minutes, b.ClearLocation, b.ClearMinutes), ActorOf(u), r.IfMatch(), ct).ToHttpAsync()).RequireAuthorization(Policies.Plan);
+        // POST /cab/meetings/{id}:respond { response: Accepted|Declined|Tentative, applyToSeries? } -> the caller's attendee row (REOS-178). Only a person on the roll answers, and only for themselves; 422 CabNotInvited, CabMeetingClosed, CabResponseInvalid. If-Match is the attendee row's version.
+        cab.MapPost("/meetings/{id}:respond", (string id, RespondBody b, ClaimsPrincipal u, HttpRequest r, CabService s, CancellationToken ct) =>
+            s.RespondAsync(id, b.Response ?? "", b.ApplyToSeries, ActorOf(u), r.IfMatch(), ct).ToHttpAsync()).RequireAuthorization(Policies.Read);
         cab.MapPost("/meetings/{id}:start", (string id, ClaimsPrincipal u, HttpRequest r, CabService s, CancellationToken ct) => s.StartAsync(id, ActorOf(u), r.IfMatch(), ct).ToHttpAsync()).RequireAuthorization(Policies.Plan);
         cab.MapPost("/meetings/{id}:complete", (string id, ClaimsPrincipal u, HttpRequest r, CabService s, CancellationToken ct) => s.CompleteAsync(id, ActorOf(u), r.IfMatch(), ct).ToHttpAsync()).RequireAuthorization(Policies.Plan);
         cab.MapPost("/meetings/{id}:cancel", (string id, ClaimsPrincipal u, HttpRequest r, CabService s, CancellationToken ct) => s.CancelAsync(id, ActorOf(u), r.IfMatch(), ct).ToHttpAsync()).RequireAuthorization(Policies.Plan);

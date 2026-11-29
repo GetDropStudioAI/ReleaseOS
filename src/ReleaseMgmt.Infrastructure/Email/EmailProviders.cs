@@ -30,6 +30,11 @@ public sealed class SmtpEmailProvider(EmailOptions options, IEmailCredentials cr
         msg.Headers.Add("Auto-Submitted", "auto-generated");
         msg.AlternateViews.Add(AlternateView.CreateAlternateViewFromString(m.Text, Encoding.UTF8, MediaTypeNames.Text.Plain));
         msg.AlternateViews.Add(AlternateView.CreateAlternateViewFromString(m.Html, Encoding.UTF8, MediaTypeNames.Text.Html));
+        if (m.CalendarText is not null)   // REOS-178: the invitation's calendar file, as a mail client expects it (text/calendar with its METHOD) and as a plain attachment too
+        {
+            msg.AlternateViews.Add(AlternateView.CreateAlternateViewFromString(m.CalendarText, Encoding.UTF8, $"text/calendar; method={m.CalendarMethod ?? "REQUEST"}; charset=UTF-8"));
+            msg.Attachments.Add(Attachment.CreateAttachmentFromString(m.CalendarText, new ContentType("application/ics") { Name = "meeting.ics" }));
+        }
         using var client = new SmtpClient(options.SmtpHost!, options.SmtpPort)
         {
             EnableSsl = options.SmtpSecurity == "StartTls",
@@ -84,7 +89,8 @@ public sealed class SendGridEmailProvider(IHttpClientFactory http, EmailOptions 
             subject = m.Subject,
             content = new[] { new { type = "text/plain", value = m.Text }, new { type = "text/html", value = m.Html } },
             custom_args = new { releaseos_message = m.MessageKey },
-        });
+            attachments = m.CalendarText is null ? null : new[] { new { content = Convert.ToBase64String(Encoding.UTF8.GetBytes(m.CalendarText)), type = $"text/calendar; method={m.CalendarMethod ?? "REQUEST"}", filename = "meeting.ics", disposition = "attachment" } },
+        }, new JsonSerializerOptions { DefaultIgnoreCondition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull });
         using var req = new HttpRequestMessage(HttpMethod.Post, (options.ApiBase ?? "https://api.sendgrid.com").TrimEnd('/') + "/v3/mail/send") { Content = new StringContent(body, Encoding.UTF8, "application/json") };
         req.Headers.Authorization = new AuthenticationHeaderValue("Bearer", key);
         try

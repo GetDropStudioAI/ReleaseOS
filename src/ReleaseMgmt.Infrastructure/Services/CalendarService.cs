@@ -17,8 +17,10 @@ public sealed record CalFreeze(string Id, string Name, string Kind, string Start
 public sealed record CalMilestone(string Id, string Name, string DueOn, bool Done, string TrainId, string TrainTitle, string TrainStatus);
 /// <summary>RT5 (D47): the day some of a release's clients get it. <c>Segment</c> is "Standard" or "OnDemand"; <c>Kind</c> is "Cert" or "Production"; <c>Wave</c> is "Standard" when the day is the release's Standard date. One entry per release, segment and day.</summary>
 public sealed record CalClientDate(string TrainId, string TrainTitle, string TrainStatus, string Kind, string Segment, string Date, string Wave, int Count, IReadOnlyList<string> Clients);
+/// <summary>REOS-178: a CAB meeting on the calendar. <c>Uid</c> is its stable calendar identity, the same one the ICS feed and the invitation use, so it is one event everywhere.</summary>
+public sealed record CalMeeting(string Id, string Title, string StartsAt, string EndsAt, string Status, string Chair, string? Location, string Uid, int? SeriesIndex, int? SeriesCount);
 public sealed record CalendarPayload(string From, string To, IReadOnlyList<CalTrain> Trains, IReadOnlyList<CalGate> Gates, IReadOnlyList<CalFreeze> FreezeWindows, IReadOnlyList<CalMilestone> Milestones,
-    IReadOnlyList<CalClientDate>? ClientDates = null);
+    IReadOnlyList<CalClientDate>? ClientDates = null, IReadOnlyList<CalMeeting>? Meetings = null);
 
 /// <summary>
 /// Read side of the Calendar screen (REOS-51): everything visible in [from, to] in one payload. Dates are 'yyyy-MM-dd' (inclusive both ends);
@@ -27,7 +29,7 @@ public sealed record CalendarPayload(string From, string To, IReadOnlyList<CalTr
 /// RT2 (D48): a release in a version carries its <see cref="ChainBrief"/> (the whole chain, even where other releases fall outside the range or the type filter). RT5: a CERT or Production release also carries the days its clients get it (<see cref="CalClientDate"/>, from <see cref="ClientScheduleService.DaysAsync"/>), and
 /// the segments it reaches; a release is listed when one of those days is in the range, even if its own dates are not. Read-only.
 /// </summary>
-public sealed class CalendarService(IDbContextFactory<ReleaseDbContext> dbf, AdvisoryService? advisories = null, IConfiguration? config = null)
+public sealed class CalendarService(IDbContextFactory<ReleaseDbContext> dbf, AdvisoryService? advisories = null, IConfiguration? config = null, IModuleGate? modules = null)
 {
     public const int MaxRangeDays = 400;
     private const string Iso = "yyyy-MM-dd'T'HH:mm:ss'Z'";
@@ -93,6 +95,19 @@ public sealed class CalendarService(IDbContextFactory<ReleaseDbContext> dbf, Adv
             .Select(w => new CalFreeze(w.Id, w.Name, w.Kind, w.StartsAt.ToString(Iso), w.EndsAt.ToString(Iso), w.ProductPattern is null ? "All products" : $"Products matching {w.ProductPattern}")).ToList();
         var calMilestones = milestones.OrderBy(m => m.DueOn).ThenBy(m => m.Name, StringComparer.Ordinal).ThenBy(m => m.Id, StringComparer.Ordinal)
             .Select(m => { var t = byId[m.ReleaseTrainId]; return new CalMilestone(m.Id, m.Name, m.DueOn.ToString("yyyy-MM-dd"), m.IsDone, t.Id, t.Title, t.CurrentStatus); }).ToList();
-        return new CalendarPayload(from.ToString("yyyy-MM-dd"), to.ToString("yyyy-MM-dd"), calTrains, calGates, calFreezes, calMilestones, calClients);
+        return new CalendarPayload(from.ToString("yyyy-MM-dd"), to.ToString("yyyy-MM-dd"), calTrains, calGates, calFreezes, calMilestones, calClients, await MeetingsAsync(db, start, end, ct));
+    }
+
+    /// <summary>REOS-178: the CAB meetings that overlap the range; null (absent from the payload) while the CAB module is off in the workspace. Cancelled meetings are listed, marked so.</summary>
+    private async Task<IReadOnlyList<CalMeeting>?> MeetingsAsync(ReleaseDbContext db, DateTime start, DateTime end, CancellationToken ct)
+    {
+        if (modules is null || !await modules.IsEnabledAsync(Memberships.WorkspaceOf(db), ModuleKeys.Cab, ct)) return null;
+        var rows = await db.Set<CabMeetings>().AsNoTracking().Where(m => m.StartsAt < end && m.EndsAt > start).OrderBy(m => m.StartsAt).ThenBy(m => m.Id).ToListAsync(ct);
+        var ids = rows.Select(r => r.ChairUserId).Distinct().ToList();
+        var names = await db.Set<Users>().AsNoTracking().Where(u => ids.Contains(u.Id)).ToDictionaryAsync(u => u.Id, u => u.DisplayName, ct);
+        var sids = rows.Select(r => r.SeriesId).OfType<string>().Distinct().ToList();
+        var counts = sids.Count == 0 ? [] : await db.Set<CabMeetingSeries>().AsNoTracking().Where(s => sids.Contains(s.Id)).ToDictionaryAsync(s => s.Id, s => s.OccurrenceCount, ct);
+        return [.. rows.Select(m => new CalMeeting(m.Id, m.Title, m.StartsAt.ToString(Iso), m.EndsAt.ToString(Iso), m.Status, names.GetValueOrDefault(m.ChairUserId, m.ChairUserId), m.Location, CabCalendarIds.Uid(m.Id), m.SeriesIndex,
+            m.SeriesId is { } sid && counts.TryGetValue(sid, out var n) ? n : null))];
     }
 }

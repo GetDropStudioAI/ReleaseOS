@@ -51,11 +51,15 @@ public sealed class MigrationTests(ITestOutputHelper o)   // builds its own empt
             }
             await using var c = new NpgsqlConnection(cs); await c.OpenAsync();
             long Scalar(string sql) { using var cmd = new NpgsqlCommand(sql, c); return Convert.ToInt64(cmd.ExecuteScalar()); }
-            Assert.Equal(85, Scalar("SELECT count(*) FROM information_schema.tables WHERE table_schema='public' AND table_name <> '__EFMigrationsHistory'"));
-            Assert.Equal(188, Scalar("SELECT count(*) FROM pg_trigger WHERE NOT tgisinternal"));
+            // the expected counts come from db/schema.sql itself, so the test does not go stale each time the contract grows (it held 85 and 188 until REOS-167 added tables)
+            var contract = File.ReadAllText(Path.Combine(PgFixture.RepoRoot(), "db", "schema.sql"));
+            long contractTables = System.Text.RegularExpressions.Regex.Matches(contract, @"(?m)^CREATE TABLE ").Count;
+            long contractTriggers = System.Text.RegularExpressions.Regex.Matches(contract, @"(?m)^CREATE TRIGGER ").Count;
+            Assert.Equal(contractTables, Scalar("SELECT count(*) FROM information_schema.tables WHERE table_schema='public' AND table_name <> '__EFMigrationsHistory'"));
+            Assert.Equal(contractTriggers, Scalar("SELECT count(*) FROM pg_trigger WHERE NOT tgisinternal"));
             Assert.Equal(1, Scalar("SELECT count(*) FROM \"__EFMigrationsHistory\" WHERE \"MigrationId\"='20261127000001_PgContractSchema'"));
             // the contract's own CI test (SchemaContractTests) compares trigger names with db/schema.sql; on Postgres they carry the t{n}_ ordering prefix
-            Assert.Equal(188, Scalar("SELECT count(*) FROM pg_trigger WHERE NOT tgisinternal AND tgname ~ '^t[0-9]{3,4}_'"));
+            Assert.Equal(contractTriggers, Scalar("SELECT count(*) FROM pg_trigger WHERE NOT tgisinternal AND tgname ~ '^t[0-9]{3,4}_'"));
         }
         finally
         {

@@ -8,7 +8,16 @@ L="${REGRESS_LOG_DIR:-.regress-logs}"; mkdir -p "$L"; L="$(cd "$L" && pwd)"
 export Pdf__QuestPdfLicense="${Pdf__QuestPdfLicense:-Evaluation}" DOTNET_CLI_TELEMETRY_OPTOUT=1
 FAST=0; [ "${1:-}" = "--fast" ] && FAST=1
 FAILED=0
-step() { n=$1; shift; echo "== $n"; "$@" > "$L/$n.log" 2>&1; rc=$?; echo "$n exit $rc"; [ $rc -ne 0 ] && FAILED=1; return 0; }
+# Resumable: a step that passed on this exact commit (and a clean tree) is not run again, so a container restart halfway through costs one step, not
+# the hour. REGRESS_FRESH=1 ignores the record. A dirty tree never records or reuses anything.
+KEY="$(git rev-parse HEAD)"; [ -n "$(git status --porcelain --untracked-files=no)" ] && KEY=""
+step() {
+  n=$1; shift
+  if [ -n "$KEY" ] && [ -z "${REGRESS_FRESH:-}" ] && [ "$(cat "$L/$n.ok" 2>/dev/null)" = "$KEY" ]; then echo "== $n (passed earlier on $KEY: skipped)"; return 0; fi
+  echo "== $n"; rm -f "$L/$n.ok"; "$@" > "$L/$n.log" 2>&1; rc=$?; echo "$n exit $rc"
+  if [ $rc -ne 0 ]; then FAILED=1; elif [ -n "$KEY" ]; then echo "$KEY" > "$L/$n.ok"; fi
+  return 0
+}
 
 # A merge that was committed with conflict markers is the failure this catches first.
 if grep -rIl --include='*.cs' --include='*.ts' --include='*.tsx' --include='*.py' --include='*.md' --include='*.sql' --include='*.yml' --include='*.json' \
@@ -19,8 +28,10 @@ fi
 step build dotnet build ReleaseMgmt.sln -c Release --no-incremental
 grep -E "Warning\(s\)|Error\(s\)" "$L/build.log"
 grep -q " 0 Warning(s)" "$L/build.log" || { echo "build has warnings: the rule is 0"; FAILED=1; }
-step dotnettest dotnet test ReleaseMgmt.sln -c Release --no-build
-grep -E "Passed!|Failed!" "$L/dotnettest.log"
+for t in Domain DrDrill Infrastructure PostgresSpike Api; do
+  step "test-$t" dotnet test "tests/ReleaseMgmt.$t.Tests" -c Release --no-build
+  grep -hE "Passed!|Failed!" "$L/test-$t.log"
+done
 step schema python3 tests/reference/test_schema.py
 step upgrades python3 tests/reference/test_upgrades.py
 step seed python3 tests/reference/seed_and_query.py

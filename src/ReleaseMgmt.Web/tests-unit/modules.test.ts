@@ -27,7 +27,8 @@ test('an enabled module adds its own entry and nobody else’s', () => {
   assert.ok(jumpTargets(['Viewer'], new Set(['cab'])).some(t => t.view === 'cab'))
   const core = views(['RTE'], new Set())
   const both = views(['RTE'], new Set(['cab', 'ai']))
-  assert.deepEqual(both.filter(v => v !== 'cab' && v !== 'ai'), core)   // nothing else moves
+  assert.deepEqual(both.filter(v => v !== 'cab' && v !== 'ai' && v !== 'drafts'), core)   // nothing else moves (REOS-188: the AI module also owns the drafts page)
+  assert.ok(both.includes('drafts') && !core.includes('drafts'))
 })
 
 test('a page of a module knows its module; core pages belong to none', () => {
@@ -35,7 +36,8 @@ test('a page of a module knows its module; core pages belong to none', () => {
   assert.equal(moduleOfView('ai'), 'ai')
   assert.equal(moduleOfView('approvals'), undefined)
   assert.equal(moduleOfView('admin'), undefined)
-  assert.ok(NAV.flatMap(g => g.items).filter(i => i.module).every(i => i.view === i.module))
+  assert.equal(moduleOfView('drafts'), 'ai')   // REOS-188: a module may own more than one page
+  assert.ok(NAV.flatMap(g => g.items).filter(i => i.module).every(i => i.view === i.module || (i.view === 'drafts' && i.module === 'ai')))
   assert.equal(parsePath('/cab').view, 'cab')
   assert.ok(isKnownPath('/ai'))
 })

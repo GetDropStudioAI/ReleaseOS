@@ -51,7 +51,7 @@ public class EndpointRoleMatrixTests
     // Endpoints mapped only when the host environment is Development.
     private static readonly HashSet<string> DevOnly =
     [
-        "POST /auth/dev-login", "POST /api/v1/dev/live-drill", "POST /api/v1/dev/ai/draft", "POST /api/v1/dev/sync/connector", "POST /api/v1/dev/sync/raise", "POST /api/v1/dev/sync/reset",
+        "POST /auth/dev-login", "POST /api/v1/dev/live-drill", "POST /api/v1/dev/ai/draft", "POST /api/v1/dev/drafts/seed", "POST /api/v1/dev/sync/connector", "POST /api/v1/dev/sync/raise", "POST /api/v1/dev/sync/reset",
     ];
 
     private static readonly Dictionary<string, string> Matrix = Parse("""
@@ -427,6 +427,11 @@ public class EndpointRoleMatrixTests
         GET /api/v1/exceptions                                   Read
         POST /api/v1/waivers/{id}:decline                        GovernanceOfficer
         POST /api/v1/freezes/{id}/override-requests:decline      FreezeApprove
+        POST /api/v1/drafts                                      Plan
+        GET /api/v1/drafts                                       Read
+        GET /api/v1/drafts/{id}                                  Read
+        POST /api/v1/drafts/{id}:decide                          Read
+        POST /api/v1/dev/drafts/seed                             Read
         """);
 
     private static Dictionary<string, string> Parse(string table) =>

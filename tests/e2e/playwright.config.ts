@@ -8,6 +8,7 @@ const crossBrowser = process.env.E2E_CROSS_BROWSER === '1'
 
 export default defineConfig({
   testDir: './specs',
+  globalSetup: './global-setup.ts',   // loads the app once so the first spec does not pay for Vite's cold compile
   timeout: 60_000,
   expect: { timeout: 10_000 },
   workers: 1,                       // one shared demo database; specs sign in as distinct users but change the same trains

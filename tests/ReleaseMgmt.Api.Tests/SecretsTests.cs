@@ -38,10 +38,19 @@ public class SecretsTests
 
     private static byte[] ReadShared(string path)
     {
-        using var fs = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
-        using var ms = new MemoryStream();
-        fs.CopyTo(ms);
-        return ms.ToArray();
+        // The app is still writing this file: on Unix .NET takes an advisory file lock on open, and SQLite holds one while it writes, so an open can fail for a
+        // moment ("being used by another process", seen on the macOS runner). Try again for a short while; a lock that never clears still fails the test.
+        for (var attempt = 1; ; attempt++)
+        {
+            try
+            {
+                using var fs = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
+                using var ms = new MemoryStream();
+                fs.CopyTo(ms);
+                return ms.ToArray();
+            }
+            catch (IOException) when (attempt < 40) { Thread.Sleep(50); }
+        }
     }
 
     private static bool Has(byte[] bytes, string needle) => Encoding.UTF8.GetString(bytes).Contains(needle, StringComparison.Ordinal);

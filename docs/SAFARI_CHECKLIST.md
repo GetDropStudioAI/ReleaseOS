@@ -26,3 +26,9 @@ Playwright's WebKit is the Safari engine, not Safari. This list is the manual ch
 **Sign-off:** Tester ______  Date ______  Safari ______  macOS ______  Overall: Pass / Fail
 
 Failures become Jira bugs linked to REOS-152; the story closes when every line is Pass or N/A with a reason.
+
+## Run record
+
+| Date | Run by | Result | Recorded |
+|---|---|---|---|
+| 2026-11-29 | owner (John) | Overall: working as expected. Owner-reported Pass; REOS-210 closed on that. | Per-line results, the Safari and macOS versions and the Light/Dark split were not captured. Add them here if they are wanted for the record. |

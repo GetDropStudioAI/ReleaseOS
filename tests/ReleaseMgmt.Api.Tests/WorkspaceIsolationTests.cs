@@ -132,7 +132,7 @@ public class WorkspaceIsolationTests
             ["pir-actions"] = "paa", ["milestones"] = "ma", ["attachments"] = "aa", ["comm-library"] = "la", ["comm-templates"] = "cta", ["comm-schedule"] = "csa",
             ["dispatches"] = "dsa", ["export-jobs"] = "xa", ["freezes"] = "fa", ["links"] = "lka", ["notifications"] = "na", ["alerts"] = "sya", ["webhook-allowlist"] = "wha",
             ["teams"] = "tma", ["templates"] = "tpa", ["users"] = "ua", ["userId"] = "ua", ["waivers"] = "wva", ["ics-tokens"] = "ica", ["imports"] = "ija",
-            ["release-types"] = "rta", ["versions"] = "vera", ["clients"] = "cla", ["client"] = "cla", ["environments"] = "enva", ["services"] = "svca", ["deployments"] = "depa", ["ingest-keys"] = "ika", ["api-tokens"] = "ata", ["webhooks"] = "wsa", ["deliveries"] = "wda", ["approval-requests"] = "apa", ["approval-policies"] = "pola",
+            ["release-types"] = "rta", ["versions"] = "vera", ["clients"] = "cla", ["client"] = "cla", ["environments"] = "enva", ["services"] = "svca", ["deployments"] = "depa", ["ingest-keys"] = "ika", ["api-tokens"] = "ata", ["webhooks"] = "wsa", ["inbound-webhooks"] = "iea", ["deliveries"] = "wda", ["approval-requests"] = "apa", ["approval-policies"] = "pola",
             ["messages"] = "ema", ["suppressions"] = "esa", ["changes"] = "cha", ["meetings"] = "mta", ["itemId"] = "aia", ["actions"] = "aca",   // REOS-184: AI actions
               // REOS-175 CAB module
             ["ciId"] = "cia", ["issueId"] = "kia", ["stepId"] = "sa", ["jobId"] = "ija", ["trainId"] = "ta", ["day"] = "2026-12-24",

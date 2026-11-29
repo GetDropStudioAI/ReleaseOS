@@ -109,6 +109,7 @@ builder.Services.AddSingleton<IModuleEntitlements, AllowAllModuleEntitlements>()
 builder.Services.AddSingleton<ModuleService>();    // REOS-174 (D56, D57, D63) add-on modules per workspace
 builder.Services.AddSingleton<IModuleGate>(sp => sp.GetRequiredService<ModuleService>());
 builder.Services.AddAiPlatform(builder.Configuration);   // REOS-183 (D58): the one governed place every AI call goes through
+ReleaseMgmt.Infrastructure.Drafts.DraftServiceCollectionExtensions.AddReleaseDrafts(builder.Services);   // REOS-188: drafted release notes and stakeholder messages (uses the AI platform)
 builder.Services.AddSingleton(ChangeRiskConfig.From(builder.Configuration));   // REOS-176: Cab:Risk:* thresholds of the visible risk rules (Q-176)
 builder.Services.AddSingleton<ChangeConflictService>();   // REOS-180: derived conflicts, freeze/blackout/overlap
 builder.Services.AddSingleton<ChangeRequestService>();   // REOS-175/177 (D56, D63) CAB module: change requests and separation of duties
@@ -269,7 +270,7 @@ api.MapGovernance();
 api.MapFreezes();
 api.MapCloseout();
 api.MapGet("/config", (IConfiguration c) => Results.Ok(new { displayTimeZone = c["Display:TimeZone"] ?? "America/Chicago" })).RequireAuthorization(Policies.Read);
-if (devTools) api.MapDev();
+if (devTools) { api.MapDev(); api.MapReleaseDraftsDev(); }   // REOS-188: the dev draft seed
 api.MapSession();
 api.MapRunbook();
 api.MapPlanStructure();   // REOS-81
@@ -284,6 +285,7 @@ api.MapShell();   // REOS-94
 api.MapWorkspaceAdmin();   // REOS-106
 api.MapModules();   // REOS-174
 api.MapAi();   // REOS-183
+api.MapReleaseDrafts();   // REOS-188: behind RequireModule("ai")
 api.MapCab(); api.MapCabConflicts();   // REOS-180 conflicts, same guard; REOS-175/177: behind RequireModule("cab")
 api.MapTemplates();   // REOS-38
 api.MapTrainCreation();   // REOS-80

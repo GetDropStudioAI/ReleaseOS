@@ -34,6 +34,7 @@ export const NAV: NavGroup[] = [
       { view: 'connectors', label: 'Connectors', need: 'admin' },
       { view: 'cab', label: 'Change advisory board', module: 'cab' },   // REOS-174 gates it, REOS-176 builds the change request screens (src/cab)
       { view: 'ai', label: 'AI assistant', placeholder: 'ai', module: 'ai' },
+      { view: 'drafts', label: 'Drafted notes and messages', module: 'ai' },   // REOS-188: release notes and stakeholder messages drafted by AI for a person to review; behind the AI module
       { view: 'integrations', label: 'Integrations', need: 'admin' },   // REOS-165: API tokens (REOS-162) and webhooks (REOS-164) in one page; /api-tokens and /webhooks still open on their own
       { view: 'ai-inventory', label: 'AI inventory', need: 'audit' },   // REOS-184 (D58): core, not behind the AI module: a reviewer reads what AI did even after it is switched off
     ],

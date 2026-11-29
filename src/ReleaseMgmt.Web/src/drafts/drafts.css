@@ -1,0 +1,11 @@
+/* REOS-188: the drafts screen. Tokens only (docs/ui/tokens.css): no hard-coded colour; a flagged sentence is marked by words and a border, never colour alone. */
+.dr-form { display: grid; gap: var(--gap-md); grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); align-items: start; }
+.dr-summary { margin: 0; }
+.dr-sentences { list-style: none; margin: 0; padding: 0; display: grid; gap: var(--gap-md); }
+.dr-sentence { border: 1px solid var(--color-border-default); border-radius: var(--radius-md); padding: var(--gap-md); }
+.dr-sentence.dr-flagged { border-left-width: 4px; border-style: solid; }
+.dr-sentence p { margin: 0 0 var(--gap-sm); }
+.dr-heading h3 { margin: var(--gap-sm) 0 0; font-size: 1rem; }
+.dr-marks { display: flex; flex-wrap: wrap; gap: var(--gap-sm); }
+.dr-why, .dr-items { margin: var(--gap-sm) 0 0; padding-left: 1.25rem; }
+.dr-quote { margin: var(--gap-sm) 0 0; font-size: 0.875rem; }

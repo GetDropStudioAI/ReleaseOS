@@ -118,9 +118,13 @@ for (const scheme of ['light', 'dark'] as const) {
       await expect(page.locator('.dp-readout').first()).toContainText(/\d\d:\d\d:\d\d UTC · Canary · v3\.18\.0 0\.\d+% · Stable 0\.\d+% · threshold 0\.5%/)
       await page.mouse.move(0, 0)
       await plot.focus()
-      const first = await page.locator('.dp-readout').first().innerText()
+      // Focusing the chart puts the cursor on the newest sample. Wait for that readout (bounded, with a message) instead of reading the element's text
+      // straight away: on the macOS WebKit runner a bare innerText() sat until the 150 s test budget ended (REOS-152, deployments:61 light, twice).
+      const readout = page.locator('.dp-readout').first()
+      await expect(readout, 'focusing the chart shows the newest sample in the readout').toContainText(/\d\d:\d\d:\d\d UTC/)
+      const first = (await readout.textContent()) ?? ''
       await page.keyboard.press('ArrowLeft')
-      await expect(page.locator('.dp-readout').first()).not.toHaveText(first)
+      await expect(readout).not.toHaveText(first)
       // The data behind the chart is a closed <details>. On the Windows runner the first click was twice not followed by an open section, and the log could not
       // say why, so the click is retried until the section reports itself open, and the failure message carries its state.
       const data = page.locator('details.os-chart-data').first()

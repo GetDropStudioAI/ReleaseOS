@@ -1,0 +1,19 @@
+/* Release risk panel (REOS-187). Tokens only (docs/ui/tokens.css). The level and every factor carry words; nothing here relies on colour alone. */
+.rk-stack { display: flex; flex-direction: column; gap: var(--gap-md); }
+.rk-sum { margin: 0; font-weight: 600; }
+.rk-factors { margin: 0; padding: 0; list-style: none; display: flex; flex-direction: column; }
+.rk-factor { display: grid; grid-template-columns: minmax(0, 15rem) minmax(0, 1fr); gap: var(--gap-md); padding: var(--gap-sm) 0; border-top: var(--border-width) solid var(--color-border-subtle); }
+.rk-factor:first-child { border-top: 0; }
+.rk-factor-name { display: flex; flex-direction: column; gap: var(--gap-xs); font-weight: 600; align-items: flex-start; }
+.rk-factor-body { display: flex; flex-direction: column; gap: var(--gap-xs); min-width: 0; }
+.rk-why { margin: 0; color: var(--color-text-primary); overflow-wrap: anywhere; }
+.rk-factor.off .rk-why { color: var(--color-text-secondary); }
+.rk-source, .rk-meta { margin: 0; color: var(--color-text-secondary); font-size: var(--type-small); }
+.rk-evidence { margin: 0; padding: 0; list-style: none; display: flex; flex-wrap: wrap; gap: var(--gap-sm); }
+.rk-actions { display: flex; flex-wrap: wrap; gap: var(--gap-sm); align-items: center; }
+.rk-wording { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; }
+.rk-pre { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; font-family: var(--font-mono); font-size: var(--type-mono-small); }
+.rk-mono { font-family: var(--font-mono); font-size: var(--type-mono-small); }
+@media (max-width: 700px) { .rk-factor { grid-template-columns: minmax(0, 1fr); } }
+button.os-link { background: none; border: 0; padding: 0; font: inherit; font-weight: 600; cursor: pointer; text-align: left; }
+.rk-h { margin: 0; font-size: var(--type-section); font-weight: 600; display: flex; flex-wrap: wrap; gap: var(--gap-sm); align-items: center; }

@@ -26,6 +26,8 @@ public static class AiSources
     public const string Tickets = "tickets";
     public const string AuditLog = "audit-log";
     public const string AiActions = "ai-actions";
+    /// <summary>REOS-187: the computed release risk score and its factor list (read through <c>IReleaseRisk</c>, never from the tables).</summary>
+    public const string RiskScore = "risk-score";
 }
 
 /// <summary>
@@ -41,6 +43,7 @@ public static class AiReadPolicy
         [AiSources.Trains] = Roles.All, [AiSources.Gates] = Roles.All, [AiSources.Runbooks] = Roles.All, [AiSources.Blockers] = Roles.All,
         [AiSources.Analytics] = Roles.All, [AiSources.Comms] = Roles.All, [AiSources.Tickets] = Roles.All,
         [AiSources.AuditLog] = AuditReaders, [AiSources.AiActions] = AuditReaders,
+        [AiSources.RiskScore] = Roles.All,   // REOS-187: the score and its factors are shown to everyone who can read the release
     };
 
     public static IReadOnlyCollection<string> Sources => BySource.Keys;

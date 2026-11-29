@@ -39,6 +39,7 @@ public class AiSafetyApiTests
     {
         "POST /api/v1/ai/workspace:pause", "POST /api/v1/ai/workspace:resume", "POST /api/v1/ai/workspace:opt-out", "POST /api/v1/ai/workspace:opt-in",
         "PUT /api/v1/ai/key", "DELETE /api/v1/ai/key", "POST /api/v1/ai/actions/{id}:decide", "POST /api/v1/dev/ai/draft",
+        "POST /api/v1/ai/risk/releases/{id}:explain",   // REOS-187: asks for the wording of a score; changes no release
     };
 
     [Fact]

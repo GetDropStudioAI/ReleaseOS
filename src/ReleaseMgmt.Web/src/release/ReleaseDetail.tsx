@@ -21,6 +21,7 @@ import { day, errMsg, plural, splitId, tMinus } from '../format'
 import { announce } from '../announce'
 import { typeLabel } from '../mgmt/releaseTypesLogic'
 import { ClientDates } from './ClientDates'
+import { RiskPanel } from '../risk/RiskPanel'   // REOS-187: drawn only while the AI module is on
 import { ChainStrip } from '../versions/ChainStrip'
 import { openRelease } from '../versions/navigate'
 import { VersionPanel } from '../versions/VersionPanel'
@@ -281,6 +282,8 @@ function Overview(p: ReleaseDetailProps & {
           </ul>
         </Panel>
       )}
+
+      <RiskPanel trainId={t.id} refreshKey={p.refreshKey} />
 
       <h2 className="rd-group">Planning</h2>
       <Timeline gates={t.gates} todayT={t.daysToTarget} targetDate={t.targetReleaseDate} selectedId={p.checklistGate?.id ?? null} onSelect={p.onPickGate} trainId={t.id} trainStatus={t.status} canPlan={p.canPlan} onChanged={p.onChanged}

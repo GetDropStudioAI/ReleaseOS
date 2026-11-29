@@ -1204,7 +1204,7 @@ The design shows both. Nothing here autosaves: every action is an explicit, audi
 - **Run step drawer**: it already used `Panel`; it now uses `SidePanel`, so its Close is the same icon button (it was a text button) and the panel look is one.
 - **Question**: should the Audit details panel itself move onto `SidePanel`? It is the pattern's source and works as it is, so it was left alone to keep this change out of its tests.
 
-## Q-102a · REOS-102 · Browsers: Chrome only for now
+## Q-102a · REOS-102 · Browsers: Chrome only for now (SUPERSEDED 2026-11-29 by D65)
 **Built to the following; say if wrong.** Owner direction 2026-10-24: build and verify for Chrome only. Playwright already runs Chromium only, so no test changes. The cross-browser line of REOS-102 (Edge, Firefox, Safari) is **deferred, not dropped**: it comes back as a pre-release check. Until then do not add Chrome-only features without a note here (no browser-specific APIs beyond what the code already uses), so the later pass stays small.
 
 ## Q-116a · REOS-116 (RT1) · Release types on every release, and per-type templates
@@ -1685,3 +1685,6 @@ Built to: the two CAB status-move triggers (`trg_CabMeeting_Transition`, `trg_Ch
 - **Recommended, say if wrong:** keep Chrome as the PR gate; make a **green nightly on `main` the release gate** (a release branch is cut only from a `main` whose last nightly run was green on all three engines), and add the three engines to a PR only by a label (`cross-browser`) for changes to shell, focus, dialogs or CSS. Reason: an hour per PR is more than the whole pipeline, and a nightly finds a regression within a day on a small team.
 - **Conditions before any of it is a gate:** all three jobs green on one run of this branch (see `docs/CROSS_BROWSER_FINDINGS.md`, Round 2, for the result at the time of writing), then a second green run, because two specs here have already failed only under load. Q-102a is not superseded until then; the REOS-102 cross-browser line stays unticked.
 
+
+## Q-XB-1 (2026-11-29): the owner's answers on REOS-153, 193, 208/209/210, 194/207
+Decided by the owner (all four recommendations taken): **D65** cross-browser gates `main` and the nightly run, not every PR (supersedes Q-102a); **D66** the self-hosted edition continues on one codebase; REOS-208, 209 and 210 (people are needed) move to Sprint 9 so Sprint 8 can close; REOS-194 and REOS-207 are signed off. Follow-up from REOS-207: panel padding 20 to 18 and nav item height 44 are not yet checked in the other Figma frames.

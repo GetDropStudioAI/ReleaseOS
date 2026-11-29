@@ -16,6 +16,9 @@ A story moves to In Review when its own acceptance criteria pass. It stays there
 | 7 | UI, both themes | screenshots of every screen changed this sprint in light and dark (Playwright + axe from M2 on) | no layout breaks; axe: no serious violations |
 | 8 | Human-only acceptance items | listed per story in Jira | signed off by the named person |
 
+## Cross-browser (D65, REOS-153)
+Chrome is the per-PR gate (the full regression above). Edge (windows-latest), Firefox and WebKit (macos-latest) run the full Playwright suite via `.github/workflows/cross-browser.yml` on every push to `main`, nightly, and on demand (`workflow_dispatch`). A red run is fixed like any other failure: root cause, never a skip without a ticket key and a written reason. The manual real-Safari checklist (`docs/SAFARI_CHECKLIST.md`, REOS-210) never blocks a build. Evidence and history: `docs/CROSS_BROWSER_FINDINGS.md`.
+
 ## Sprint log
 ### AMO Sprint 1 (REOS-10 to 21): started 2026-09-29
 | Check | Result | Head |

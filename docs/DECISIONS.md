@@ -70,6 +70,8 @@ Status as of 2026-09-28. **Confirmed** decisions are not to be revisited in buil
 | D62 | **SOC 2 preparation waits unless a prospect requires it**; revisit when the first design partner is named (2026-11-25, John, recommendation taken) | Long lead time noted; first-year cost about $25k to $200k+ (third-party ranges) |
 | D63 | **The CAB module is enabled by an "Enable CAB module" button with a confirmation dialog** (plan-controlled, audited), not a toggle switch, keeping `CLAUDE.md` rule 9 (2026-11-25, John, recommendation taken) | Scope in `docs/proposals/servicenow-comparison.md` section 11 |
 | D64 | **Target customers are both** organisations that already run ServiceNow (integrate, write back later) and those that do not (CAB module) (2026-11-25, John) | Q-SAAS-2 |
+| D65 | **Cross-browser gate (REOS-153):** Chrome stays the per-PR gate. Edge (Windows), Firefox and WebKit (macOS) run the full suite on every push to `main` and nightly, not on every PR (30 to 60 minutes each). A red cross-browser run on `main` is fixed like any other failure. Supersedes Q-102a (2026-11-29, John) | Q-XB-1 |
+| D66 | **Self-hosted edition continues (REOS-193):** one codebase. Self-hosted stays on SQLite and keeps shipping; the SaaS adds Postgres and tenancy on the same code. Revisit after the Postgres port proves out (REOS-196 to 198) (2026-11-29, John) | Q-XB-1 |
 
 ## Rejected alternatives (do not reintroduce)
 

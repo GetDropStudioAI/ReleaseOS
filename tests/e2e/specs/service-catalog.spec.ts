@@ -17,6 +17,9 @@ async function scan(page: Page, where: string) {
 const table = (page: Page) => page.getByRole('table', { name: 'Services' })
 const row = (page: Page, text: string | RegExp) => table(page).locator('tbody tr:not(:has(.os-table-empty))', { hasText: text })
 const add = (page: Page) => page.getByRole('group', { name: 'Add service' })
+// The Key field by role. getByLabel('Key') is a substring match, and on macOS WebKit a <select>'s name includes its option text, so any team whose name
+// contains "key" (another spec's "RL team rlmx23keyg") made 'Key' match the Owner team select as well (strict-mode violation, REOS-152 round 3).
+const keyField = (page: Page) => add(page).getByRole('textbox', { name: /^Key\b/ })
 const edit = (page: Page) => page.getByRole('group', { name: 'Edit service' })
 
 async function openCatalog(page: Page) {
@@ -59,9 +62,9 @@ test('a planner adds a service, searches for it, edits it and archives it behind
   await page.getByRole('button', { name: 'Add service' }).first().click()
   await expect(add(page).getByRole('button', { name: 'Add service' })).toBeDisabled()
   await expect(add(page)).toContainText('Enter a key for the service.')
-  await add(page).getByLabel('Key').fill('bad key')
+  await keyField(page).fill('bad key')
   await expect(add(page)).toContainText('letters, digits')
-  await add(page).getByLabel('Key').fill(key)
+  await keyField(page).fill(key)
   await expect(add(page)).toContainText('Enter a name for the service.')
   await add(page).getByLabel('Name', { exact: true }).fill(name)
   await add(page).getByLabel('Owner team').selectOption({ label: `${teamName} (@${handle})` })
@@ -74,7 +77,7 @@ test('a planner adds a service, searches for it, edits it and archives it behind
 
   // the new service is open for editing; a second service with the same key (any case) is refused in words
   await page.getByRole('button', { name: 'Add service' }).first().click()
-  await add(page).getByLabel('Key').fill(key.toUpperCase())
+  await keyField(page).fill(key.toUpperCase())
   await add(page).getByLabel('Name', { exact: true }).fill('Duplicate')
   await add(page).getByRole('button', { name: 'Add service' }).click()
   await expect(add(page).getByRole('alert')).toContainText('exists')
@@ -212,7 +215,7 @@ for (const scheme of ['light', 'dark'] as const) {
       await openCatalog(page)
       await scan(page, `Service catalog (${scheme})`)
       await page.getByRole('button', { name: 'Add service' }).first().click()
-      await add(page).getByLabel('Key').fill('x y')
+      await keyField(page).fill('x y')
       await scan(page, `Service catalog, the add form with a problem (${scheme})`)
       await page.getByRole('searchbox', { name: 'Search services' }).fill(key)
       await row(page, key).click()

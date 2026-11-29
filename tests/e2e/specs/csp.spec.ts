@@ -39,7 +39,13 @@ test('the built app keeps its Content-Security-Policy and no screen violates it;
   const sockets: string[] = []
   page.on('websocket', ws => sockets.push(ws.url()))
 
-  await page.goto(`${APP}/`)
+  // 'domcontentloaded', not 'load': on the Firefox macOS run 46285524764 goto waited the whole 180 s for the load event while every request the page made had
+  // completed within milliseconds (the trace shows the three assets, /api/v1/me and /auth/config, all answered). Nothing below needs the load event: the sign-in
+  // form is awaited by fill, the CSP checks listen from the start, and the page's own requests are listed if the form never appears.
+  const pending = new Set<string>()
+  page.on('request', r => pending.add(r.url())); page.on('requestfinished', r => pending.delete(r.url())); page.on('requestfailed', r => pending.delete(r.url()))
+  await page.goto(`${APP}/`, { waitUntil: 'domcontentloaded' })
+  await page.locator('input[type=email]').waitFor({ timeout: 60_000 }).catch(e => { throw new Error(`the sign-in form did not appear; requests still pending: ${[...pending].join(', ') || 'none'}; ${e.message}`) })
   await page.fill('input[type=email]', 'csp-rte@example.com')
   await page.selectOption('select', 'RTE')
   await page.click('button:has-text("Sign in (development)")')

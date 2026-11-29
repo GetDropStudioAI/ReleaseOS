@@ -252,7 +252,12 @@ for (const scheme of ['light', 'dark'] as const) {
           await axe(page, `${s.name} error (${scheme})`)
           mode.fail = false
           if (hasRetry) {
-            await retry.click()
+            // The click has its own budget. Without one it waits as long as the test does: on the Windows runner (Edge, dark, Deployments) the screen refetched
+            // by itself between mode.fail = false and the click, the error state was replaced by the table, the Retry button was detached, and the click retried
+            // against nothing for the whole 600 s. A screen that has already recovered on its own is a recovery; a click that fails with Retry still showing is not.
+            let clicked = true
+            await retry.click({ timeout: 10_000 }).catch(async () => { clicked = false })
+            if (!clicked) expect(await retry.isVisible().catch(() => false), `${s.name}: the Retry button is showing but could not be clicked`).toBe(false)
             recovered = await expect(page.locator('main [role="alert"]')).toHaveCount(0, { timeout: 10_000 }).then(() => true, () => false)
           }
         }

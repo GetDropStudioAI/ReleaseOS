@@ -182,6 +182,13 @@ def rewrite_glob(tokens, where, todos):
             return tokens
         left = _operand_left(tokens, gi)
         right = _operand_right(tokens, gi)
+        # `||` binds tighter than GLOB in SQLite, so the pattern is the whole concatenation: GLOB '*[' || char(10) || ']*'
+        while right is not None:
+            nx = next_sig(tokens, right)
+            if nx + 1 < len(tokens) and tokens[nx] == ("punct", "|") and tokens[nx + 1] == ("punct", "|"):
+                right = _operand_right(tokens, nx + 1)
+            else:
+                break
         if left is None or right is None:
             todos.add(where, "GLOB with an operand the translator cannot find")
             tokens[gi] = ("word", "GLOB /* TODO(pg) */")
@@ -265,6 +272,7 @@ def translate_sql(sql, idents, where="", todos=None):
     todos = todos if todos is not None else Todos()
     s = re.sub(r"strftime\(\s*'%Y-%m-%dT%H:%M:%SZ'\s*,\s*'now'\s*\)", "app_now()", sql)
     s = re.sub(r"lower\(\s*hex\(\s*randomblob\(\s*16\s*\)\s*\)\s*\)", "replace(gen_random_uuid()::text,'-','')", s)
+    s = re.sub(r"\bchar\(\s*(\d+)\s*\)", r"chr(\1)", s)                                 # char(10): one code point, as used in the CHECKs
     s = re.sub(r"printf\(\s*'%0(\d+)d'\s*,\s*([^()]+?)\s*\)", r"lpad((\2)::text,\1,'0')", s)   # oracle fixtures only
     tokens = tokenize(s)
     tokens = rewrite_calls(tokens, where, todos, idents)

@@ -98,6 +98,6 @@ public sealed class ProviderTests(PgFixture fx, ITestOutputHelper o) : IClassFix
         Assert.Equal(contractTables.OrderBy(x => x), efTables.OrderBy(x => x));   // the entity model covers every table of the contract
         Assert.DoesNotContain("CREATE TRIGGER", script);                           // so triggers can only come from a hand-written migration, as on SQLite
         Assert.Equal(0, efChecks);                                                 // and so can the CHECK constraints
-        Assert.True(contractTriggers >= 188 && contractChecks > 100);
+        Assert.True(contractTriggers >= 210 && contractChecks > 100);
     }
 }

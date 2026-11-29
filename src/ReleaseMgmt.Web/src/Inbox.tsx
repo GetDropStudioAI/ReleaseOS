@@ -6,6 +6,7 @@ import { primaryOf, useRowNav } from './rowNav'
 import { announce } from './announce'
 import { useAction } from './useAction'
 import { dueText } from './shell/approvalsApi'
+import { cabLinkOf } from './cab/schedulingLogic'
 import { Button, DataTable, EmptyState, ErrorState, LoadingState, Notice, PageHeading, Panel, StatusChip, TwoLine, type Column, type Tone } from './ui'
 import './inbox.css'
 
@@ -23,6 +24,7 @@ const KIND: Record<string, { tone: Tone; text: string }> = {
   SyncAlert: { tone: 'danger', text: 'Sync alert' }, ApprovalRequested: { tone: 'warning', text: 'Approval requested' }, ApprovalChangesRequested: { tone: 'warning', text: 'Changes requested' },
   ChangesRequested: { tone: 'warning', text: 'Changes requested' }, FreezeOverrideRequested: { tone: 'warning', text: 'Override requested' }, FreezeOverrideDeclined: { tone: 'neutral', text: 'Override declined' },
   ConditionExpired: { tone: 'danger', text: 'Condition expired' }, PirDue: { tone: 'warning', text: 'Review due' },
+  CabInvitation: { tone: 'info', text: 'Meeting invitation' }, CabMeetingUpdated: { tone: 'warning', text: 'Meeting updated' }, CabMeetingCancelled: { tone: 'danger', text: 'Meeting cancelled' }, CabResponse: { tone: 'neutral', text: 'Meeting response' },
 }
 export const kindOf = (kind: string) => KIND[kind] ?? { tone: 'neutral' as Tone, text: kind.replace(/([a-z])([A-Z])/g, '$1 $2') || 'Notice' }
 
@@ -36,7 +38,10 @@ export function targetOf(n: InboxItem): Partial<Route> | null {
   }
 }
 
-export function Inbox({ onOpen, onChanged, onOpenSettings, refreshKey = 0 }: { me: Me; onOpen?: (r: Partial<Route>) => void; onChanged?: () => void; onOpenSettings?: () => void; refreshKey?: number }) {
+/** A CAB meeting notice (REOS-178) points at its meeting in the workbench, a series notice at the meetings list. Null for anything else, and while the CAB module is off (no page to open). */
+export const cabTargetOf = (n: Pick<InboxItem, 'entityType' | 'entityId'>, cabOn: boolean): string | null => (cabOn ? cabLinkOf(n.entityType, n.entityId) : null)
+
+export function Inbox({ onOpen, onOpenPath, cabOn = false, onChanged, onOpenSettings, refreshKey = 0 }: { me: Me; onOpen?: (r: Partial<Route>) => void; onOpenPath?: (path: string) => void; cabOn?: boolean; onChanged?: () => void; onOpenSettings?: () => void; refreshKey?: number }) {
   const [unreadOnly, setUnreadOnly] = useState(false)
   const [items, setItems] = useState<InboxItem[] | null>(null)
   const [total, setTotal] = useState(0)
@@ -87,7 +92,7 @@ export function Inbox({ onOpen, onChanged, onOpenSettings, refreshKey = 0 }: { m
   const markAll = () => run('Marking all read…', async () => {
     try { await markAllNotificationsRead(); await reload(); onChanged?.(); announce('All notifications marked read.') } catch (e) { setActionError((e as Error).message) }
   })
-  const open = (n: InboxItem) => { void markRead(n); const t = targetOf(n); if (t) onOpen?.(t) }
+  const open = (n: InboxItem) => { void markRead(n); const c = cabTargetOf(n, cabOn); if (c) { onOpenPath?.(c); return } const t = targetOf(n); if (t) onOpen?.(t) }
 
   const rows = items ?? []
   const [sel, setSel, nav] = useRowNav<HTMLDivElement>(rows.length, i => { if (rows[i]) open(rows[i]) })

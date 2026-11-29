@@ -1,20 +1,22 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { Check } from 'lucide-react'
 import { ApiError, type Me } from '../api.ts'
 import { announce } from '../announce.tsx'
 import { errMsg } from '../format.ts'
 import { onCabChanged, onCabPresence } from '../live.ts'
 import { useAction } from '../useAction.ts'
 import { Button, ConfirmDialog, ConflictNotice, DisabledAction, EmptyState, ErrorState, LoadingState, Notice, PageHeading, Panel, PropertyList, ReadOnlyNotice, StatusChip, Time, TimeRange } from '../ui'
-import { Field, Problem } from '../mgmt/forms.tsx'
+import { Field, Problem, SelectInput } from '../mgmt/forms.tsx'
 import { listChanges, type ChangeRow } from './cabApi.ts'
 import { canDecide, decisionTone, isSeparationGuard, riskSentence, riskTone, riskWord, statusTone } from './cabLogic.ts'
 import {
-  getMeeting, getPresence, decideInMeeting, moveAgendaItem, moveMeeting, setAttendance, type Attendee, type Meeting,
+  getMeeting, getPresence, decideInMeeting, moveAgendaItem, moveMeeting, respondToMeeting, setAttendance, type Attendee, type Meeting, type Rsvp,
 } from './workbenchApi.ts'
 import {
   ATTENDANCE_WORD, NO_FLAGS, VERDICT_LABEL, attendanceTone, canDecideHere, canRun, clock, completeWarning, connectedCount, decidedRows, decisionBlock, defaultSelection, flagsFor, isOpen, meetingStatusWord,
   meetingTone, newTimer, pauseTimer, pendingRows, positionAfterSkip, positionForTakeNext, recordOf, resetTimer, roleWord, rowsOf, spentOn, startTimer, summaryLine, type Row, type Verdict,
 } from './workbenchLogic.ts'
+import { ANSWERS, SCOPES, mineOf, responseTone, responseWord, seriesHeader, tally } from './schedulingLogic.ts'
 import './cab.css'
 import './workbench.css'
 
@@ -38,6 +40,7 @@ export function Workbench({ me, id, onBack, onOpenChange }: { me: Me; id: string
   const [conflict, setConflict] = useState<string | null>(null)
   const [refusal, setRefusal] = useState<Refusal | null>(null)
   const [problem, setProblem] = useState<string | null>(null)
+  const [scope, setScope] = useState<'this' | 'series'>('this')
   const [timer, setTimer] = useState(newTimer)
   const [now, setNow] = useState(() => Date.now())
   const { run, pending } = useAction()
@@ -70,6 +73,7 @@ export function Workbench({ me, id, onBack, onOpenChange }: { me: Me; id: string
   if (!meeting) return <div className="os-page"><LoadingState what="the meeting" /></div>
 
   const m = meeting
+  const mine = mineOf(m, me.id)
   const run_ = canRun(me, m), mayDecide = canDecideHere(me, m)
   const pend = pendingRows(rows), done = decidedRows(rows)
   const row = rows.find(r => r.item.id === selected)
@@ -103,6 +107,8 @@ export function Workbench({ me, id, onBack, onOpenChange }: { me: Me; id: string
   const complete = () => attempt('Completing…', () => moveMeeting(m.id, 'complete', m.version), `${m.title} is complete`, r => { setMeeting(r); setTimer(t => pauseTimer(t, Date.now())) })
   const reorder = (r: Row, position: number, said: string) => attempt('Moving…', () => moveAgendaItem(m.id, r.item.id, position, m.version), said, setMeeting)
   const mark = (a: Attendee, attendance: string) => attempt('Saving…', () => setAttendance(m.id, a.person.id, attendance, a.version), `${a.person.name}: ${ATTENDANCE_WORD[attendance]}`)
+  const answer = (a: Attendee, response: Exclude<Rsvp, 'NoResponse'>, said: string) =>
+    attempt('Answering…', () => respondToMeeting(m.id, response, !!m.seriesId && scope === 'series', a.version), `You ${said} ${m.title}${m.seriesId && scope === 'series' ? ' and the later meetings in the series' : ''}`)
   const decide = (verdict: Verdict) => {
     if (!row?.change) return
     const c = row.change
@@ -198,13 +204,14 @@ export function Workbench({ me, id, onBack, onOpenChange }: { me: Me; id: string
   return (
     <div className="os-page">
       <PageHeading trail={['Workspace', 'Change advisory board', 'Meetings', m.title]} title={m.title}
-        description={<>Chair {m.chair.name} · <TimeRange from={m.startsAt} to={m.endsAt} />{m.location ? ` · ${m.location}` : ''}</>}
+        description={<>Chair {m.chair.name} · <TimeRange from={m.startsAt} to={m.endsAt} />{m.location ? ` · ${m.location}` : ''}{m.seriesId ? <> · <span data-testid="series-header">{seriesHeader(m)}</span></> : null}</>}
         actions={<span className="mg-actions">
           <Button onClick={onBack}>All meetings</Button>
           {run_ && m.status === 'Planned' && <Button variant="primary" disabled={!!pending} onClick={() => void start()}>{pending === 'Starting…' ? pending : 'Start meeting'}</Button>}
           {run_ && m.status === 'InProgress' && <Button variant="primary" disabled={!!pending} onClick={() => setConfirm('complete')}>Complete meeting</Button>}
         </span>} />
       <div className="cab-chips"><StatusChip tone={meetingTone(m.status)}>{meetingStatusWord(m.status)}</StatusChip></div>
+      <p className="cab-uid" data-testid="calendar-id">Calendar ID <code>{m.uid}</code></p>
       {!run_ && !mayDecide && isOpen(m) && <ReadOnlyNotice>You can follow this meeting. An RTE or Release Manager runs it; deciders record decisions.</ReadOnlyNotice>}
       {m.status === 'Completed' && <Notice tone="success" title="Meeting complete">Ended <Time at={m.completedAt ?? m.lastChangedAt ?? m.endsAt} date />. Its decisions are final and the meeting can no longer be edited.</Notice>}
       {m.status === 'Cancelled' && <Notice tone="neutral" title="Meeting cancelled">This meeting was cancelled and records no decisions.</Notice>}
@@ -227,12 +234,33 @@ export function Workbench({ me, id, onBack, onOpenChange }: { me: Me; id: string
               </>
             )}
           </Panel>
+          {mine && isOpen(m) && (
+            <Panel title="Your response" subtitle="Tell the chair whether you will come">
+              <div className="mg-stack">
+                <div role="group" aria-label="Your response" className="wb-answers">
+                  {ANSWERS.map(o => {
+                    const on = mine.response === o.response
+                    return <Button key={o.response} icon={on ? Check : undefined} aria-pressed={on} disabled={!!pending} onClick={() => void answer(mine, o.response, o.said)}>{o.label}</Button>
+                  })}
+                </div>
+                <p className="mg-note" data-testid="my-response">Your answer: {responseWord(mine.response)}{mine.respondedAt ? <>, <Time at={mine.respondedAt} date /></> : null}</p>
+                {m.seriesId && (
+                  <Field label="Applies to" hint="Choose This and later meetings in the series to answer every meeting from this one on.">
+                    <SelectInput value={scope} onChange={e => setScope(e.target.value as 'this' | 'series')} options={SCOPES.map(o => ({ value: o.value, label: o.label }))} />
+                  </Field>
+                )}
+              </div>
+            </Panel>
+          )}
           <Panel title="Attendees" subtitle={`${connectedCount(m.attendees, connected)} of ${m.attendees.length} connected now`}>
+            <p className="wb-tally" data-testid="tally">{tally(m.attendees)}</p>
             <ul className="wb-people">
               {m.attendees.map(a => (
                 <li key={a.person.id} className="wb-person" data-testid={`attendee-${a.person.name}`}>
                   <span className="wb-person-name"><span>{a.person.name}</span><span className="os-muted">{roleWord(a)}</span></span>
                   <span className="wb-chips">
+                    <StatusChip tone={responseTone(a.response)}>{responseWord(a.response)}</StatusChip>
+                    {a.invitedAt && <span className="os-muted">invited <Time at={a.invitedAt} date /></span>}
                     <StatusChip tone={attendanceTone(a.attendance)}>{ATTENDANCE_WORD[a.attendance] ?? a.attendance}</StatusChip>
                     <StatusChip tone={connected.has(a.person.id) ? 'success' : 'neutral'}>{connected.has(a.person.id) ? 'Connected' : 'Not connected'}</StatusChip>
                     {run_ && a.attendance !== 'Attended' && <Button disabled={!!pending} aria-label={`Mark ${a.person.name} attended`} onClick={() => void mark(a, 'Attended')}>Attended</Button>}
@@ -241,7 +269,7 @@ export function Workbench({ me, id, onBack, onOpenChange }: { me: Me; id: string
                 </li>
               ))}
             </ul>
-            <p className="mg-note">Invitations and replies come with meeting scheduling; here the chair records who attended.</p>
+            <p className="mg-note">Each person answers for themselves; the chair records who attended.</p>
           </Panel>
         </div>
         <div className="wb-col">

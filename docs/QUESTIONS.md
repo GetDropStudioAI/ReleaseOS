@@ -1688,3 +1688,12 @@ Built to: the two CAB status-move triggers (`trg_CabMeeting_Transition`, `trg_Ch
 
 ## Q-XB-1 (2026-11-29): the owner's answers on REOS-153, 193, 208/209/210, 194/207
 Decided by the owner (all four recommendations taken): **D65** cross-browser gates `main` and the nightly run, not every PR (supersedes Q-102a); **D66** the self-hosted edition continues on one codebase; REOS-208, 209 and 210 (people are needed) move to Sprint 9 so Sprint 8 can close; REOS-194 and REOS-207 are signed off. Follow-up from REOS-207: panel padding 20 to 18 and nav item height 44 are not yet checked in the other Figma frames.
+
+## Q-150c · REOS-152 · Cross-browser round 3 (run 46285524764): what was built
+**Built to the following; say if any is wrong.** Evidence and the per-spec causes are in `docs/CROSS_BROWSER_FINDINGS.md`, Round 3.
+- **No product change.** None of the six failures is a defect in the app. The brief suspected the monitoring chart (`onFocus` in WebKit, a remount on live refresh); the trace shows focus and arrow keys working and no remount key, and shows the test out of budget (144 s of 150 s) because every protocol call took about 1.3 s on that runner.
+- **Budget, not a skip:** `deployments.spec.ts` 150 s to 300 s, with the measured figures in the comment. If it still fails at 300 s the next step is to split the test (list; monitoring page), not another raise.
+- **Spec fix, any engine:** `service-catalog.spec.ts` finds the Key field by role (`/^Key\b/`); `getByLabel('Key')` also matched the Owner team select on macOS WebKit whenever a team name contained "key".
+- **Spec fix, any engine:** `qa-142.spec.ts` gives the Retry click a 10 s budget and accepts a screen that refetched itself (Retry gone, no alert) as recovered; a Retry that is showing and cannot be clicked fails. Before, an unbounded click waited the test's 600 s.
+- **Spec fix, Firefox:** `csp.spec.ts` waits for `domcontentloaded` and the sign-in form instead of `load`, and lists the pending requests if the form never appears. The stall itself (a `load` event that never fired on a loaded page, with four earlier pages still open in the browser) was **not** explained.
+- **Not changed, say if you want it:** a Playwright `actionTimeout` (for example 60 s) would turn every unbounded action hang into a failure that names the action, instead of the test timeout; it affects the Chromium gate, so it was not done here.

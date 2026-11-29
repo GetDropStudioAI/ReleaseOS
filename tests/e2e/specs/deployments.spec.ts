@@ -59,9 +59,11 @@ for (const scheme of ['light', 'dark'] as const) {
     test.use({ colorScheme: scheme })
 
     test('the list finds a deployment, filters it, opens it from its key, and passes axe; the monitoring page shows the cards, charts and events and passes axe', async ({ page, playwright }) => {
-      // This test signs in, creates a deployment scenario, then runs axe on two pages: about 20 s on Chromium and 40 to 60 s on a macOS runner (it timed out at 60 s on
-      // WebKit there, light once and dark once). The budget is set for that machine, not skipped (REOS-152).
-      test.setTimeout(150_000)
+      // This test signs in, creates a deployment scenario, then runs axe on two pages and makes about 100 protocol calls: about 15 s on Chromium on Linux and 40 to 60 s on a
+      // macOS runner. On the macOS WebKit run 46285524764 every call took about 1.3 s (a click 6 s, a hover 6 s, newPage 9 s; the API calls themselves took 100 ms), so the
+      // test reached "View data" at 144 s of 150 s and ran out of budget there. The trace shows the chart was fine: focusing it did fire onFocus (the readout showed the
+      // newest sample), ArrowLeft moved it, and the chart has no remount key. The budget is for that machine, not a skip (REOS-152, round 3).
+      test.setTimeout(300_000)
       await signIn(page, `deploy-${scheme}@example.com`)
       const s = await scenario(page, playwright, `l-${scheme}`)
 

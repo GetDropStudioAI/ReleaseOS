@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { errMsg } from '../format.ts'
 import type { Me } from '../api.ts'
 import { Button, DataTable, EmptyState, ErrorState, FilterSelect, LoadingState, PageHeading, Panel, ReadOnlyNotice, StatusChip, TimeRange, TwoLine, type Column } from '../ui'
@@ -17,8 +17,12 @@ export function ChangeList({ me, onOpen, onNew, onMeetings }: { me: Me; onOpen: 
   const [rules, setRules] = useState<RiskRules | null>(null)
   const [status, setStatus] = useState(ALL)
   const [type, setType] = useState(ALL)
+  const latest = useRef(0)   // only the newest request may set the rows: choosing Status then Type sends two, and the first answer can arrive last (REOS-152 round 3, cab.spec.ts:311 on WebKit)
   const reload = useCallback(() => {
-    listChanges({ status: status || undefined, type: type || undefined }).then(r => { setRows(r); setError(null) }).catch(e => setError(errMsg(e)))
+    const mine = ++latest.current
+    listChanges({ status: status || undefined, type: type || undefined })
+      .then(r => { if (mine === latest.current) { setRows(r); setError(null) } })
+      .catch(e => { if (mine === latest.current) setError(errMsg(e)) })
   }, [status, type])
   useEffect(() => { reload() }, [reload])
   useEffect(() => onCabChanged(reload), [reload])

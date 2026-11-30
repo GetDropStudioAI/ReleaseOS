@@ -42,8 +42,14 @@ const versionRow = (page: Page, name: string | RegExp) => versionsTable(page).lo
 async function openDependencies(page: Page, trainId: string) {
   await openPage(page, `/trains/${trainId}`)
   const tab = page.getByRole('tab', { name: /^Dependencies/ })
-  await tab.click()
-  await expect(tab).toHaveAttribute('aria-selected', 'true')
+  // Click and check together, retried: selecting a tab is idempotent. On the Firefox macOS run 46304715678 the tabs appeared at 4.69 s, the click went in at 4.76 s
+  // (it passed Playwright's visible / stable / enabled checks and reported done) and the tab stayed aria-selected=false for the whole 10 s, where the same
+  // click on the previous page selected it in 35 ms. The page was still settling (the readiness and advisory loads were in flight); the click did not take.
+  // The assertion is unchanged: the tab must end up selected.
+  await expect(async () => {
+    await tab.click({ timeout: 5_000 })
+    await expect(tab).toHaveAttribute('aria-selected', 'true', { timeout: 2_000 })
+  }).toPass({ timeout: 20_000 })
 }
 
 test('a version\'s releases show in order on the release page, with the release being looked at marked', async ({ page }) => {

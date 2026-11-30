@@ -28,7 +28,7 @@ jobs:
           - { browser: firefox, os: macos-latest }
           - { browser: webkit,  os: macos-latest }
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 75   # the suite takes about 30 minutes per browser, plus about 10 for build and start; 75 leaves headroom and stops a hang
+    timeout-minutes: 100   # Edge takes about 35 minutes; WebKit and Firefox on the macOS runners took 71 and 63 (run 46297861168, REOS-152 round 3), so 75 left no room; 100 still stops a hang
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262   # v4
       - uses: actions/setup-dotnet@67a3573c9a986a3f9c594539f4ab511d57bb3ce9   # v4

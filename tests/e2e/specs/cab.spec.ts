@@ -250,6 +250,7 @@ test('409: someone else saved first; the screen says so, keeps what was typed, a
 })
 
 test('a Viewer reads everything and changes nothing: no New button, no Edit, no moves, no decision form, and the API says 403', async ({ page }) => {
+  test.slow()   // two sign-ins, the module switch, a change, then a second browser context walking the screen: over the 60 s default on the windows-latest runner (CI run on a0caad7: a cold Vite compile of a screen first visited in the second context, see server.warmup in vite.config.ts); 3.5 s on a developer machine
   await signIn(page, 'cab-view-rte@example.com', 'RTE')
   await enableCab(page)
   const c = await submitted(page)

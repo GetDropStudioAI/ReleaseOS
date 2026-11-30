@@ -18,6 +18,9 @@ export default defineConfig({
     host: '127.0.0.1',
     port: 6273,
     fs: { allow: [path.resolve(__dirname, '../..')] }, // docs/ui/tokens.css lives outside this project
+    // Compile every screen when the dev server starts, not on the first visit to it. The e2e suite runs against this dev server, and a screen's first compile has stalled a
+    // spec past its budget on cold CI runners (windows-latest; the module chunk of a screen visited for the first time). Tests are left out.
+    warmup: { clientFiles: ['./src/main.tsx', './src/**/*.{ts,tsx}', '!./src/**/*.test.{ts,tsx}'] },
     // '^/api/' not '/api': a string key matches by prefix, so '/api' would also send the page /api-tokens (REOS-162) to the backend instead of the dev server.
     proxy: { '^/api/': backend, '/hub': { target: api, ws: true }, '/auth': backend, '/healthz': backend, '/control': control },
   },

@@ -37,7 +37,9 @@ test('an RTE configures a connector; the secret is never shown back and a failed
   await detail.getByRole('button', { name: 'Save credentials' }).click()
   await expect(detail).toContainText('Credentials saved')
   await expect(jira).toContainText('Stored (ApiToken)')
-  await expect(jira).toContainText('Never synced')
+  // Saving the credentials lets the background sync try the (unreachable) test host at once: on a slow runner it has already failed by the time this line runs, so the
+  // row legitimately reads 'Stalled' instead of 'Never synced' (macOS WebKit, run on 0d23124). Either is a sync state in words; the point of this step is the stored secret.
+  await expect(jira).toContainText(/Never synced|Stalled/)
 
   // never displayed back: the fields are empty and the secret is nowhere in the page
   await expect(detail.locator('label:has-text("API token") input')).toHaveValue('')

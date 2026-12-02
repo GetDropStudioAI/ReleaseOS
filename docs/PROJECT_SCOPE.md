@@ -42,7 +42,7 @@ Enforced by ASP.NET authorization policies on every endpoint; the database backs
 | Runbooks | Steps with section, planned start/duration, dependencies; Rehearsal and Live runs; countdowns, forecast finish, late escalation; rollback section | Executing deployments (this app records, it does not deploy) |
 | Bulk parser | Line grammar, preview, atomic commit | Excel import |
 | Governance | Go/No-Go record with expiring conditions; freeze windows + reasoned, expiring overrides; SoD; PIR auto-required; hypercare / known issues | Hash-chained audit |
-| ITSM | Jira + ServiceNow read-only polling, per-link state, mismatch rules, Sync Health | Write-back, inbound webhooks |
+| ITSM | Jira + ServiceNow read-only polling, per-link state, mismatch rules, Sync Health. Pulled forward by D61 (REOS-168): **Jira write-back** (opt-in per workspace and off by default, approval first, idempotent, every write audited; OAuth 3LO, open item 15) and Jira as an inbound webhook source (polling stays the fallback). The real-Jira proof is a human step, `docs/JIRA_WRITEBACK_CHECKLIST.md` | ServiceNow write-back, workflow transitions in Jira |
 | Comms | Template library, per-train copies, T-minus schedule, token hydration, copy / `mailto:` / allowlisted Teams-Slack webhooks, dispatch log | SMTP, scheduled auto-send |
 | Calendar | Month/week across trains + freeze windows, each release's type, version chain and client dates, filtered by type and client segment; ICS feeds | Environment booking |
 | Analytics | 24 metrics (§8): 15 per workspace, 9 executive across the person's workspaces (REOS-121); analytics screen with VP and Director views; per-train scorecard; portfolio PDF | Ad hoc report builder |

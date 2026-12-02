@@ -60,7 +60,7 @@ public sealed class JiraWritebackService(IDbContextFactory<ReleaseDbContext> dbf
             var created = s is null;
             if (s is null) { s = new JiraWritebackSettings { WorkspaceId = Ws }; db.Set<JiraWritebackSettings>().Add(s); }
             else if (VersionMismatch(expectedVersion, s.Version)) return ServiceResult<JiraWritebackSettingsView>.Conflict(s);
-            if (!created && writeEnabled == true && !s.WriteEnabled && !JiraWritebackConfig.HostEnabled(config))
+            if (writeEnabled == true && !s.WriteEnabled && !JiraWritebackConfig.HostEnabled(config))
                 return ServiceResult<JiraWritebackSettingsView>.Fail(new GuardFailure(JiraWritebackGuards.WritebackOff, "Jira write-back is switched off for the whole host (Connectors:Jira:Writeback:Enabled is false)"));
             var before = created ? null : (object)View(s);
             var now = Now;

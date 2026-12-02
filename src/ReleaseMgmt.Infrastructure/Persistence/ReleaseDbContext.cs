@@ -68,6 +68,8 @@ public class ReleaseDbContext(DbContextOptions options) : AppDbContext(options)
         b.Entity<NotificationPreferences>().HasQueryFilter(e => WorkspaceId == null || e.WorkspaceId == WorkspaceId);
         b.Entity<InboundWebhookEndpoints>().HasQueryFilter(e => WorkspaceId == null || e.WorkspaceId == WorkspaceId);   // REOS-166
         b.Entity<InboundWebhookDeliveries>().HasQueryFilter(e => WorkspaceId == null || e.WorkspaceId == WorkspaceId);
+        b.Entity<JiraWritebackSettings>().HasQueryFilter(e => WorkspaceId == null || e.WorkspaceId == WorkspaceId);   // REOS-168
+        b.Entity<JiraWritebacks>().HasQueryFilter(e => WorkspaceId == null || e.WorkspaceId == WorkspaceId);
         // REOS-175/177 (CAB module): two roots; the agenda, attendees and decisions follow their parent
         b.Entity<ChangeRequests>().HasQueryFilter(e => WorkspaceId == null || e.WorkspaceId == WorkspaceId);
         b.Entity<CabMeetings>().HasQueryFilter(e => WorkspaceId == null || e.WorkspaceId == WorkspaceId);

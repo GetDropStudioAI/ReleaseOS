@@ -1,5 +1,6 @@
 using System.Text.Json;
 using Microsoft.Extensions.Logging.Abstractions;
+using ReleaseMgmt.Domain.Common;
 using ReleaseMgmt.Domain.Services;
 using ReleaseMgmt.Domain.Sync;
 using ReleaseMgmt.Infrastructure.Services;
@@ -102,11 +103,36 @@ public sealed class JiraWritebackTests(TriggerSuiteFixture fx) : IClassFixture<T
     public async Task The_host_kill_switch_stops_everything_whatever_the_workspace_says()
     {
         var c = New(extra: new() { [JiraWritebackConfig.EnabledKey] = "false" });
-        var s = await c.Svc.SaveSettingsAsync(true, false, null, null, null, Rte, null);   // creating the row is allowed...
-        Assert.True(s.IsOk);
+        var refused = await c.Svc.SaveSettingsAsync(true, false, null, null, null, Rte, null);   // an administrator cannot switch it on
+        Assert.Equal(JiraWritebackGuards.WritebackOff, refused.Failures[0].Guard);
+        // a row that says "on" (written by another tool, or before the host switch was thrown) changes nothing
+        c.E.Sql("INSERT INTO JiraWritebackSettings(WorkspaceId,WriteEnabled,RequireApproval,EnabledAt,EnabledByUserId) VALUES('default',1,0,?,'rte')", T0);
         var r = await c.Svc.RunOnceAsync();
-        Assert.Equal(new ReconcileResult(0, 0, 0), r.Reconcile);   // ...but nothing is queued or sent
+        Assert.Equal(new ReconcileResult(0, 0, 0), r.Reconcile);   // nothing is queued or sent
+        Assert.Equal(0, c.Count("SELECT COUNT(*) FROM JiraWritebacks"));
         Assert.Empty(c.Jira.Calls);
+    }
+
+    [Fact]
+    public async Task Settings_and_the_queue_belong_to_one_workspace()
+    {
+        var c = New();
+        c.E.Sql("INSERT INTO Workspaces(Id,Name,Slug,CreatedAt) VALUES('w2','EU','eu',?)", T0);
+        using (WorkspaceScope.Enter("default")) await c.Enable(requireApproval: false);
+        using (WorkspaceScope.Enter("w2"))
+        {
+            Assert.False((await c.Svc.GetSettingsAsync()).WriteEnabled);   // the other workspace did not opt in
+            var r = await c.Svc.RunOnceAsync();
+            Assert.Equal(new ReconcileResult(0, 0, 0), r.Reconcile);
+            Assert.Empty(await c.Svc.ListAsync(null, null));
+        }
+        using (WorkspaceScope.Enter("default"))
+        {
+            await c.Svc.RunOnceAsync();
+            Assert.Equal(6, (await c.Svc.ListAsync(null, null)).Count);
+        }
+        using (WorkspaceScope.Enter("w2")) Assert.Empty(await c.Svc.ListAsync(null, null));
+        Assert.Equal(0, c.Count("SELECT COUNT(*) FROM JiraWritebacks WHERE WorkspaceId <> 'default'"));
     }
 
     // ---- approval ----------------------------------------------------------------------------------------------------------------

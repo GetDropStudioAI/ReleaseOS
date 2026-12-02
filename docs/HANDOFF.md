@@ -350,7 +350,7 @@ python3 tools/dr_drill.py                      # disaster-recovery drill
 | **Not shown in lists or exports yet** | Version chain and client dates in the Releases list, CSV and PDFs (the calendar, overview and ICS feeds do show them). |
 | **Cross-browser** | Edge, Firefox, Safari. Plan in REOS-149 to 153. |
 | **Redesign QA** | REOS-102 (visual match to Figma at 1600px, contrast, keyboard, live regions) and REOS-142 (extend QA to every restyled screen). Not started; automated axe scans cover much of the accessibility part. |
-| **Out of v1 by design** | Write-back to Jira or ServiceNow, inbound webhooks, SMTP email, cross-train dependencies (except version chains), Excel import, high availability or horizontal scale, per-user time zone storage, ad hoc report builder, executing deployments (the app records, it does not deploy). |
+| **Out of v1 by design** | Write-back to ServiceNow (Jira write-back and inbound webhooks were pulled forward by D61: REOS-166, REOS-168; the Jira proof against a real site is still a human step), SMTP email, cross-train dependencies (except version chains), Excel import, high availability or horizontal scale, per-user time zone storage, ad hoc report builder, executing deployments (the app records, it does not deploy). |
 | **Jira housekeeping** | Milestone epics REOS-3 to 9 still say To Do although M2 to M8 are built; epic REOS-55 and the redesign epic REOS-90 are To Do. |
 
 ---

@@ -55,6 +55,14 @@ jobs:
         run: |
           npm ci
           if [ "${{ matrix.browser }}" != "msedge" ]; then npx playwright install --with-deps ${{ matrix.browser }}; fi
+      - name: Watch processes (WebKit diagnosis, REOS-152)
+        if: matrix.browser == 'webkit'
+        shell: bash
+        run: |
+          # Every 10 s: the busiest processes. A page that is frozen shows as a WebContent process stuck near 100 % CPU while the test waits; a machine that is merely
+          # slow shows the app, Vite or the runner itself at the top. Read logs/process-watch.log in the uploaded artifact next to the failing spec's trace and video.
+          mkdir -p logs
+          nohup bash -c 'while true; do { date -u +%FT%TZ; ps -Ao pid,pcpu,pmem,etime,comm | sort -k2 -nr | head -8; echo; } >> logs/process-watch.log; sleep 10; done' > /dev/null 2>&1 &
       - name: "E2E on ${{ matrix.browser }} (Playwright drives the real app, started through start.py)"
         working-directory: tests/e2e
         env:

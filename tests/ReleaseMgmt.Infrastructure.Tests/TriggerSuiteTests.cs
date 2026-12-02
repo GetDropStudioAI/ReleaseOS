@@ -354,7 +354,7 @@ public class TriggerSuiteTests(TriggerSuiteFixture fx) : IClassFixture<TriggerSu
         string[] expectedRoots = ["Teams", "Holidays", "TrainTemplates", "CommTemplateLibrary", "ReleaseTrains", "FreezeWindows", "SyncAlerts", "WebhookDestinations",
             "Notifications", "ImportJobs", "ExportJobs", "IcsTokens", "ConnectorState", "AuditEvents",
             "ReleaseTypes", "ReleaseVersions", "Environments", "Clients", "ReleaseClientDates", "CatalogServices", "IngestKeys", "Deployments", "MetricSamples", "MetricRollups", "ThresholdBreaches", "DeploymentControlActions",
-            "ApprovalPolicies", "Approvals", "ApiTokens", "IdempotencyKeys", "WebhookSubscriptions", "WebhookDeliveries", "WebhookDeliveryAttempts", "ChangeRequests", "CabMeetings", "CabMeetingSeries", "AiActions", "EmailOutbox", "EmailSuppressions", "NotificationPreferences", "AiAllowancePeriods", "AiUsageLedger", "AiCreditPacks", "InboundWebhookEndpoints", "InboundWebhookDeliveries"];
+            "ApprovalPolicies", "Approvals", "ApiTokens", "IdempotencyKeys", "WebhookSubscriptions", "WebhookDeliveries", "WebhookDeliveryAttempts", "ChangeRequests", "CabMeetings", "CabMeetingSeries", "AiActions", "EmailOutbox", "EmailSuppressions", "NotificationPreferences", "AiAllowancePeriods", "AiUsageLedger", "AiCreditPacks", "InboundWebhookEndpoints", "InboundWebhookDeliveries", "JiraWritebackSettings", "JiraWritebacks"];
         AssertTrue(roots.SequenceEqual(expectedRoots.Order()), "WorkspaceId on every root table, and only there", string.Join(",", roots));
         var moving = roots.Where(t => t != "AuditEvents" && Count(db6, "SELECT count(*) FROM sqlite_master WHERE type='trigger' AND name=?", $"trg_Ws_{t}_Update") == 0).ToList();
         AssertTrue(moving.Count == 0, "every root table but the append-only audit log refuses a change of workspace", string.Join(",", moving));
@@ -911,7 +911,8 @@ INSERT INTO TemplateTasks(Id,TemplateId,TemplateGateId,TaskDescription,SequenceO
         Check(db, IE, true, "a GitHub endpoint", ["ie1", "default", "GitHub main", "GitHub", "Active", Now]);
         Check(db, IE, true, "the same name in another workspace", ["ie2", "w2", "GitHub main", "GitHub", "Active", Now]);
         Check(db, IE, false, "the same name twice in a workspace", ["ie3", "default", "GitHub main", "Jenkins", "Active", Now], "UNIQUE");
-        Check(db, IE, false, "a source outside the four", ["ie3", "default", "Other", "GitLab", "Active", Now], "CHECK");
+        Check(db, IE, false, "a source outside the five", ["ie3", "default", "Other", "GitLab", "Active", Now], "CHECK");
+        Check(db, IE, true, "a Jira endpoint (UPGRADE 022)", ["ie4", "default", "Jira Cloud", "Jira", "Active", Now]);
         Check(db, IE, false, "a status outside Active and Paused", ["ie3", "default", "Other", "Jenkins", "Deleted", Now], "CHECK");
         Check(db, "UPDATE InboundWebhookEndpoints SET WorkspaceId='w2' WHERE Id='ie1'", false, "an endpoint moved to another workspace", expect: "cannot move to another workspace");
         const string ID = "INSERT INTO InboundWebhookDeliveries(Id,EndpointId,WorkspaceId,SenderDeliveryId,EventType,BodySha256,BodyBytes,PayloadJson,Status,Outcome,ErrorGuard,ErrorMessage,ReceivedAt,ProcessedAt) VALUES(?,?,?,?,'deployment_status',?,10,?,?,?,?,?,?,?)";
@@ -932,4 +933,45 @@ INSERT INTO TemplateTasks(Id,TemplateId,TemplateGateId,TaskDescription,SequenceO
         AssertTrue((long)Rows(db, "SELECT COUNT(*) FROM InboundWebhookDeliveries WHERE EndpointId='ie2'").Single()[0]! == 0, "no delivery outlives its endpoint");
     }
     // <<< UPGRADE 021 <<<
+
+    // >>> UPGRADE 022 (REOS-168, D61): Jira write-back, ported from tests/reference/test_schema.py. >>>
+    [Fact]
+    public void Jira_writeback_settings_queue_and_the_rules_that_keep_it_off_until_asked()
+    {
+        using var db = fx.Fresh();
+        Exec(db, "INSERT INTO Workspaces(Id,Name,Slug,CreatedAt) VALUES('w2','Payments EU','payments-eu',?)", Now);
+        Exec(db, "INSERT INTO ReleaseTrains(Id,Title,TargetReleaseDate,CreatedAt,UpdatedAt,WorkspaceId) VALUES('tw2','EU release','2026-12-30',?,?,'w2')", Now, Now);
+        var h = new string('a', 64); var h2 = new string('b', 64);
+        const string WB = "INSERT INTO JiraWritebacks(Id,WorkspaceId,ReleaseTrainId,IssueKey,Kind,DesiredValue,DesiredHash,Status,ApprovedByUserId,ApprovedAt,AppliedHash,AppliedAt,CreatedAt) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)";
+        object?[] Row(string id, string issue = "PAY-1", string kind = "Comment", string status = "Pending", string? by = null, string? at = null, string train = "t1", string? applied = null, string? appliedAt = null, string hash = "") =>
+            [id, train == "tw2" ? "w2" : "default", train, issue, kind, "hello", hash == "" ? h : hash, status, by, at, applied, appliedAt, Now];
+
+        Check(db, "INSERT INTO JiraWritebackSettings(WorkspaceId) VALUES('default')", true, "a settings row");
+        AssertTrue(Rows(db, "SELECT WriteEnabled, RequireApproval, WriteStatus, WriteFixVersion, WriteComment FROM JiraWritebackSettings").Single().SequenceEqual(new object?[] { 0L, 1L, 1L, 1L, 1L }), "the defaults: write-back OFF, approval required, all three writes on");
+        Check(db, "INSERT INTO JiraWritebackSettings(WorkspaceId,WriteEnabled) VALUES('w2',1)", false, "write-back on without who and when", expect: "CHECK");
+        Check(db, "UPDATE JiraWritebackSettings SET WorkspaceId='w2' WHERE WorkspaceId='default'", false, "settings moved to another workspace", expect: "cannot move to another workspace");
+        Check(db, WB, true, "a write-back queued Pending", Row("w1"));
+        Check(db, WB, false, "the same issue and kind twice for one release", Row("w2"), "UNIQUE");
+        Check(db, WB, true, "the same issue with another kind", Row("w3", kind: "Status"));
+        Check(db, WB, false, "an issue key that is not a key", Row("w4", issue: "pay 1"), "CHECK");
+        Check(db, WB, false, "a kind outside the three", Row("w4", kind: "Transition"), "CHECK");
+        Check(db, WB, false, "Pending but already approved", Row("w4", issue: "PAY-4", by: "rte", at: Now), "CHECK");
+        Check(db, WB, false, "Approved without an approval time", Row("w4", issue: "PAY-4", status: "Approved", by: "rte"), "CHECK");
+        Check(db, WB, false, "Applied with another hash than the desired one", Row("w4", issue: "PAY-4", status: "Applied", by: "rte", at: Now, applied: h2, appliedAt: Now), "CHECK");
+        Check(db, WB, false, "a write-back for a release of another workspace", Row("w4", issue: "PAY-4", train: "t1") is var r1 ? [r1[0], "w2", .. r1[2..]] : r1, "belongs to another workspace");
+        Check(db, "UPDATE JiraWritebacks SET IssueKey='PAY-9' WHERE Id='w1'", false, "a write-back's issue changed", expect: "keeps its release, its issue and its kind");
+        Check(db, "UPDATE JiraWritebacks SET WorkspaceId='w2' WHERE Id='w1'", false, "a write-back moved to another workspace", expect: "cannot move to another workspace");
+        Check(db, "UPDATE JiraWritebacks SET Status='Approved', ApprovedByUserId='rm', ApprovedAt=? WHERE Id='w1'", true, "a person approves a write-back", [Now]);
+        Check(db, "UPDATE JiraWritebacks SET Status='Applied', AppliedHash=DesiredHash, AppliedAt=? WHERE Id='w1'", false, "applied while write-back is OFF", [Now], "switched off");
+        Exec(db, "UPDATE JiraWritebackSettings SET WriteEnabled=1, EnabledAt=?, EnabledByUserId='rte' WHERE WorkspaceId='default'", Now);
+        Check(db, "UPDATE JiraWritebacks SET Status='Applied', AppliedHash=DesiredHash, AppliedAt=? WHERE Id='w3'", false, "applied without ever being approved", [Now], "only after it was approved");
+        Check(db, "UPDATE JiraWritebacks SET Status='Applied', AppliedHash=DesiredHash, AppliedAt=? WHERE Id='w1'", true, "an approved write-back applied once write-back is ON", [Now]);
+        Check(db, "UPDATE JiraWritebacks SET Status='Pending', ApprovedAt=NULL, ApprovedByUserId=NULL, DesiredHash=?, DesiredValue='later' WHERE Id='w1'", true, "a new desired value starts Pending again", [h2]);
+        Check(db, "UPDATE JiraWritebacks SET Status='Approved', ApprovedAt=?, ApprovedByUserId=NULL WHERE Id='w1'", false, "approved with no person while approval is required", [Now], "requires a person to approve");
+        Check(db, WB, false, "queued Approved without a person while approval is required", Row("w5", issue: "PAY-5", status: "Approved", at: Now), "requires a person to approve");
+        Exec(db, "UPDATE JiraWritebackSettings SET RequireApproval=0 WHERE WorkspaceId='default'");
+        Check(db, WB, true, "queued Approved with no person once approval is switched off", Row("w5", issue: "PAY-5", status: "Approved", at: Now));
+        Check(db, "DELETE FROM ReleaseTrains WHERE Id='tw2'", true, "deleting a release removes its write-backs");
+    }
+    // <<< UPGRADE 022 <<<
 }

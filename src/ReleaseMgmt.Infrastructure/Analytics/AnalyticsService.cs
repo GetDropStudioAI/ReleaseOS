@@ -2,6 +2,7 @@ using System.Data.Common;
 using System.Globalization;
 using Microsoft.Data.Sqlite;
 using ReleaseMgmt.Domain.Common;
+using ReleaseMgmt.Domain.Services;
 
 namespace ReleaseMgmt.Infrastructure.Analytics;
 
@@ -38,10 +39,11 @@ public sealed record MetricColumn(string Name, string Unit);
 /// <summary>Catalog entry: id (M1..M24), the query name in analytics.sql, screen title, headline unit and per-column units.</summary>
 /// <param name="Grouped">REOS-121: M16..M24 start with the six group columns and take <c>groupBy</c>.</param>
 /// <param name="Snapshot">The metric is as of now and ignores the period (M6, M9, M14, M21).</param>
-public sealed record MetricInfo(string Id, string Name, string Title, string Unit, IReadOnlyList<MetricColumn> Columns, bool Grouped = false, bool Snapshot = false);
+/// <param name="Module">REOS-181 (D56): the add-on module the metric belongs to (<c>cab</c> for M25..M28), or null for a core metric. While the module is off in the caller's workspace the metric is not listed and every route for it answers 404.</param>
+public sealed record MetricInfo(string Id, string Name, string Title, string Unit, IReadOnlyList<MetricColumn> Columns, bool Grouped = false, bool Snapshot = false, string? Module = null);
 
 /// <summary>
-/// The 24 release-level metrics (PROJECT_SCOPE section 8; M16..M24 are the executive set of REOS-121), each running its statement from db/analytics.sql with bound parameters
+/// The 24 release-level metrics (PROJECT_SCOPE section 8; M16..M24 are the executive set of REOS-121) and the four CAB-module metrics M25..M28 (REOS-181, <see cref="MetricInfo.Module"/>), each running its statement from db/analytics.sql with bound parameters
 /// (:from :to :now :ws :type, and for M16..M24 :by :fy :localday :pir_due; nothing is ever concatenated into the SQL). Rounding is done by SQLite's round() inside the statement, as the oracle does;
 /// the client only passes values through. Reads through <see cref="IAnalyticsConnectionFactory"/>, which is read-only.
 /// </summary>
@@ -82,7 +84,15 @@ public sealed class AnalyticsService(IAnalyticsConnectionFactory connections, Pi
             C("success_pct", "%"), C("breaches", "breaches"), C("availability_breaches", "breaches")], Grouped: true),
         new("M24", "pir_follow_through", "Post-implementation review follow-through", "reviews", [.. Keys, C("reviews", "reviews"), C("with_due_date", "reviews"), C("held", "reviews"), C("held_by_due", "reviews"), C("overdue", "reviews"),
             C("actions", "actions"), C("actions_done", "actions"), C("actions_overdue", "actions")], Grouped: true),
+        // REOS-181: the CAB module's metrics. Per change type plus an "All" row; not grouped; they read only workspaces where the module is on.
+        new("M25", "change_lead_time", "Change lead time", "hours", [C("change_type", None), C("changes", "changes"), C("median_h", "hours"), C("p90_h", "hours"), C("max_h", "hours")], Module: ModuleKeys.Cab),
+        new("M26", "change_approval_time", "Change approval time", "hours", [C("change_type", None), C("decided", "changes"), C("median_h", "hours"), C("p90_h", "hours"), C("max_h", "hours")], Module: ModuleKeys.Cab),
+        new("M27", "emergency_share", "Emergency change share", "%", [C("changes", "changes"), C("standard", "changes"), C("normal", "changes"), C("emergency", "changes"), C("emergency_pct", "%")], Module: ModuleKeys.Cab),
+        new("M28", "change_failure_by_type", "Change failure rate by type", "%", [C("change_type", None), C("implemented", "changes"), C("measured", "changes"), C("failed", "changes"), C("change_fail_pct", "%")], Module: ModuleKeys.Cab),
     ];
+
+    /// <summary>The metrics a workspace may see: the core 24, plus the CAB module's when <paramref name="cabEnabled"/>.</summary>
+    public static IEnumerable<MetricInfo> Visible(bool cabEnabled) => Catalog.Where(m => m.Module is null || (m.Module == ModuleKeys.Cab && cabEnabled));
 
 
     /// <summary>Finds a metric by id ("M7", "m7") or query name ("runbook_variance").</summary>
@@ -125,6 +135,12 @@ public sealed class AnalyticsService(IAnalyticsConnectionFactory connections, Pi
     public Task<IReadOnlyList<M23Row>> M23Async(AnalyticsWindow w, CancellationToken ct = default) => Run("deployment_success", w, r => { var g = G(r); return new M23Row(g.Item1, g.Item2, g.Item3, g.Item4, g.Item5, g.Item6, L(r, 6), Ln(r, 7), Ln(r, 8), Ln(r, 9), Dn(r, 10), Ln(r, 11), Ln(r, 12)); }, ct);
     public Task<IReadOnlyList<M24Row>> M24Async(AnalyticsWindow w, CancellationToken ct = default) => Run("pir_follow_through", w, r => { var g = G(r); return new M24Row(g.Item1, g.Item2, g.Item3, g.Item4, g.Item5, g.Item6, L(r, 6), Ln(r, 7), Ln(r, 8), Ln(r, 9), Ln(r, 10), Ln(r, 11), Ln(r, 12), Ln(r, 13)); }, ct);
 
+    // REOS-181: the CAB module's metrics
+    public Task<IReadOnlyList<M25Row>> M25Async(AnalyticsWindow w, CancellationToken ct = default) => Run("change_lead_time", w, r => new M25Row(S(r, 0), L(r, 1), Dn(r, 2), Dn(r, 3), Dn(r, 4)), ct);
+    public Task<IReadOnlyList<M26Row>> M26Async(AnalyticsWindow w, CancellationToken ct = default) => Run("change_approval_time", w, r => new M26Row(S(r, 0), L(r, 1), Dn(r, 2), Dn(r, 3), Dn(r, 4)), ct);
+    public Task<IReadOnlyList<M27Row>> M27Async(AnalyticsWindow w, CancellationToken ct = default) => Run("emergency_share", w, r => new M27Row(L(r, 0), L(r, 1), L(r, 2), L(r, 3), Dn(r, 4)), ct);
+    public Task<IReadOnlyList<M28Row>> M28Async(AnalyticsWindow w, CancellationToken ct = default) => Run("change_failure_by_type", w, r => new M28Row(S(r, 0), L(r, 1), L(r, 2), L(r, 3), Dn(r, 4)), ct);
+
     /// <summary>Runs a metric by catalog id and returns its typed rows as objects (for the generic endpoint).</summary>
     public async Task<IReadOnlyList<object>> RunAsync(string id, AnalyticsWindow w, CancellationToken ct = default)
     {
@@ -137,6 +153,7 @@ public sealed class AnalyticsService(IAnalyticsConnectionFactory connections, Pi
             "M13" => Box(await M13Async(w, ct)), "M14" => Box(await M14Async(w, ct)), "M15" => Box(await M15Async(w, ct)),
             "M16" => Box(await M16Async(w, ct)), "M17" => Box(await M17Async(w, ct)), "M18" => Box(await M18Async(w, ct)), "M19" => Box(await M19Async(w, ct)),
             "M20" => Box(await M20Async(w, ct)), "M21" => Box(await M21Async(w, ct)), "M22" => Box(await M22Async(w, ct)), "M23" => Box(await M23Async(w, ct)), "M24" => Box(await M24Async(w, ct)),
+            "M25" => Box(await M25Async(w, ct)), "M26" => Box(await M26Async(w, ct)), "M27" => Box(await M27Async(w, ct)), "M28" => Box(await M28Async(w, ct)),
             _ => throw new ArgumentException($"Unknown metric {id}", nameof(id)),
         };
     }

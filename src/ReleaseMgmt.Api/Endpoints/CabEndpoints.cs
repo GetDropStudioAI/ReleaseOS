@@ -1,8 +1,12 @@
 using System.Globalization;
 using System.Security.Claims;
+using Microsoft.EntityFrameworkCore;
 using ReleaseMgmt.Api.Auth;
 using ReleaseMgmt.Api.Realtime;
 using ReleaseMgmt.Domain.Services;
+using ReleaseMgmt.Domain.Entities;
+using ReleaseMgmt.Infrastructure.Exports;
+using ReleaseMgmt.Infrastructure.Persistence;
 using ReleaseMgmt.Infrastructure.Services;
 
 namespace ReleaseMgmt.Api.Endpoints;
@@ -67,6 +71,29 @@ public static class CabEndpoints
         cab.MapPost("/meetings/{id}:start", (string id, ClaimsPrincipal u, HttpRequest r, CabService s, CancellationToken ct) => s.StartAsync(id, ActorOf(u), r.IfMatch(), ct).ToHttpAsync()).RequireAuthorization(Policies.Plan);
         cab.MapPost("/meetings/{id}:complete", (string id, ClaimsPrincipal u, HttpRequest r, CabService s, CancellationToken ct) => s.CompleteAsync(id, ActorOf(u), r.IfMatch(), ct).ToHttpAsync()).RequireAuthorization(Policies.Plan);
         cab.MapPost("/meetings/{id}:cancel", (string id, ClaimsPrincipal u, HttpRequest r, CabService s, CancellationToken ct) => s.CancelAsync(id, ActorOf(u), r.IfMatch(), ct).ToHttpAsync()).RequireAuthorization(Policies.Plan);
+
+        // GET /cab/meetings/{id}/minutes.pdf -> application/pdf (REOS-181): the minutes of one meeting: attendees, agenda items, decisions with their rationale, notes, conflicts and the written minutes, times in UTC with the display zone beside them (D51).
+        // Rendered in the request, read-only, X-Content-SHA256 over the bytes. 404 for another workspace's meeting or while the module is off; 422 ExportLicence when the PDF licence is not set (the same readable refusal as the train PDFs).
+        cab.MapGet("/meetings/{id}/minutes.pdf", async (string id, HttpContext http, TimeProvider time, CabMinutesBuilder builder, IDbContextFactory<ReleaseDbContext> dbf, CancellationToken ct) =>
+        {
+            var uid = http.User.FindFirstValue("uid");
+            string by, workspace;
+            await using (var db = await dbf.CreateDbContextAsync(ct))
+            {
+                by = uid is null ? "unknown" : await db.Set<Users>().AsNoTracking().Where(u => u.Id == uid).Select(u => u.DisplayName).SingleOrDefaultAsync(ct) ?? uid;
+                workspace = await ReleaseFacts.WorkspaceNameAsync(db, ct) ?? "";
+            }
+            var t = time.GetUtcNow().UtcDateTime;
+            var now = new DateTime(t.Ticks - t.Ticks % TimeSpan.TicksPerSecond, DateTimeKind.Utc);
+            if (await builder.BuildAsync(id, workspace, now, by, ct) is not { } report) return Results.NotFound(new { message = "meeting not found" });
+            byte[] pdf;
+            try { pdf = builder.Render(report); }
+            catch (ExportConfigException ex) { return Results.Json(new { guard = ExportGuards.Licence, message = ex.Message }, statusCode: StatusCodes.Status422UnprocessableEntity); }
+            http.Response.Headers.CacheControl = "private, no-store";
+            http.Response.Headers.XContentTypeOptions = "nosniff";
+            http.Response.Headers["X-Content-SHA256"] = Convert.ToHexStringLower(System.Security.Cryptography.SHA256.HashData(pdf));
+            return Results.File(pdf, "application/pdf", $"cab-minutes-{ExportSupport.SafeFileStem(report.Title)}-{report.StartsAt:yyyy-MM-dd}.pdf");
+        }).RequireAuthorization(Policies.Read);
 
         // GET /cab/meetings/{id}/presence -> { userIds: [...] } the meeting's invitees (and the chair) who have a live connection open in this workspace right now (REOS-179). Changes are pushed as CabPresence.
         cab.MapGet("/meetings/{id}/presence", async (string id, HttpContext http, CabService s, HubConnections hubs, CancellationToken ct) =>

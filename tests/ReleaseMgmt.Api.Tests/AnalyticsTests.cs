@@ -177,8 +177,10 @@ public class AnalyticsTests(AnalyticsFixture fx) : IClassFixture<AnalyticsFixtur
     {
         var names = fx.Expected.GetProperty("metrics").EnumerateObject().Concat(fx.Expected.GetProperty("executive").GetProperty("cases")[0].GetProperty("metrics").EnumerateObject())
             .Select(m => (m.Value.GetProperty("key").GetString()!, m.Name)).ToArray();
-        Assert.Equal(names, AnalyticsService.Catalog.Select(m => (m.Id, m.Name)).ToArray());
-        foreach (var m in AnalyticsService.Catalog.Where(m => !m.Grouped))
+        var core = AnalyticsService.Catalog.Where(m => m.Module is null).ToArray();   // REOS-181: M25..M28 belong to the CAB module and are checked against their own oracle run below
+        Assert.Equal(names, core.Select(m => (m.Id, m.Name)).ToArray());
+        Assert.Equal(["M25", "M26", "M27", "M28"], AnalyticsService.Catalog.Where(m => m.Module == "cab").Select(m => m.Id).ToArray());
+        foreach (var m in core.Where(m => !m.Grouped))
             Assert.Equal(Expected(m.Id).Metric.GetProperty("columns").EnumerateArray().Select(c => c.GetString()), m.Columns.Select(c => c.Name));
         foreach (var m in fx.Expected.GetProperty("executive").GetProperty("cases")[0].GetProperty("metrics").EnumerateObject())   // REOS-121: the executive metrics, in the columns the oracle returns
             Assert.Equal(m.Value.GetProperty("columns").EnumerateArray().Select(c => c.GetString()), AnalyticsService.Find(m.Value.GetProperty("key").GetString())!.Columns.Select(c => c.Name));
@@ -188,7 +190,7 @@ public class AnalyticsTests(AnalyticsFixture fx) : IClassFixture<AnalyticsFixtur
     public void Embedded_sql_is_db_analytics_sql()
     {
         var onDisk = AnalyticsSql.Parse(File.ReadAllText(Path.Combine(AnalyticsFixture.Root, "db", "analytics.sql")));
-        Assert.Equal(24, onDisk.Count);   // M1..M15, and M16..M24 (REOS-121)
+        Assert.Equal(28, onDisk.Count);   // M1..M15, M16..M24 (REOS-121) and the CAB module's M25..M28 (REOS-181)
         foreach (var (name, sql) in onDisk) Assert.Equal(sql, AnalyticsSql.Get(name));
         Assert.Equal(onDisk.Keys.OrderBy(x => x), AnalyticsSql.Names.OrderBy(x => x));
     }

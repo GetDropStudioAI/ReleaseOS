@@ -57,6 +57,14 @@ public sealed record PirInfo(string Status, string RequiredReason, DateTime? Hel
 public sealed record KnownIssueRow(string Title, string Severity, string Status, DateTime RaisedAt, DateTime? ResolvedAt, string? ExternalKey);
 public sealed record MetricRow(string Key, string Title, string Label, double Value, string Unit, DateOnly? PeriodStart, DateOnly? PeriodEnd, DateTime CapturedAt);
 
+/// <summary>REOS-181: one CAB decision on a change as the pack prints it (<c>Meeting</c> is the meeting's title, null when it was decided outside a meeting).</summary>
+public sealed record CabPackDecision(string Decision, string By, DateTime At, string? Rationale, bool Retroactive, string? Meeting);
+/// <summary>REOS-181: a change request linked to the train, with every decision on it. Read inside the same snapshot as the rest of the model.</summary>
+public sealed record CabPackChange(string Id, string Key, string Title, string ChangeType, string Status, string Risk, string RequestedBy, DateTime CreatedAt, DateTime? SubmittedAt, DateTime? DecidedAt,
+    DateTime? ImplementedAt, DateTime? ClosedAt, DateTime? PlannedStart, DateTime? PlannedEnd, string? RollbackNote, IReadOnlyList<CabPackDecision> Decisions);
+/// <summary>REOS-181: a file the pack generates (one JSON per change request, <c>cab/CHG-0001.json</c>): its bytes and the SHA-256 of them, which the manifest and the PDF both print.</summary>
+public sealed record CabPackFile(string Path, string ChangeKey, byte[] Bytes, string Sha256);
+
 public sealed record ExportModel(
     string JobId, string JobRef, string Kind, DateTime GeneratedAt, string GeneratedBy, DisplayClock Clock,
     TrainInfo Train, ChangeInfo Change, IReadOnlyList<string> Cis, WindowInfo? Window, IReadOnlyList<ProductRow> Products,
@@ -66,6 +74,13 @@ public sealed record ExportModel(
 {
     /// <summary>Rows written to MetricSnapshots for this job (evidence pack only); the document prints these, not a fresh query.</summary>
     public IReadOnlyList<MetricRow> Metrics { get; init; } = [];
+
+    /// <summary>REOS-181 (D56): the change requests linked to the train and their CAB decisions, or null when the CAB module is off in the train's workspace (nothing about CAB is then in the pack, not even a heading).
+    /// An empty list means the module is on and no change is linked.</summary>
+    public IReadOnlyList<CabPackChange>? Cab { get; init; }
+
+    /// <summary>REOS-181: the generated file of each change in <see cref="Cab"/>, in the same order; written into the ZIP and listed in manifest.csv with their SHA-256.</summary>
+    public IReadOnlyList<CabPackFile> CabFiles { get; init; } = [];
 
     /// <summary>The latest Live run: its executions are the "actuals" of the run sheet and the pack. Null before the train has gone live.</summary>
     /// <summary>The workspace name, or null for a model built without one.</summary>

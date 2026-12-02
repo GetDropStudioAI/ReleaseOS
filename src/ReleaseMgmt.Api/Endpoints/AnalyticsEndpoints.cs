@@ -1,7 +1,9 @@
 using System.Globalization;
 using Microsoft.EntityFrameworkCore;
 using ReleaseMgmt.Api.Auth;
+using System.Security.Claims;
 using ReleaseMgmt.Domain.Common;
+using ReleaseMgmt.Domain.Services;
 using ReleaseMgmt.Infrastructure.Analytics;
 using ReleaseMgmt.Infrastructure.Persistence;
 using ReleaseMgmt.Infrastructure.Reminders;
@@ -25,7 +27,9 @@ public static class AnalyticsEndpoints
     public static void MapAnalytics(this RouteGroupBuilder api)
     {
         // GET /analytics -> [{ id, name, title, unit, columns:[{name,unit}], grouped, snapshot }]
-        api.MapGet("/analytics", () => Results.Ok(AnalyticsService.Catalog.Select(m => new { m.Id, m.Name, m.Title, m.Unit, m.Columns, grouped = m.Grouped, snapshot = m.Snapshot })))
+        // REOS-181: with the CAB module off in the caller's workspace the list is the core 24; with it on, M25..M28 follow (each carries module: "cab")
+        api.MapGet("/analytics", async (HttpContext http, CancellationToken ct) =>
+            Results.Ok(AnalyticsService.Visible(await CabOnAsync(http, ct)).Select(m => new { m.Id, m.Name, m.Title, m.Unit, m.Columns, grouped = m.Grouped, snapshot = m.Snapshot, module = m.Module })))
             .RequireAuthorization(Policies.Read);
 
         // GET /analytics/scope -> { workspaces:[{id,slug,name,role,current}], dimensions, fiscalYearStartMonth, quarters }: what this person may read across (D49), and how quarters are labelled
@@ -47,6 +51,7 @@ public static class AnalyticsEndpoints
         {
             var info = AnalyticsService.Find(metric);
             if (info is null) return Results.NotFound(new { message = $"Unknown metric {metric}; use M1..M24 (GET /api/v1/analytics lists them)" });
+            if (!await AllowedAsync(info, req.HttpContext, ct)) return Results.NotFound();   // a module's metric while the module is off: a route that does not exist
             var r = await WindowAsync(req, time, scope, ct);
             if (r.Bad is not null) return r.Bad;
             var w = r.Window!;
@@ -59,6 +64,16 @@ public static class AnalyticsEndpoints
             });
         }).RequireAuthorization(Policies.Read);
     }
+
+    /// <summary>REOS-181 (D56): is the CAB module on in the caller's workspace? Same test as <c>RequireModule</c>; the metrics of the module are listed and served only when it is.</summary>
+    internal static async Task<bool> CabOnAsync(HttpContext http, CancellationToken ct)
+    {
+        var ws = http.User.FindFirstValue(WorkspaceResolution.Claim);
+        return ws is not null && ws != WorkspaceResolution.Nowhere && await http.RequestServices.GetRequiredService<IModuleGate>().IsEnabledAsync(ws, ModuleKeys.Cab, ct);
+    }
+
+    /// <summary>A core metric is always allowed; a module's metric only while that module is on.</summary>
+    internal static async Task<bool> AllowedAsync(MetricInfo info, HttpContext http, CancellationToken ct) => info.Module is null || (info.Module == ModuleKeys.Cab && await CabOnAsync(http, ct));
 
     /// <summary>The scope of one workspace shown in a response: what the figures include.</summary>
     public sealed record ScopeWorkspace(string Id, string Slug, string Name);

@@ -25,6 +25,7 @@ public static class AnalyticsExportEndpoints
         {
             var info = AnalyticsService.Find(metric);
             if (info is null) return Results.NotFound(new { message = $"Unknown metric {metric}; use M1..M24 (GET /api/v1/analytics lists them)" });
+            if (!await AnalyticsEndpoints.AllowedAsync(info, req.HttpContext, ct)) return Results.NotFound();   // REOS-181: M25..M28 answer 404 while the CAB module is off
             var r = await AnalyticsEndpoints.WindowAsync(req, time, scope, ct);
             if (r.Bad is not null) return r.Bad;
             var w = r.Window!;
@@ -40,6 +41,22 @@ public static class AnalyticsExportEndpoints
             return Results.File(bytes, XlsxContentType, name);
         }).RequireAuthorization(Policies.Read);
 
+        // REOS-181: the same rows as CSV, from the server (Sep, RFC 4180, UTF-8 with BOM, text cells escaped against formula injection), so a script or a test gets the export the screen's button makes.
+        api.MapGet("/analytics/{metric}/csv", async (string metric, HttpRequest req, AnalyticsService svc, TimeProvider time, AnalyticsScope scope, CancellationToken ct) =>
+        {
+            var info = AnalyticsService.Find(metric);
+            if (info is null) return Results.NotFound(new { message = $"Unknown metric {metric}; use M1..M24 (GET /api/v1/analytics lists them)" });
+            if (!await AnalyticsEndpoints.AllowedAsync(info, req.HttpContext, ct)) return Results.NotFound();
+            var r = await AnalyticsEndpoints.WindowAsync(req, time, scope, ct);
+            if (r.Bad is not null) return r.Bad;
+            var w = r.Window!;
+            if (w.GroupBy.Count > 0 && !info.Grouped) return AnalyticsEndpoints.Bad($"groupBy applies to the executive metrics M16 to M24; {info.Id} is not grouped");
+            var rows = await svc.RunAsync(info.Id, w, ct);
+            var table = new ReleaseMgmt.Infrastructure.Exchange.GridTable(info.Id, info.Title, [.. info.Columns.Select(Header)], [.. info.Columns.Select(_ => false)], [.. rows.Select(CsvCells)], rows.Count, false);
+            req.HttpContext.Response.Headers.CacheControl = "no-store";
+            return Results.File(ReleaseMgmt.Infrastructure.Exchange.GridFiles.ToCsv(table), "text/csv; charset=utf-8", $"analytics-{info.Id.ToLowerInvariant()}-{(info.Snapshot ? "asof-" + w.ToText : w.FromText + "_" + w.ToText)}.csv");
+        }).RequireAuthorization(Policies.Read);
+
         // REOS-141 (G19): every metric in one workbook. A literal segment, so it never collides with /analytics/{metric}.
         api.MapGet("/analytics/xlsx", async (HttpRequest req, AnalyticsService svc, TimeProvider time, DisplayClock clock, AnalyticsScope scope, IDbContextFactory<ReleaseDbContext> dbf, CancellationToken ct) =>
         {
@@ -47,7 +64,7 @@ public static class AnalyticsExportEndpoints
             if (r.Bad is not null) return r.Bad;
             var w = r.Window!;
             var results = new List<(MetricInfo Info, IReadOnlyList<object> Rows)>();
-            foreach (var info in AnalyticsService.Catalog) results.Add((info, await svc.RunAsync(info.Id, w, ct)));
+            foreach (var info in AnalyticsService.Visible(await AnalyticsEndpoints.CabOnAsync(req.HttpContext, ct))) results.Add((info, await svc.RunAsync(info.Id, w, ct)));
             await using var db = await dbf.CreateDbContextAsync(ct);
             var workspace = await WorkspaceTextAsync(db, req, r, ct);
             var releases = r.Workspaces.Count == 1 ? await ReleaseFacts.LoadAsync(db, null, ct) : null;
@@ -85,6 +102,16 @@ public static class AnalyticsExportEndpoints
     /// <summary>REOS-116: the name of the release type the window is limited to (the id when it no longer exists), or null when it is not limited.</summary>
     private static async Task<string?> TypeNameAsync(ReleaseDbContext db, AnalyticsWindow w, CancellationToken ct) =>
         w.ReleaseTypeId is null ? null : await db.Set<ReleaseTypes>().AsNoTracking().Where(x => x.Id == w.ReleaseTypeId).Select(x => x.Name).SingleOrDefaultAsync(ct) ?? w.ReleaseTypeId;
+
+    /// <summary>One row as CSV cells in column order: null is empty, numbers are written with the invariant culture.</summary>
+    private static string[] CsvCells(object row) =>
+        [.. JsonSerializer.SerializeToElement(row).EnumerateObject().Select(p => p.Value.ValueKind switch
+        {
+            JsonValueKind.Null => "",
+            JsonValueKind.String => p.Value.GetString() ?? "",
+            JsonValueKind.Number => p.Value.GetDouble().ToString("0.##########", System.Globalization.CultureInfo.InvariantCulture),
+            _ => p.Value.GetRawText(),
+        })];
 
     private static bool HasTitle(MetricInfo info) => info.Columns.Any(c => c.Name == "Title");
 

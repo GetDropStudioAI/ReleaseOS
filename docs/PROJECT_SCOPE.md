@@ -45,7 +45,7 @@ Enforced by ASP.NET authorization policies on every endpoint; the database backs
 | ITSM | Jira + ServiceNow read-only polling, per-link state, mismatch rules, Sync Health | Write-back, inbound webhooks |
 | Comms | Template library, per-train copies, T-minus schedule, token hydration, copy / `mailto:` / allowlisted Teams-Slack webhooks, dispatch log | SMTP, scheduled auto-send |
 | Calendar | Month/week across trains + freeze windows, each release's type, version chain and client dates, filtered by type and client segment; ICS feeds | Environment booking |
-| Analytics | 24 metrics (§8): 15 per workspace, 9 executive across the person's workspaces (REOS-121); analytics screen with VP and Director views; per-train scorecard; portfolio PDF | Ad hoc report builder |
+| Analytics | 24 metrics (§8): 15 per workspace, 9 executive across the person's workspaces (REOS-121); analytics screen with VP and Director views; per-train scorecard; portfolio PDF. With the CAB module on, four more (M25 to M28: change lead time, approval time, emergency share, change failure rate by type) under a Change advisory tab, and the CAB minutes PDF (REOS-181) | Ad hoc report builder |
 | Import/export | CSV import (9 kinds), CSV+XLSX export of every grid, 4 PDFs, ICS | Excel import |
 | Session | Per-tab UI state, autosaved drafts, deep links | Co-editing |
 | Admin and support screens | Users, teams, holidays, webhooks, connectors, train templates, comm library, audit viewer, notifications inbox, My work, calendar (see `UI.md`, no mockups) | — |

@@ -355,7 +355,8 @@ def expand(q):
     return re.sub(r"\{\{(\w+)\}\}", lambda m: FRAGMENTS[m.group(1)], q)
 for i in range(1, len(blocks), 3): blocks[i+2] = expand(blocks[i+2])
 CLASSIC = [i for i in range(1, len(blocks), 3) if int(blocks[i].split()[0][1:]) <= 15]   # M1..M15: the metrics of one workspace without grouping, whose results the fixture has always held
-EXEC = [i for i in range(1, len(blocks), 3) if int(blocks[i].split()[0][1:]) > 15]       # M16..M24 (REOS-121)
+EXEC = [i for i in range(1, len(blocks), 3) if 15 < int(blocks[i].split()[0][1:]) <= 24]   # M16..M24 (REOS-121)
+CAB = [i for i in range(1, len(blocks), 3) if int(blocks[i].split()[0][1:]) > 24]          # M25..M28 (REOS-181): the CAB module's metrics, on change requests; they read only workspaces where the module is on
 expected = {"params": PARAMS, "metrics": {}}
 for i in CLASSIC:
     title, name, q = blocks[i], blocks[i+1], blocks[i+2].strip().rstrip(';')
@@ -517,6 +518,104 @@ for name in [blocks[i+1] for i in EXEC]:
     if not whole[name]["rows"]: problems.append(f"{name}: the portfolio scenario gives it no rows")
 print("\nexecutive metrics:", "every figure agrees with the records it summarises" if not problems else problems)
 if problems: sys.exit(1)
+
+
+# REOS-181: the CAB metrics M25..M28. The seeded history has no change requests, so a scenario goes into a COPY of the database (the fixture seed.db stays as it is; the .NET tests
+# make their own changes through the API and cross-check the metrics against the lists). Twelve changes in the default workspace, raised, submitted, decided and implemented through the real
+# triggers, linked to releases that closed Successful, Unsuccessful or were aborted; a second workspace with the module OFF and a Cancelled change that must not show.
+cabdb = sqlite3.connect(":memory:"); db.backup(cabdb); cabdb.execute("PRAGMA foreign_keys=ON")
+def day(n, h=9): return iso(dt.datetime(2026, 5, 4) + dt.timedelta(days=n, hours=h))
+trains = {k: [r[0] for r in cabdb.execute(q)] for k, q in {
+    "ok": "SELECT Id FROM ReleaseTrains WHERE WorkspaceId='default' AND CurrentStatus='Complete' AND CloseCode='Successful' ORDER BY Id",
+    "bad": "SELECT Id FROM ReleaseTrains WHERE WorkspaceId='default' AND CurrentStatus='Complete' AND CloseCode='Unsuccessful' ORDER BY Id",
+    "aborted": "SELECT Id FROM ReleaseTrains WHERE WorkspaceId='default' AND CurrentStatus='Aborted' ORDER BY Id",
+    "open": "SELECT Id FROM ReleaseTrains WHERE WorkspaceId='default' AND CurrentStatus NOT IN ('Complete','Aborted') ORDER BY Id"}.items()}
+if not trains["aborted"] and trains["open"]:   # the seeded history aborts nothing: abort one open release in this copy (through the trigger rules) so the failure metric sees both ways a release fails
+    ab = trains["open"][0]
+    cabdb.execute("UPDATE ReleaseTrains SET CurrentStatus='Aborted', ActualEndAt=?, UpdatedAt=?, LastChangedByUserId='rte' WHERE Id=?", (day(20), day(20), ab))
+    trains["aborted"] = [ab]; trains["open"] = trains["open"][1:]
+print("  CAB scenario releases:", {k: len(v) for k, v in trains.items()})
+cabdb.execute("INSERT INTO Workspaces(Id,Name,Slug,CreatedAt) VALUES('w-nocab','No CAB','nocab',?)", (AS_OF,))
+cabdb.execute("INSERT INTO WorkspaceMembers(WorkspaceId,UserId,Role,AddedAt) VALUES('w-nocab','rm','ReleaseManager',?)", (AS_OF,))
+cabdb.execute("INSERT INTO WorkspaceModules(WorkspaceId,ModuleKey,Enabled,EnabledByUserId,EnabledAt) VALUES('default','cab',1,'rm',?)", (AS_OF,))
+# (id, type, created day, submit +h, decision (Approved|Rejected|None), decide +h, implement +h from created, release outcome key, requester, status at the end)
+SPEC = [
+    ("a1", "Standard", 0, 1, "Approved", 5, 30, "ok"), ("a2", "Standard", 3, 2, "Approved", 8, 50, "ok"), ("a3", "Standard", 6, 1, "Approved", 3, 20, "bad"),
+    ("n1", "Normal", 1, 3, "Approved", 27, 120, "ok"), ("n2", "Normal", 4, 4, "Approved", 52, 200, "ok"), ("n3", "Normal", 8, 2, "Approved", 30, 96, "bad"),
+    ("n4", "Normal", 9, 5, "Approved", 100, 310, "aborted"), ("n5", "Normal", 12, 3, "Rejected", 20, None, None), ("n6", "Normal", 13, 2, None, None, None, None),
+    ("e1", "Emergency", 5, 1, None, None, 4, "bad"), ("e2", "Emergency", 10, 1, None, None, 6, "ok"), ("e3", "Normal", 14, 2, "Approved", 40, 70, None),
+]
+used = {"ok": 0, "bad": 0, "aborted": 0}
+for cid, typ, d0, sub, dec, dh, imp, outcome in SPEC:
+    created = day(d0, 8); req = "rte"
+    train = None
+    if outcome:
+        train = trains[outcome][used[outcome] % len(trains[outcome])]; used[outcome] += 1   # several changes may ship in one release
+    cabdb.execute("INSERT INTO ChangeRequests(Id,WorkspaceId,ChangeKey,Title,ChangeType,RequestedByUserId,CreatedByUserId,ReleaseTrainId,CreatedAt) VALUES(?,?,?,?,?,?,?,?,?)",
+                  (cid, "default", "CHG-" + cid, "Change " + cid, typ, req, req, train, created))
+    t_sub = day(d0, 8 + sub)
+    cabdb.execute("UPDATE ChangeRequests SET Status='Submitted', SubmittedAt=?, LastChangedByUserId=? WHERE Id=?", (t_sub, req, cid))
+    if dec:
+        t_dec = iso(dt.datetime.strptime(t_sub, '%Y-%m-%dT%H:%M:%SZ') + dt.timedelta(hours=dh))
+        cabdb.execute("INSERT INTO CabDecisions(Id,ChangeRequestId,Decision,DecidedByUserId,DecidedAt) VALUES(?,?,?,?,?)", ("d-" + cid, cid, dec, "gov1", t_dec))
+        cabdb.execute("UPDATE ChangeRequests SET Status=?, DecidedByUserId='gov1', DecidedAt=?, LastChangedByUserId='gov1' WHERE Id=?", (dec, t_dec, cid))
+    if imp:
+        t_imp = iso(dt.datetime.strptime(created, '%Y-%m-%dT%H:%M:%SZ') + dt.timedelta(hours=imp))
+        cabdb.execute("UPDATE ChangeRequests SET Status='Implemented', ImplementedAt=?, LastChangedByUserId=? WHERE Id=?", (t_imp, req, cid))
+cabdb.execute("INSERT INTO ChangeRequests(Id,WorkspaceId,ChangeKey,Title,ChangeType,RequestedByUserId,CreatedByUserId,CreatedAt) VALUES('x1','default','CHG-x1','Cancelled','Emergency','rte','rte',?)", (day(11),))
+cabdb.execute("UPDATE ChangeRequests SET Status='Submitted', SubmittedAt=?, LastChangedByUserId='rte' WHERE Id='x1'", (day(11),))
+cabdb.execute("UPDATE ChangeRequests SET Status='Cancelled', LastChangedByUserId='rte' WHERE Id='x1'")
+cabdb.execute("INSERT INTO ChangeRequests(Id,WorkspaceId,ChangeKey,Title,ChangeType,RequestedByUserId,CreatedByUserId,CreatedAt) VALUES('o1','w-nocab','CHG-o1','Module off','Emergency','rm','rm',?)", (day(2),))
+cabdb.execute("UPDATE ChangeRequests SET Status='Submitted', SubmittedAt=?, LastChangedByUserId='rm' WHERE Id='o1'", (day(2),))
+cabdb.execute("UPDATE ChangeRequests SET Status='Implemented', ImplementedAt=?, LastChangedByUserId='rm' WHERE Id='o1'", (day(3),))
+cabdb.commit()
+def run_cab(wss, only=None, params=None):
+    out = {}
+    pr = {**BIND, "ws": json.dumps(wss), **(params or {})}
+    for i in CAB:
+        name, q = blocks[i+1], blocks[i+2].strip().rstrip(';')
+        if only and name not in only: continue
+        cur = cabdb.execute(q, {k: v for k, v in pr.items() if ':'+k in q})
+        out[name] = {"key": blocks[i].split()[0], "columns": [c[0] for c in cur.description], "rows": [list(r) for r in cur.fetchall()]}
+    return out
+cabm = run_cab(["default"])
+expected["cab"] = {"params": {"from": PARAMS["from"], "to": PARAMS["to"], "now": AS_OF}, "scenario": "twelve changes in a copy of the seeded database; see seed_and_query.py", "metrics": cabm}
+print("\nCAB metrics (REOS-181)")
+for name, m in cabm.items(): print(f"  {m['key']} {name}: {len(m['rows'])} rows", m["columns"]); [print("     ", r) for r in m["rows"]]
+cab_problems = []
+def cq(sql): return cabdb.execute(sql).fetchone()[0] or 0
+ck = lambda what, got, want: cab_problems.append(f"{what}: metric says {got}, the records say {want}") if got != want else None
+rw = lambda name: {r[0]: r for r in cabm[name]["rows"]}
+F, T = PARAMS["from"], PARAMS["to"]
+for typ in ("Standard", "Normal", "Emergency"):
+    ck(f"M25 {typ} changes", rw("change_lead_time").get(typ, [None, 0])[1], cq(f"SELECT count(*) FROM ChangeRequests WHERE WorkspaceId='default' AND ChangeType='{typ}' AND ImplementedAt IS NOT NULL AND date(ImplementedAt) BETWEEN '{F}' AND '{T}'"))
+    ck(f"M26 {typ} decided", rw("change_approval_time").get(typ, [None, 0])[1], cq(f"SELECT count(*) FROM ChangeRequests WHERE WorkspaceId='default' AND ChangeType='{typ}' AND DecidedAt IS NOT NULL AND SubmittedAt IS NOT NULL AND date(DecidedAt) BETWEEN '{F}' AND '{T}'"))
+    ck(f"M28 {typ} implemented", rw("change_failure_by_type").get(typ, [None, 0])[1], cq(f"SELECT count(*) FROM ChangeRequests WHERE WorkspaceId='default' AND ChangeType='{typ}' AND ImplementedAt IS NOT NULL AND date(ImplementedAt) BETWEEN '{F}' AND '{T}'"))
+ck("M25 All changes", rw("change_lead_time")["All"][1], cq(f"SELECT count(*) FROM ChangeRequests WHERE WorkspaceId='default' AND ImplementedAt IS NOT NULL AND date(ImplementedAt) BETWEEN '{F}' AND '{T}'"))
+ck("M25 types add up to All", sum(r[1] for r in cabm["change_lead_time"]["rows"] if r[0] != "All"), rw("change_lead_time")["All"][1])
+ck("M26 types add up to All", sum(r[1] for r in cabm["change_approval_time"]["rows"] if r[0] != "All"), rw("change_approval_time")["All"][1])
+# lead time and approval time by hand: the median of the hours between the two stamps, counted a different way (sorted in Python)
+def hours(sql): return sorted(r[0] for r in cabdb.execute(sql))
+for name, sql in [("change_lead_time", "SELECT (julianday(ImplementedAt)-julianday(CreatedAt))*24 FROM ChangeRequests WHERE WorkspaceId='default' AND ImplementedAt IS NOT NULL AND date(ImplementedAt) BETWEEN '%s' AND '%s'" % (F, T)),
+                  ("change_approval_time", "SELECT (julianday(DecidedAt)-julianday(SubmittedAt))*24 FROM ChangeRequests WHERE WorkspaceId='default' AND DecidedAt IS NOT NULL AND date(DecidedAt) BETWEEN '%s' AND '%s'" % (F, T))]:
+    h = hours(sql); n = len(h)
+    ck(f"{name} median", rw(name)["All"][2], round(h[(n + 1) // 2 - 1], 1)); ck(f"{name} max", rw(name)["All"][4], round(h[-1], 1))
+    ck(f"{name} p90", rw(name)["All"][3], round(h[max(1, int(0.9 * n + 0.999)) - 1], 1))
+es = cabm["emergency_share"]["rows"][0]
+ck("M27 changes", es[0], cq(f"SELECT count(*) FROM ChangeRequests WHERE WorkspaceId='default' AND Status<>'Cancelled' AND date(CreatedAt) BETWEEN '{F}' AND '{T}'"))
+ck("M27 emergency", es[3], cq(f"SELECT count(*) FROM ChangeRequests WHERE WorkspaceId='default' AND Status<>'Cancelled' AND ChangeType='Emergency' AND date(CreatedAt) BETWEEN '{F}' AND '{T}'"))
+ck("M27 types add up", es[1] + es[2] + es[3], es[0]); ck("M27 percent", es[4], round(100.0 * es[3] / es[0], 1))
+fl = rw("change_failure_by_type")["All"]
+ck("M28 measured", fl[2], cq(f"SELECT count(*) FROM ChangeRequests c JOIN ReleaseTrains t ON t.Id=c.ReleaseTrainId WHERE c.WorkspaceId='default' AND c.ImplementedAt IS NOT NULL AND t.CurrentStatus IN ('Complete','Aborted') AND date(c.ImplementedAt) BETWEEN '{F}' AND '{T}'"))
+ck("M28 failed", fl[3], cq(f"SELECT count(*) FROM ChangeRequests c JOIN ReleaseTrains t ON t.Id=c.ReleaseTrainId WHERE c.WorkspaceId='default' AND c.ImplementedAt IS NOT NULL AND (t.CurrentStatus='Aborted' OR t.CloseCode='Unsuccessful') AND date(c.ImplementedAt) BETWEEN '{F}' AND '{T}'"))
+ck("M28 types add up", sum(r[3] for r in cabm["change_failure_by_type"]["rows"] if r[0] != "All"), fl[3])
+# the module being off, or the workspace not being asked for, gives nothing; a cancelled change is never counted
+off = run_cab(["w-nocab"]); ck("module off: M25 rows", len(off["change_lead_time"]["rows"]), 0); ck("module off: M28 rows", len(off["change_failure_by_type"]["rows"]), 0)
+ck("module off: M27 changes", off["emergency_share"]["rows"][0][0], 0)
+cabdb.execute("UPDATE WorkspaceModules SET Enabled=0, EnabledByUserId=NULL, EnabledAt=NULL WHERE WorkspaceId='default'"); 
+gone = run_cab(["default"]); ck("switched off: M27 changes", gone["emergency_share"]["rows"][0][0], 0); ck("switched off: M28 implemented", gone["change_failure_by_type"]["rows"][0][1] if gone["change_failure_by_type"]["rows"] else 0, 0)
+print("CAB metrics:", "every figure agrees with the records it summarises" if not cab_problems else cab_problems)
+if cab_problems: sys.exit(1)
 
 if "--write" in sys.argv:
     os.makedirs(FIX, exist_ok=True)

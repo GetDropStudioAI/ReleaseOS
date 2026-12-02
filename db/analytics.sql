@@ -379,3 +379,70 @@ SELECT {{keycols}}, count(*) AS reviews, sum(due IS NOT NULL) AS with_due_date, 
        sum(actions) AS actions, sum(actions_done) AS actions_done, sum(actions_overdue) AS actions_overdue
 FROM p GROUP BY {{keycols}}
 ORDER BY quarter, workspace, team, release_type, version, segment;
+
+-- M25 Change lead time — a change request from raised to implemented, per change type, median and p90 (hours). CAB module (REOS-181): reads only workspaces where the module is on
+-- name: change_lead_time
+WITH chg AS (
+  SELECT c.ChangeType AS change_type, (julianday(c.ImplementedAt) - julianday(c.CreatedAt)) * 24.0 AS hours
+  FROM ChangeRequests c
+  WHERE c.WorkspaceId IN (SELECT value FROM json_each(:ws))
+    AND EXISTS (SELECT 1 FROM WorkspaceModules m WHERE m.WorkspaceId = c.WorkspaceId AND m.ModuleKey = 'cab' AND m.Enabled = 1)
+    AND c.ImplementedAt IS NOT NULL AND date(c.ImplementedAt) BETWEEN :from AND :to
+), grp AS (
+  SELECT change_type, hours, 0 AS ord FROM chg UNION ALL SELECT 'All', hours, 1 FROM chg
+), ranked AS (
+  SELECT change_type, ord, hours, row_number() OVER (PARTITION BY change_type ORDER BY hours) AS rn, count(*) OVER (PARTITION BY change_type) AS n FROM grp
+)
+SELECT change_type, n AS changes,
+       round(max(CASE WHEN rn = (n + 1) / 2 THEN hours END), 1) AS median_h,
+       round(max(CASE WHEN rn = max(1, CAST(0.9 * n + 0.999 AS INTEGER)) THEN hours END), 1) AS p90_h,
+       round(max(hours), 1) AS max_h
+FROM ranked GROUP BY change_type, ord
+ORDER BY ord, CASE change_type WHEN 'Standard' THEN 1 WHEN 'Normal' THEN 2 WHEN 'Emergency' THEN 3 ELSE 4 END;
+
+-- M26 Change approval time — a change request from submitted to the decision that approved or rejected it, per change type, median and p90 (hours). CAB module (REOS-181)
+-- name: change_approval_time
+WITH chg AS (
+  SELECT c.ChangeType AS change_type, (julianday(c.DecidedAt) - julianday(c.SubmittedAt)) * 24.0 AS hours
+  FROM ChangeRequests c
+  WHERE c.WorkspaceId IN (SELECT value FROM json_each(:ws))
+    AND EXISTS (SELECT 1 FROM WorkspaceModules m WHERE m.WorkspaceId = c.WorkspaceId AND m.ModuleKey = 'cab' AND m.Enabled = 1)
+    AND c.SubmittedAt IS NOT NULL AND c.DecidedAt IS NOT NULL AND date(c.DecidedAt) BETWEEN :from AND :to
+), grp AS (
+  SELECT change_type, hours, 0 AS ord FROM chg UNION ALL SELECT 'All', hours, 1 FROM chg
+), ranked AS (
+  SELECT change_type, ord, hours, row_number() OVER (PARTITION BY change_type ORDER BY hours) AS rn, count(*) OVER (PARTITION BY change_type) AS n FROM grp
+)
+SELECT change_type, n AS decided,
+       round(max(CASE WHEN rn = (n + 1) / 2 THEN hours END), 1) AS median_h,
+       round(max(CASE WHEN rn = max(1, CAST(0.9 * n + 0.999 AS INTEGER)) THEN hours END), 1) AS p90_h,
+       round(max(hours), 1) AS max_h
+FROM ranked GROUP BY change_type, ord
+ORDER BY ord, CASE change_type WHEN 'Standard' THEN 1 WHEN 'Normal' THEN 2 WHEN 'Emergency' THEN 3 ELSE 4 END;
+
+-- M27 Emergency share — of the change requests raised in the period (Cancelled ones not counted), how many were Emergency. CAB module (REOS-181)
+-- name: emergency_share
+SELECT count(*) AS changes, coalesce(sum(c.ChangeType = 'Standard'), 0) AS standard, coalesce(sum(c.ChangeType = 'Normal'), 0) AS normal, coalesce(sum(c.ChangeType = 'Emergency'), 0) AS emergency,
+       round(100.0 * sum(c.ChangeType = 'Emergency') / count(*), 1) AS emergency_pct
+FROM ChangeRequests c
+WHERE c.WorkspaceId IN (SELECT value FROM json_each(:ws))
+  AND EXISTS (SELECT 1 FROM WorkspaceModules m WHERE m.WorkspaceId = c.WorkspaceId AND m.ModuleKey = 'cab' AND m.Enabled = 1)
+  AND c.Status <> 'Cancelled' AND date(c.CreatedAt) BETWEEN :from AND :to;
+
+-- M28 Change failure rate by type — changes implemented in the period whose linked release has ended; failed = that release closed Unsuccessful or was aborted (the rule REOS-176's prior-failure check uses). Changes with no release, or whose release has not ended, are not counted as measured. CAB module (REOS-181)
+-- name: change_failure_by_type
+WITH chg AS (
+  SELECT c.ChangeType AS change_type,
+         CASE WHEN t.Id IS NOT NULL AND t.CurrentStatus IN ('Complete', 'Aborted') THEN 1 ELSE 0 END AS measured,
+         CASE WHEN t.CurrentStatus = 'Aborted' OR t.CloseCode = 'Unsuccessful' THEN 1 ELSE 0 END AS failed
+  FROM ChangeRequests c LEFT JOIN ReleaseTrains t ON t.Id = c.ReleaseTrainId
+  WHERE c.WorkspaceId IN (SELECT value FROM json_each(:ws))
+    AND EXISTS (SELECT 1 FROM WorkspaceModules m WHERE m.WorkspaceId = c.WorkspaceId AND m.ModuleKey = 'cab' AND m.Enabled = 1)
+    AND c.ImplementedAt IS NOT NULL AND date(c.ImplementedAt) BETWEEN :from AND :to
+), grp AS (
+  SELECT change_type, measured, failed, 0 AS ord FROM chg UNION ALL SELECT 'All', measured, failed, 1 FROM chg
+)
+SELECT change_type, count(*) AS implemented, sum(measured) AS measured, sum(measured * failed) AS failed,
+       round(100.0 * sum(measured * failed) / nullif(sum(measured), 0), 1) AS change_fail_pct
+FROM grp GROUP BY change_type, ord
+ORDER BY ord, CASE change_type WHEN 'Standard' THEN 1 WHEN 'Normal' THEN 2 WHEN 'Emergency' THEN 3 ELSE 4 END;

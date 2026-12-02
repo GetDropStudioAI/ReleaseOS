@@ -4,9 +4,11 @@
  */
 import { fmt, type Metric, type Rec } from './analyticsFindings.ts'
 
-export type AnalyticsView = 'ops' | 'vp' | 'director'
+export type AnalyticsView = 'ops' | 'vp' | 'director' | 'cab'
 export const VIEWS: { id: AnalyticsView; label: string }[] = [{ id: 'ops', label: 'Operations' }, { id: 'vp', label: 'VP' }, { id: 'director', label: 'Director' }]
-export const parseView = (s: string | null | undefined): AnalyticsView => (s === 'vp' || s === 'director' ? s : 'ops')
+/** REOS-181 (D56): the CAB module's tab. It is offered only when GET /analytics lists M25 (the module is on in this workspace); with the module off it does not exist. */
+export const CAB_VIEW: { id: AnalyticsView; label: string } = { id: 'cab', label: 'Change advisory' }
+export const parseView = (s: string | null | undefined): AnalyticsView => (s === 'vp' || s === 'director' || s === 'cab' ? s : 'ops')
 
 export interface ScopeWorkspace { id: string; slug: string; name: string; role: string; current: boolean }
 export interface Scope { workspaces: ScopeWorkspace[]; dimensions: string[]; fiscalYearStartMonth: number; quarters: 'calendar' | 'fiscal' }
@@ -15,7 +17,7 @@ export interface Scope { workspaces: ScopeWorkspace[]; dimensions: string[]; fis
 export type WorkspaceChoice = string
 
 /** What a view starts with: Operations reads the current workspace, the executive views read every workspace the person belongs to (D49). */
-export const defaultChoice = (view: AnalyticsView): WorkspaceChoice => (view === 'ops' ? '' : 'all')
+export const defaultChoice = (view: AnalyticsView): WorkspaceChoice => (view === 'ops' || view === 'cab' ? '' : 'all')
 export const defaultGroup = (view: AnalyticsView): string => (view === 'vp' ? 'workspace,quarter' : view === 'director' ? 'team,type' : '')
 
 /** The grouping choices, as words. A value is the comma-separated `groupBy` the API takes; '' = one row per measure (the portfolio total). */
@@ -93,8 +95,9 @@ const HEADERS: Record<string, string> = {
   median_lead_days: 'Median lead (d)', p90_lead_days: '90th pct lead (d)', deployments: 'Deployments', successful: 'Successful', failed: 'Failed', rolled_back: 'Rolled back', success_pct: 'Success %',
   breaches: 'Breaches', availability_breaches: 'Availability breaches', reviews: 'Reviews', with_due_date: 'With due date', held: 'Held', held_by_due: 'Held by due date', overdue: 'Overdue',
   actions: 'Actions', actions_done: 'Actions done', actions_overdue: 'Actions overdue',
+  change_type: 'Change type', changes: 'Changes', max_h: 'Longest (h)', decided: 'Decided', standard: 'Standard', normal: 'Normal', emergency: 'Emergency', emergency_pct: 'Emergency %', implemented: 'Implemented',
 }
-const TEXT_MEASURES = new Set(['track', 'exception', 'step', 'reason', 'risk_tier'])
+const TEXT_MEASURES = new Set(['track', 'exception', 'step', 'reason', 'risk_tier', 'change_type'])
 export const NONE = '—'
 
 export interface ExecTable { headers: string[]; rows: string[][]; numeric: boolean[]; csvHeaders: string[] }
@@ -169,6 +172,25 @@ export function vpHeadlines(t: { M17?: Rec[]; M16?: Rec[]; M18?: Rec[]; M21?: Re
 }
 
 /** The Director's five figures from the ungrouped responses (M22, M9 blockers, M20 moves, M24 reviews). */
+/** REOS-181: the four headline figures of the CAB tab, from the "All" rows of M25, M26 and M28 and the single row of M27. */
+export function cabHeadlines(t: { M25?: Rec[]; M26?: Rec[]; M27?: Rec[]; M28?: Rec[] }): ExecHeadline[] {
+  const H = (key: string, label: string, value: string, sub: string, tone: ExecHeadline['tone'] = 'none'): ExecHeadline => ({ key, label, value, sub, tone })
+  const all = (rs?: Rec[]) => rs?.find(r => r.change_type === 'All')
+  const hours = (key: string, label: string, rs: Rec[] | undefined, n: string, what: string) => {
+    const r = all(rs)
+    return !rs ? H(key, label, NONE, 'Not loaded') : r && typeof r.median_h === 'number' ? H(key, label, `${fmt(r.median_h)} h`, `median of ${num(r[n])} ${what}`) : H(key, label, NONE, `No ${what} in this period`)
+  }
+  const e = t.M27?.[0], f = all(t.M28)
+  return [
+    hours('change-lead', 'Change lead time', t.M25, 'changes', 'implemented changes'),
+    hours('change-approval', 'Approval time', t.M26, 'decided', 'decided changes'),
+    !t.M27 ? H('emergency-share', 'Emergency share', NONE, 'Not loaded') : e && num(e.changes) > 0 && typeof e.emergency_pct === 'number'
+      ? H('emergency-share', 'Emergency share', `${fmt(e.emergency_pct)}%`, `${num(e.emergency)} of ${num(e.changes)} changes raised`, toneByCeiling(e.emergency_pct, 10, 25)) : H('emergency-share', 'Emergency share', NONE, 'No change raised in this period'),
+    !t.M28 ? H('change-failure', 'Change failure rate', NONE, 'Not loaded') : f && typeof f.change_fail_pct === 'number'
+      ? H('change-failure', 'Change failure rate', `${fmt(f.change_fail_pct)}%`, `${num(f.failed)} of ${num(f.measured)} measured changes`, toneByCeiling(f.change_fail_pct, 10, 20)) : H('change-failure', 'Change failure rate', NONE, 'No implemented change with a finished release'),
+  ]
+}
+
 export function directorHeadlines(t: { M22?: Rec[]; M9?: Rec[]; M20?: Rec[]; M24?: Rec[]; M19?: Rec[] }): ExecHeadline[] {
   const H = (key: string, label: string, value: string, sub: string, tone: ExecHeadline['tone'] = 'none'): ExecHeadline => ({ key, label, value, sub, tone })
   const done = t.M22 ? sum(t.M22, 'completed') : null

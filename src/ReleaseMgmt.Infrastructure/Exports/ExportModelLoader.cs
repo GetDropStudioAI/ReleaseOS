@@ -132,6 +132,20 @@ public sealed class ExportModelLoader(IDbContextFactory<ReleaseDbContext> dbf, A
         }
         var issues = (await db.Set<KnownIssues>().AsNoTracking().Where(k => k.ReleaseTrainId == trainId).OrderBy(k => k.RaisedAt).ToListAsync(ct))
             .Select(k => new KnownIssueRow(k.Title, k.Severity, k.Status, k.RaisedAt, k.ResolvedAt, k.ExternalKey)).ToList();
+        // REOS-181 (D56): the change requests linked to the train and their CAB decisions, only while the CAB module is on in the train's workspace (read in the same snapshot)
+        List<CabPackChange>? cab = null;
+        if (await db.Set<WorkspaceModules>().IgnoreQueryFilters().AsNoTracking().AnyAsync(x => x.WorkspaceId == t.WorkspaceId && x.ModuleKey == ModuleKeys.Cab && x.Enabled, ct))
+        {
+            var crs = await db.Set<ChangeRequests>().AsNoTracking().Where(x => x.ReleaseTrainId == trainId).OrderBy(x => x.ChangeKey).ThenBy(x => x.Id).ToListAsync(ct);
+            var crIds = crs.Select(x => x.Id).ToList();
+            var cds = await db.Set<CabDecisions>().AsNoTracking().Where(d => crIds.Contains(d.ChangeRequestId)).OrderBy(d => d.DecidedAt).ThenBy(d => d.Id).ToListAsync(ct);
+            var meetingIds = cds.Where(d => d.MeetingId != null).Select(d => d.MeetingId!).Distinct().ToList();
+            var meetingTitles = await db.Set<CabMeetings>().AsNoTracking().Where(mm => meetingIds.Contains(mm.Id)).ToDictionaryAsync(mm => mm.Id, mm => mm.Title, ct);
+            cab = [.. crs.Select(x => new CabPackChange(x.Id, x.ChangeKey, x.Title, x.ChangeType, x.Status, x.RiskLevel, Name(x.RequestedByUserId) ?? x.RequestedByUserId, x.CreatedAt, x.SubmittedAt, x.DecidedAt,
+                x.ImplementedAt, x.ClosedAt, x.PlannedStartAt, x.PlannedEndAt, x.RollbackNote,
+                [.. cds.Where(d => d.ChangeRequestId == x.Id).Select(d => new CabPackDecision(d.Decision, Name(d.DecidedByUserId) ?? d.DecidedByUserId, d.DecidedAt, d.Rationale, d.Retroactive,
+                    d.MeetingId is { } mid ? meetingTitles.GetValueOrDefault(mid) : null))]))];
+        }
         await tx.CommitAsync(ct);   // read-only: ends the snapshot
 
         // Audit extract: the most recent options.AuditRowLimit events for the train, printed oldest first. The count says how many exist.
@@ -150,7 +164,11 @@ public sealed class ExportModelLoader(IDbContextFactory<ReleaseDbContext> dbf, A
             cis, win is null ? null : new WindowInfo(win.StartsAt, win.EndsAt), productRows.Select(p => new ProductRow(p.ProductName, p.VersionTag, p.ProjectCode)).ToList(),
             gates, transRows, waivers, overrides, escalations, decisions, blockers, steps, runs, attachments, lines, total,
             comms.Select(c => new CommRow(c.TemplateType, c.Audience, c.Channel, c.Outcome, c.IsRehearsal, Name(c.DispatchedByUserId) ?? "?", c.DispatchedAt)).ToList(),
-            b is null ? null : new BaselineInfo(b.CapturedAt, b.PlannedReleaseDate, ParseBaselineProducts(b.SnapshotJson)), pirInfo, issues);
+            b is null ? null : new BaselineInfo(b.CapturedAt, b.PlannedReleaseDate, ParseBaselineProducts(b.SnapshotJson)), pirInfo, issues)
+        {
+            Cab = cab,
+            CabFiles = cab is null ? [] : CabPackFiles.Build(cab),
+        };
     }
 
     private static string? Short(string? json)

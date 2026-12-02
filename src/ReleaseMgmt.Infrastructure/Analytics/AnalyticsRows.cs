@@ -32,3 +32,9 @@ public sealed record M23Row(string Workspace, string Team, string ReleaseType, s
     long? Breaches, long? AvailabilityBreaches);
 public sealed record M24Row(string Workspace, string Team, string ReleaseType, string Version, string Segment, string Quarter, long Reviews, long? WithDueDate, long? Held, long? HeldByDue, long? Overdue,
     long? Actions, long? ActionsDone, long? ActionsOverdue);
+
+// REOS-181: the CAB module's metrics (M25..M28); one row per change type and an "All" row, except M27, which is one row.
+public sealed record M25Row(string ChangeType, long Changes, double? MedianH, double? P90H, double? MaxH);
+public sealed record M26Row(string ChangeType, long Decided, double? MedianH, double? P90H, double? MaxH);
+public sealed record M27Row(long Changes, long Standard, long Normal, long Emergency, double? EmergencyPct);
+public sealed record M28Row(string ChangeType, long Implemented, long Measured, long Failed, double? ChangeFailPct);

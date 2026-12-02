@@ -6,7 +6,7 @@ import { download, exportName, presetRange, svgWithTitle, toCsv, typeParam, work
 import { listReleaseTypes } from './mgmt/releaseTypesApi.ts'
 import { sortTypes, type ReleaseTypeRow } from './mgmt/releaseTypesLogic.ts'
 import { dueText } from './shell/approvalsApi.ts'
-import { chosenWorkspaces, defaultChoice, defaultGroup, execQuery, groupingsFor, parseView, portfolioPdfName, portfolioPdfUrl, quarterBasis, scopeHeading, VIEWS, type AnalyticsView, type Scope, type WorkspaceChoice } from './analyticsExecutive.ts'
+import { chosenWorkspaces, defaultChoice, defaultGroup, execQuery, groupingsFor, parseView, portfolioPdfName, portfolioPdfUrl, quarterBasis, scopeHeading, CAB_VIEW, VIEWS, type AnalyticsView, type Scope, type WorkspaceChoice } from './analyticsExecutive.ts'
 import { Button, ErrorState, FilterSelect, LoadingState, MetricCard, Notice, PageHeading, Panel, TabPanel, Tabs, type Tone } from './ui'
 import './analytics.css'
 import { announce } from './announce'
@@ -81,6 +81,9 @@ export default function AnalyticsScreen(_props: { me: Me }) {
   const [applied, setApplied] = useState({ from: '', to: '' })
   const [pdfErr, setPdfErr] = useState<string | null>(null)
   const [asOfExec, setAsOfExec] = useState('')
+  // REOS-181 (D56): the Change advisory tab exists only while the CAB module is on: the index lists M25..M28 then, and not otherwise (the person never sees an entry for a module that is off)
+  const [cabOn, setCabOn] = useState<boolean | null>(null)
+  useEffect(() => { get<{ id: string }[]>('/api/v1/analytics').then(l => setCabOn(l.some(m => m.id === 'M25'))).catch(() => setCabOn(false)) }, [])
   // REOS-152: a failed scope load offers Retry like every other error state (it had none, so the person had to reload the page).
   const loadScope = useCallback(() => { setScopeErr(null); get<Scope>('/api/v1/analytics/scope').then(setScope).catch(e => setScopeErr((e as Error).message)) }, [])
   useEffect(() => { loadScope() }, [loadScope])
@@ -90,6 +93,7 @@ export default function AnalyticsScreen(_props: { me: Me }) {
     window.history.replaceState(window.history.state, '', u)
   }
   const onWindow = useCallback((w: { from: string; to: string; asOf: string }) => { setFrom(w.from); setTo(w.to); setAsOfExec(w.asOf) }, [])
+  useEffect(() => { if (view === 'cab' && cabOn === false) changeView('ops') }, [view, cabOn])   // eslint-disable-line react-hooks/exhaustive-deps
   const [workbookErr, setWorkbookErr] = useState<string | null>(null)
   const { run: act, pending } = useAction()
 
@@ -171,20 +175,21 @@ export default function AnalyticsScreen(_props: { me: Me }) {
   // the workspaces this view reads: the person's own memberships only (GET /analytics/scope); one workspace means nothing to choose, and the screen says so
   const mine = scope?.workspaces ?? []
   const pickWorkspaces = (v: string) => { setChoice(v); choiceRef.current = v; if (view === 'ops') void run(from, to, true, typeRef.current, v) }
-  const wsOptions = [...(view === 'ops' ? [{ value: '', label: 'Current workspace' }] : []), { value: 'all', label: `All my workspaces (${mine.length})` }, ...mine.map(w => ({ value: w.slug, label: w.name }))]
+  const wsOptions = [...(view === 'ops' || view === 'cab' ? [{ value: '', label: 'Current workspace' }] : []), { value: 'all', label: `All my workspaces (${mine.length})` }, ...mine.map(w => ({ value: w.slug, label: w.name }))]
   const shown = scope ? chosenWorkspaces(scope, choice) : []
   const controls = <div className="an-scope">
-    <Tabs tabs={VIEWS} value={view} onChange={v => changeView(v as AnalyticsView)} label="Analytics view" group="an-view" />
+    <Tabs tabs={cabOn ? [...VIEWS, CAB_VIEW] : VIEWS} value={view} onChange={v => changeView(v as AnalyticsView)} label="Analytics view" group="an-view" />
     <div className="an-scope-row">
       {scopeErr ? <Notice tone="danger" title="Your workspaces could not be loaded" live action={<Button onClick={loadScope}>Retry</Button>}>{scopeErr}</Notice>
         : !scope ? <span className="an-note">Loading your workspaces…</span>
         : mine.length <= 1 ? <span className="an-note" data-testid="an-scope-single">Workspace: {mine[0]?.name ?? 'none'}. You belong to one workspace, so there is nothing to combine.</span>
         : <span className="an-period-field"><span aria-hidden="true">Workspaces</span><FilterSelect label="Workspaces" value={choice} options={wsOptions} onChange={pickWorkspaces} /></span>}
-      {view !== 'ops' && <span className="an-period-field"><span aria-hidden="true">Group by</span><FilterSelect label="Group by" value={groupBy} options={groupingsFor(view).map(g => ({ value: g.value, label: g.label }))} onChange={setGroupBy} /></span>}
+      {view !== 'ops' && view !== 'cab' && <span className="an-period-field"><span aria-hidden="true">Group by</span><FilterSelect label="Group by" value={groupBy} options={groupingsFor(view).map(g => ({ value: g.value, label: g.label }))} onChange={setGroupBy} /></span>}
     </div>
-    {scope && <p className="an-note" data-testid="an-scope-heading">{scopeHeading(shown, mine.length)}{view !== 'ops' ? <> · {quarterBasis(scope)}</> : null}</p>}
+    {scope && <p className="an-note" data-testid="an-scope-heading">{scopeHeading(shown, mine.length)}{view !== 'ops' && view !== 'cab' ? <> · {quarterBasis(scope)}</> : null}</p>}
   </div>
 
+  if (view === 'cab' && cabOn !== true) return <div className="os-page">{heading}<LoadingState what="analytics" /></div>   // until the index says the module is on (a stale ?view=cab falls back to Operations below)
   if (view !== 'ops') return <div className="os-page">{heading}{controls}{period}
     <TabPanel id={view} group="an-view">
       <Suspense fallback={<LoadingState what="analytics" />}>

@@ -83,7 +83,7 @@ ReleaseOS is an internal release-management tool for **Release Train Engineers, 
 
 **Calendar.** Month, week, timeline and list across trains, freeze windows and milestones. ICS feeds with stable UIDs and a per-user revocable token.
 
-**Analytics.** 24 metrics: M1 to M15 per workspace and M16 to M24 across a set of workspaces, computed live in SQLite. Charts use Apache ECharts (SVG). Per-chart CSV, XLSX and SVG export, and one analytics workbook (XLSX) with a Parameters sheet and one sheet per metric.
+**Analytics.** 24 metrics: M1 to M15 per workspace and M16 to M24 across a set of workspaces, computed live in SQLite. Charts use Apache ECharts (SVG). Per-chart CSV, XLSX and SVG export, and one analytics workbook (XLSX) with a Parameters sheet and one sheet per metric. REOS-181: with the CAB module on there are four more metrics, M25 to M28 (change lead time, approval time, emergency share, change failure rate by type; definitions and judgement calls in Q-181), listed, exported (`/analytics/{metric}/csv` and `/xlsx`) and shown only while the module is on; the meeting minutes are `GET /cab/meetings/{id}/minutes.pdf`, and the evidence pack of a train carries its change requests and CAB decisions as `cab/CHG-nnnn.json` with SHA-256 manifest rows.
 
 **Import and export.** CSV import for 10 kinds (preview then all-or-nothing commit, with a diff preview), CSV and XLSX export of every grid, four PDFs and an evidence pack (a ZIP with a manifest and SHA-256 hashes). PDFs show times in UTC with the display zone beside them.
 

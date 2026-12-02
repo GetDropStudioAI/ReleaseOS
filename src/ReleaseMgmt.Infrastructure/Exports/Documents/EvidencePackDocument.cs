@@ -333,6 +333,28 @@ public sealed class EvidencePackDocument(ExportModel model, ExportOptions option
 
         Section(col, "9 · Metric snapshot", MetricSnapshot,
             M.Metrics.Count == 0 ? null : $"Stored in MetricSnapshots for {M.JobRef} at {F.Stamp(M.Metrics[0].CapturedAt)}; the values above are read back from those rows. Window {(M.Metrics[0].PeriodStart is { } ps ? F.Day(ps) : "")} to {(M.Metrics[0].PeriodEnd is { } pe ? F.Day(pe) : "")}. M10 and M15 are release-level, not DORA.");
+        if (M.Cab is { } cab) Section(col, $"10 · CAB change requests and decisions ({cab.Count})", c => CabSection(c, cab),
+            cab.Count == 0 ? null : "One JSON file per change request is in the ZIP under cab/ and listed in manifest.csv; the full SHA-256 of each is printed here and must match the manifest. Decisions are immutable records.");
+    }
+
+    // REOS-181: the change requests linked to this train and the CAB decisions on them (only when the CAB module is on in the workspace)
+    private void CabSection(IContainer c, IReadOnlyList<CabPackChange> cab)
+    {
+        if (cab.Count == 0) { Empty(c, "No change request is linked to this train."); return; }
+        c.Column(cc =>
+        {
+            cc.Spacing(6);
+            cc.Item().Element(x => Grid(x, [new("Change", 0.9f), new("Title", 2.2f), new("Type", 0.9f), new("Status", 0.9f), new("Risk", 0.7f), new("Requested by", 1.2f), new("Submitted", 1.5f), new("Decided", 1.5f)],
+                cab.Select(ch => new Cell[] { Cell.M(ch.Key), Clip(ch.Title, 60), ch.ChangeType, ch.Status, ch.Risk, ch.RequestedBy,
+                    ch.SubmittedAt is { } s ? Cell.M($"{F.Iso(s)} {F.Zone(s)}") : Cell.Q("—"), ch.DecidedAt is { } d ? Cell.M($"{F.Iso(d)} {F.Zone(d)}") : Cell.Q("—") })));
+            var rows = cab.SelectMany(ch => ch.Decisions.Select(d => (ch, d))).ToList();
+            cc.Item().Text("Decisions").SemiBold();
+            if (rows.Count == 0) cc.Item().Element(x => Empty(x, "No decision has been recorded on these changes."));
+            else cc.Item().Element(x => Grid(x, [new("Change", 0.9f), new("Decision", 1.1f), new("By", 1.2f), new("At", 1.8f), new("Meeting", 1.3f), new("Rationale", 2.2f)],
+                rows.Select(r => new Cell[] { Cell.M(r.ch.Key), r.d.Retroactive ? $"{r.d.Decision} (retroactive review)" : r.d.Decision, r.d.By, Cell.M($"{F.Iso(r.d.At)} {F.Zone(r.d.At)}"), r.d.Meeting ?? "Outside a meeting", Or(r.d.Rationale) })));
+            cc.Item().Text("Files in the ZIP").SemiBold();
+            cc.Item().Element(x => Grid(x, [new("File", 1.6f), new("sha256", 4.2f)], M.CabFiles.Select(f => new Cell[] { Cell.M(f.Path), new Cell { Text = f.Sha256, Mono = true, Size = PdfStyle.Small } })));
+        });
     }
 
     private string? RunbookNote()

@@ -3,6 +3,7 @@ import { Check } from 'lucide-react'
 import { ApiError, type Me } from '../api.ts'
 import { announce } from '../announce.tsx'
 import { errMsg } from '../format.ts'
+import { download } from '../analyticsExport.ts'
 import { onCabChanged, onCabPresence } from '../live.ts'
 import { useAction } from '../useAction.ts'
 import { Button, ConfirmDialog, ConflictNotice, DisabledAction, EmptyState, ErrorState, LoadingState, Notice, PageHeading, Panel, PropertyList, ReadOnlyNotice, StatusChip, Time, TimeRange } from '../ui'
@@ -44,6 +45,7 @@ export function Workbench({ me, id, onBack, onOpenChange }: { me: Me; id: string
   const [timer, setTimer] = useState(newTimer)
   const [now, setNow] = useState(() => Date.now())
   const { run, pending } = useAction()
+  const [minutesErr, setMinutesErr] = useState<string | null>(null)   // REOS-181: the minutes PDF download
   const picked = useRef(false)
 
   const load = useCallback(() => {
@@ -103,6 +105,16 @@ export function Workbench({ me, id, onBack, onOpenChange }: { me: Me; id: string
     }
   })
 
+  // REOS-181: the minutes of this meeting as a PDF (attendees, agenda items, decisions, comments, conflicts; times in UTC with the display zone beside them)
+  const minutes = () => run('Minutes…', async () => {
+    setMinutesErr(null)
+    try {
+      const r = await fetch(`/api/v1/cab/meetings/${encodeURIComponent(m.id)}/minutes.pdf`)
+      if (!r.ok) throw new ApiError(r.status, await r.json().catch(() => null))
+      download(`cab-minutes-${m.startsAt.slice(0, 10)}.pdf`, await r.blob())
+      announce('Minutes downloaded')
+    } catch (e) { setMinutesErr(errMsg(e)) }
+  })
   const start = () => attempt('Starting…', () => moveMeeting(m.id, 'start', m.version), `${m.title} started`, setMeeting)
   const complete = () => attempt('Completing…', () => moveMeeting(m.id, 'complete', m.version), `${m.title} is complete`, r => { setMeeting(r); setTimer(t => pauseTimer(t, Date.now())) })
   const reorder = (r: Row, position: number, said: string) => attempt('Moving…', () => moveAgendaItem(m.id, r.item.id, position, m.version), said, setMeeting)
@@ -207,6 +219,7 @@ export function Workbench({ me, id, onBack, onOpenChange }: { me: Me; id: string
         description={<>Chair {m.chair.name} · <TimeRange from={m.startsAt} to={m.endsAt} />{m.location ? ` · ${m.location}` : ''}{m.seriesId ? <> · <span data-testid="series-header">{seriesHeader(m)}</span></> : null}</>}
         actions={<span className="mg-actions">
           <Button onClick={onBack}>All meetings</Button>
+          <Button disabled={!!pending} onClick={() => void minutes()} aria-label={`Download the minutes of ${m.title} as a PDF`}>{pending === 'Minutes…' ? 'Minutes…' : 'Minutes (PDF)'}</Button>
           {run_ && m.status === 'Planned' && <Button variant="primary" disabled={!!pending} onClick={() => void start()}>{pending === 'Starting…' ? pending : 'Start meeting'}</Button>}
           {run_ && m.status === 'InProgress' && <Button variant="primary" disabled={!!pending} onClick={() => setConfirm('complete')}>Complete meeting</Button>}
         </span>} />
@@ -216,6 +229,7 @@ export function Workbench({ me, id, onBack, onOpenChange }: { me: Me; id: string
       {m.status === 'Completed' && <Notice tone="success" title="Meeting complete">Ended <Time at={m.completedAt ?? m.lastChangedAt ?? m.endsAt} date />. Its decisions are final and the meeting can no longer be edited.</Notice>}
       {m.status === 'Cancelled' && <Notice tone="neutral" title="Meeting cancelled">This meeting was cancelled and records no decisions.</Notice>}
       {m.status === 'Planned' && <Notice tone="warning" title="Not started">Decisions are recorded once the meeting is in progress.</Notice>}
+      {minutesErr && <div role="alert"><Notice tone="danger" title="Minutes could not be downloaded">{minutesErr}</Notice></div>}
       {conflict && <ConflictNotice onUseTheirs={() => { setConflict(null); load() }} />}
       {refusal && (
         <Notice tone="danger" title={isSeparationGuard(refusal.guard) ? 'Refused by a separation-of-duties rule' : 'Not allowed'} live>

@@ -140,6 +140,7 @@ builder.Services.AddSingleton(AnalyticsOptions.From(config));   // REOS-121 (Q-1
 builder.Services.AddSingleton(sp => new PirDueMap(sp.GetRequiredService<DisplayClock>(), PirDue.BusinessDaysFrom(config)));   // REOS-121: PIR due dates for M18 and M24, counted as the reminders count them
 builder.Services.AddSingleton<ReleaseMgmt.Api.Auth.AnalyticsScope>();   // REOS-121 (D49): analytics read across the person's own workspaces
 builder.Services.AddSingleton<AnalyticsService>();   // REOS-46 analytics M1-M24 (read-only, own connection)
+builder.Services.AddSingleton<CabMinutesBuilder>();   // REOS-181 the CAB minutes PDF (behind RequireModule("cab"))
 builder.Services.AddSingleton<PortfolioReportBuilder>();   // REOS-121 the portfolio PDF
 builder.Services.AddSingleton<IAnalyticsConnectionFactory>(new SqliteAnalyticsConnectionFactory(connectionString));
 builder.Services.AddSingleton<ReleaseMgmt.Api.Sync.SyncHealthService>();   // REOS-42 sync health, connector-wide banner state, webhook allowlist

@@ -71,6 +71,7 @@ public class EndpointRoleMatrixTests
         GET /api/v1/analytics                                    Read
         GET /api/v1/analytics/{metric}                           Read
         GET /api/v1/analytics/{metric}/xlsx                      Read
+        GET /api/v1/analytics/{metric}/csv                       Read
         GET /api/v1/analytics/xlsx                               Read
         GET /api/v1/analytics/portfolio.pdf                      Read
         GET /api/v1/analytics/scope                              Read
@@ -316,6 +317,7 @@ public class EndpointRoleMatrixTests
         POST /api/v1/cab/meetings/{id}:complete                  Plan
         POST /api/v1/cab/meetings/{id}:cancel                    Plan
         GET /api/v1/cab/meetings/{id}/presence                   Read
+        GET /api/v1/cab/meetings/{id}/minutes.pdf                Read
         POST /api/v1/cab/meetings/{id}/agenda                    Plan
         POST /api/v1/cab/meetings/{id}/agenda/{itemId}:move      Plan
         PATCH /api/v1/cab/meetings/{id}/agenda/{itemId}          Plan

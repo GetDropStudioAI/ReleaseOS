@@ -133,7 +133,9 @@ test('the calendar overlay lists the change with a diamond marker and the count 
   const table = page.getByRole('table', { name: 'Changes in this period' })
   const row = table.locator('tr', { hasText: a.key })
   await expect(row).toBeVisible()
-  await expect(row.getByText('1 conflict')).toBeVisible()              // the count is a word
+  // The count is a word. It is not pinned to 1: other specs leave open "Live drill" releases whose deployment window starts at the
+  // current time, so between about 10:00 and 16:00 UTC a second, genuine conflict (another release's window) overlaps this one.
+  await expect(row.getByText(/\d+ conflicts?/)).toBeVisible()
   await expect(row.getByText('Another change on the same release, service or environment')).toBeVisible()
   await expect(row.getByText('◆').first()).toBeVisible()               // a shape, not a colour
   await expect(row.getByText('UTC').first()).toBeVisible()

@@ -34,11 +34,22 @@ public static class InboundWebhookEndpoints
                 ms.Write(buffer, 0, n);
             }
             var address = req.HttpContext.Connection.RemoteIpAddress?.ToString() ?? "unknown";
-            var r = await receiver.ReceiveAsync(endpointId, name => req.Headers.TryGetValue(name, out var v) && v.Count == 1 ? v[0] : null, ms.ToArray(), address, ct);   // a repeated header is as good as none
+            InboundResponse r;
+            try { r = await receiver.ReceiveAsync(endpointId, name => req.Headers.TryGetValue(name, out var v) && v.Count == 1 ? v[0] : null, ms.ToArray(), address, ct); }   // a repeated header is as good as none
+            catch (Exception ex) when (ex is not OperationCanceledException && IsBusy(ex))
+            {
+                // The database stayed locked past the busy timeout (SQLITE_BUSY or SQLITE_LOCKED: a slow disk under a burst). Nothing was recorded, and every apply is idempotent,
+                // so the honest answer is the one every sender already handles: 503 with Retry-After, not a bare 500.
+                req.HttpContext.RequestServices.GetRequiredService<ILogger<InboundWebhookReceiver>>().LogError(ex, "An inbound webhook for endpoint {EndpointId} was refused because the database stayed locked", endpointId);
+                r = new(503, new { guard = "InboundBusy", message = "The receiver is busy; send the event again" }, 1);
+            }
             if (r.RetryAfterSeconds is { } s) req.HttpContext.Response.Headers.RetryAfter = s.ToString(System.Globalization.CultureInfo.InvariantCulture);
             return Results.Json(r.Body, statusCode: r.Status);
         }).WithMetadata(new BodySizeLimit(options.MaxBodyBytes));
     }
+
+    private static bool IsBusy(Exception ex) =>
+        ex is Microsoft.Data.Sqlite.SqliteException { SqliteErrorCode: 5 or 6 } || (ex.InnerException is { } inner && IsBusy(inner));
 
     private static IResult TooLarge(InboundWebhookOptions o) =>
         Results.Json(new { guard = RequestBodyLimit.Guard, message = $"The body is larger than the {o.MaxBodyBytes / 1024:N0} KB this receiver accepts" }, statusCode: StatusCodes.Status413PayloadTooLarge);

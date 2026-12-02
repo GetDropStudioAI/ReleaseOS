@@ -59,6 +59,7 @@ public class EndpointRoleMatrixTests
         ANY /hub/trains/negotiate                                Read
         DELETE /api/v1/attachments/{id}                          Uploaders
         DELETE /api/v1/connectors/{source}/credentials           Admin
+        DELETE /api/v1/connectors/Jira/writeback/credentials     Admin
         DELETE /api/v1/export-jobs/{id}                          Read
         DELETE /api/v1/gates/{id}                                Plan
         DELETE /api/v1/holidays/{day}                            Admin
@@ -91,6 +92,9 @@ public class EndpointRoleMatrixTests
         GET /api/v1/comms/dispatches/{id}/body                   Read
         GET /api/v1/config                                       Read
         GET /api/v1/connectors                                   Read
+        GET /api/v1/connectors/Jira/writeback                       Read
+        GET /api/v1/connectors/Jira/oauth/authorize                Admin
+        GET /api/v1/jira-writebacks                               Read
         GET /api/v1/export-jobs                                  Read
         GET /api/v1/export-jobs/{id}                             Read
         GET /api/v1/export-jobs/{id}/file                        Read
@@ -174,6 +178,10 @@ public class EndpointRoleMatrixTests
         POST /api/v1/conditions/{id}:close                       Owned
         POST /api/v1/connectors/{source}:sync                    Admin
         POST /api/v1/connectors/{source}:test                    Admin
+        POST /api/v1/connectors/Jira/oauth:exchange                Admin
+        POST /api/v1/connectors/Jira/writeback:run                  Admin
+        POST /api/v1/jira-writebacks:approve                      Admin
+        POST /api/v1/jira-writebacks/{id}:retry                   Admin
         POST /api/v1/dev/live-drill                              Plan
         POST /api/v1/dev/ai/draft                                Read
         POST /api/v1/dev/sync/connector                          Admin
@@ -255,6 +263,8 @@ public class EndpointRoleMatrixTests
         PUT /api/v1/comm-templates/{id}                          Plan
         PUT /api/v1/connectors/{source}                          Admin
         PUT /api/v1/connectors/{source}/credentials              Admin
+        PUT /api/v1/connectors/Jira/writeback                       Admin
+        PUT /api/v1/connectors/Jira/writeback/credentials           Admin
         PUT /api/v1/me/session/{clientId}                        Read
         PUT /api/v1/steps/{id}/dependencies                      Plan
         PUT /api/v1/templates/{id}                               Admin

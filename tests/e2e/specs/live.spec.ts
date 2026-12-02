@@ -1,5 +1,8 @@
 import { expect, test, type Locator, type Page } from '@playwright/test'
-import { signIn } from './support'
+import { signIn, closeStrayContexts } from './support'
+
+// Contexts opened with browser.newContext() stay alive until the worker ends unless closed (support.ts, closeStrayContexts).
+test.afterAll(async ({ browser }) => closeStrayContexts(browser))
 
 // REOS-32, REOS-128: the Live run view, now inside Orchestration. Countdowns run on the server's clock, so a wrong browser clock changes nothing.
 const SKEW_MS = 7 * 60 * 1000

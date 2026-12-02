@@ -1,6 +1,9 @@
 import AxeBuilder from '@axe-core/playwright'
 import { expect, test, type Page } from '@playwright/test'
-import { primaryNav, signIn, trainByTitle } from './support'
+import { primaryNav, signIn, trainByTitle, closeStrayContexts } from './support'
+
+// Contexts opened with browser.newContext() stay alive until the worker ends unless closed (support.ts, closeStrayContexts).
+test.afterAll(async ({ browser }) => closeStrayContexts(browser))
 
 // REOS-99: the Approvals page: the queue and the decision pane over GET /approvals and the existing action endpoints, the separation of duties,
 // the decision note, due-time countdown, and the honest "not available yet" parts. The scenario is made here (a far-future freeze, an RTE's override

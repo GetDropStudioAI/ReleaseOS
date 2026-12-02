@@ -1,6 +1,9 @@
 import AxeBuilder from '@axe-core/playwright'
 import { expect, test, type Page } from '@playwright/test'
-import { openPage, primaryNav, signIn } from './support'
+import { openPage, primaryNav, signIn, closeStrayContexts } from './support'
+
+// Contexts opened with browser.newContext() stay alive until the worker ends unless closed (support.ts, closeStrayContexts).
+test.afterAll(async ({ browser }) => closeStrayContexts(browser))
 
 // REOS-176 (D56, D63): the change request screens of the CAB module. They exist only while the module is enabled (module off: no navigation entry, Page not found, the API answers 404). On, a change
 // is raised, read and moved in the redesign layout, and the screen says in words why it has its risk level (every rule, applied or not), who may not decide it and why, and what a 409 or a

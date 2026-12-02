@@ -1,5 +1,8 @@
 import { expect, test } from '@playwright/test'
-import { signIn, trainByTitle } from './support'
+import { signIn, trainByTitle, closeStrayContexts } from './support'
+
+// Contexts opened with browser.newContext() stay alive until the worker ends unless closed (support.ts, closeStrayContexts).
+test.afterAll(async ({ browser }) => closeStrayContexts(browser))
 
 // REOS-27: two people editing one thing. The loser sees a visible 409 inline (no modal), keeps their draft and chooses what happens next.
 

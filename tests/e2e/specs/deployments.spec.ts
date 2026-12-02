@@ -1,6 +1,9 @@
 import AxeBuilder from '@axe-core/playwright'
 import { expect, test, type APIRequestContext, type Page, type Playwright } from '@playwright/test'
-import { primaryNav, signIn, trainByTitle } from './support'
+import { primaryNav, signIn, trainByTitle, closeStrayContexts } from './support'
+
+// Contexts opened with browser.newContext() stay alive until the worker ends unless closed (support.ts, closeStrayContexts).
+test.afterAll(async ({ browser }) => closeStrayContexts(browser))
 
 // REOS-140 and REOS-100: the Deployments list and the monitoring page for one deployment. The scenario is made through the real APIs, as a deployment tool would:
 // an RTE creates a service, an environment with thresholds and an ingest key; the key then pushes a canary deployment, its events and its metric samples.

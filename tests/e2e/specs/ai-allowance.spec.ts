@@ -1,6 +1,9 @@
 import AxeBuilder from '@axe-core/playwright'
 import { expect, test, type Page } from '@playwright/test'
-import { openPage, signIn } from './support'
+import { openPage, signIn, closeStrayContexts } from './support'
+
+// Contexts opened with browser.newContext() stay alive until the worker ends unless closed (support.ts, closeStrayContexts).
+test.afterAll(async ({ browser }) => closeStrayContexts(browser))
 
 // REOS-185 (D57, D58): the AI allowance and usage panel under the AI module on the Modules tab. An administrator sees what the month includes, what is used and left, the caps in words, and the usage
 // by feature, person and ledger entry; the state is a word and a chip as well as the meter (never colour alone); nothing on it adds credits and there are no checkboxes or toggle switches (rule 9).

@@ -1,6 +1,9 @@
 import AxeBuilder from '@axe-core/playwright'
 import { expect, test, type Page } from '@playwright/test'
-import { openPage, primaryNav, signIn } from './support'
+import { openPage, primaryNav, signIn, closeStrayContexts } from './support'
+
+// Contexts opened with browser.newContext() stay alive until the worker ends unless closed (support.ts, closeStrayContexts).
+test.afterAll(async ({ browser }) => closeStrayContexts(browser))
 
 // REOS-180 (D56, D9): conflict, freeze and blackout visibility for changes. A change shows what it collides with, in words and with the rule that fired; the calendar lists changes with a diamond
 // marker and a count in words; a conflict never blocks, but approving over one needs a reason. Module off: no UI, API 404. The shared demo database must end with the CAB module off, and the

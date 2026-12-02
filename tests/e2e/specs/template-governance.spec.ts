@@ -1,6 +1,9 @@
 import AxeBuilder from '@axe-core/playwright'
 import { expect, test, type Browser, type Page } from '@playwright/test'
-import { signIn } from './support'
+import { signIn, closeStrayContexts } from './support'
+
+// Contexts opened with browser.newContext() stay alive until the worker ends unless closed (support.ts, closeStrayContexts).
+test.afterAll(async ({ browser }) => closeStrayContexts(browser))
 
 // REOS-122 (RT7): template governance. A template carries checklist tasks and milestones (days from the target); the approver is not the author and a Governance Officer approves a change to a
 // Compliance gate; an approved template gets a new version whose approval retires the old one; a release made from a template gets its tasks and milestones, its milestones move with the target,

@@ -1,6 +1,9 @@
 import AxeBuilder from '@axe-core/playwright'
 import { expect, test, type Page } from '@playwright/test'
-import { signIn, trainByTitle } from './support'
+import { signIn, trainByTitle, closeStrayContexts } from './support'
+
+// Contexts opened with browser.newContext() stay alive until the worker ends unless closed (support.ts, closeStrayContexts).
+test.afterAll(async ({ browser }) => closeStrayContexts(browser))
 
 // REOS-187 (D58): the explainable release risk score on the release page. With the AI module off nothing is drawn and the API answers 404. With it on, the page shows a status chip with its words and every
 // factor with its weight, source and evidence; RTEs, Release Managers and Governance Officers can open how it was computed and the accuracy report; asking for the AI wording with no provider key says so in

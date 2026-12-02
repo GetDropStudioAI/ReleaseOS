@@ -1,6 +1,9 @@
 import AxeBuilder from '@axe-core/playwright'
 import { expect, test, type Page } from '@playwright/test'
-import { openPage, primaryNav, signIn } from './support'
+import { openPage, primaryNav, signIn, closeStrayContexts } from './support'
+
+// Contexts opened with browser.newContext() stay alive until the worker ends unless closed (support.ts, closeStrayContexts).
+test.afterAll(async ({ browser }) => closeStrayContexts(browser))
 
 // REOS-179 (D56, D63): the CAB workbench. It exists only while the CAB module is on (module off: the page and routes are absent and the API answers 404). On, a chair runs a meeting from one
 // screen: agenda order from the keyboard, flags next to each item, Approve / Reject / Defer with a required comment, separation-of-duties refusals in words, who is connected (live), and a

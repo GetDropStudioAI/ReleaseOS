@@ -1,6 +1,9 @@
 import AxeBuilder from '@axe-core/playwright'
 import { expect, test, type Browser, type Page } from '@playwright/test'
-import { openPage, signIn } from './support'
+import { openPage, signIn, closeStrayContexts } from './support'
+
+// Contexts opened with browser.newContext() stay alive until the worker ends unless closed (support.ts, closeStrayContexts).
+test.afterAll(async ({ browser }) => closeStrayContexts(browser))
 
 // REOS-178: scheduling CAB meetings. An RTE schedules a weekly series over a holiday and sees the proposed dates with the moved meeting named in words, saves and lands in the workbench; an invited
 // person (here a Viewer) answers for themselves, for one meeting and for the rest of the series; the calendar shows the meeting once. Module off: the schedule page is Page not found and the calendar

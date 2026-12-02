@@ -1,6 +1,9 @@
 import AxeBuilder from '@axe-core/playwright'
 import { expect, test, type APIRequestContext, type Page, type Playwright } from '@playwright/test'
-import { signIn, signOut } from './support'
+import { signIn, signOut, closeStrayContexts } from './support'
+
+// Contexts opened with browser.newContext() stay alive until the worker ends unless closed (support.ts, closeStrayContexts).
+test.afterAll(async ({ browser }) => closeStrayContexts(browser))
 
 // REOS-98 and REOS-128: the Orchestration pipeline, with the Rehearsal and Live run views inside it. The scenario is the live drill (an Executing release with a Live run: R-001 done,
 // R-002 running) plus a canary deployment pushed through the real ingest API, linked to that run by the release's key. Each test makes its own drill, so none depends on another.

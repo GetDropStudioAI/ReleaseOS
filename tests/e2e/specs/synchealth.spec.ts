@@ -1,6 +1,9 @@
 import AxeBuilder from '@axe-core/playwright'
 import { expect, test, type Page } from '@playwright/test'
-import { signIn, syncHealthCard } from './support'
+import { signIn, syncHealthCard, closeStrayContexts } from './support'
+
+// Contexts opened with browser.newContext() stay alive until the worker ends unless closed (support.ts, closeStrayContexts).
+test.afterAll(async ({ browser }) => closeStrayContexts(browser))
 
 // REOS-42: Sync health (screen 5), the connector-wide banner on every screen, the live SyncAlertRaised push, and the webhook allowlist.
 // Alerts are seeded through the Development-only /api/v1/dev/sync/* endpoints (SyncDevEndpoints); `raise` goes through the real SyncAlertWriter,

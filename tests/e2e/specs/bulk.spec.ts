@@ -1,5 +1,8 @@
 import { expect, test } from '@playwright/test'
-import { signIn, trainByTitle } from './support'
+import { signIn, trainByTitle, closeStrayContexts } from './support'
+
+// Contexts opened with browser.newContext() stay alive until the worker ends unless closed (support.ts, closeStrayContexts).
+test.afterAll(async ({ browser }) => closeStrayContexts(browser))
 
 // REOS-28: paste tasks, see errors with line numbers and closest matches, fix, commit; the pasted text survives a closed tab.
 test('bulk paste: errors block commit, a fixed paste commits, tasks appear in the checklist', async ({ page }) => {

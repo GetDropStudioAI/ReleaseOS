@@ -1,5 +1,8 @@
 import { expect, test } from '@playwright/test'
-import { primaryNav, releaseRow, signIn, trainByTitle } from './support'
+import { primaryNav, releaseRow, signIn, trainByTitle, closeStrayContexts } from './support'
+
+// Contexts opened with browser.newContext() stay alive until the worker ends unless closed (support.ts, closeStrayContexts).
+test.afterAll(async ({ browser }) => closeStrayContexts(browser))
 
 // REOS-26: closing a tab mid-draft loses nothing; a deep link reopens the Inspector on that gate.
 

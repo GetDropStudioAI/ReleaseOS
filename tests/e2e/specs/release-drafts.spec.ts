@@ -1,6 +1,9 @@
 import AxeBuilder from '@axe-core/playwright'
 import { expect, test, type Page } from '@playwright/test'
-import { openPage, primaryNav, signIn } from './support'
+import { openPage, primaryNav, signIn, closeStrayContexts } from './support'
+
+// Contexts opened with browser.newContext() stay alive until the worker ends unless closed (support.ts, closeStrayContexts).
+test.afterAll(async ({ browser }) => closeStrayContexts(browser))
 
 // REOS-188 (D58, D12): drafted release notes and stakeholder messages. With the AI module off there is no navigation entry, the page is Page not found and the API answers 404. With it on, a person reviews
 // each sentence beside its cited source; flagged sentences say why in words and must be confirmed; the draft and the human edit stay on the audit trail; nothing is sent. The e2e server has no provider key, so

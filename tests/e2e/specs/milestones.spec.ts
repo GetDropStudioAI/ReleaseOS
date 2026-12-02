@@ -1,6 +1,9 @@
 import AxeBuilder from '@axe-core/playwright'
 import { expect, test, type Page } from '@playwright/test'
-import { signIn, trainByTitle } from './support'
+import { signIn, trainByTitle, closeStrayContexts } from './support'
+
+// Contexts opened with browser.newContext() stay alive until the worker ends unless closed (support.ts, closeStrayContexts).
+test.afterAll(async ({ browser }) => closeStrayContexts(browser))
 
 // Train milestones (Q-0840..Q-0846): add one in the workspace, see its ◆ on the gate timeline and on the Calendar, mark it done, remove it with the inline
 // confirm; axe in both themes on the workspace and the calendar.

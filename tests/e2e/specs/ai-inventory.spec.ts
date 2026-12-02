@@ -1,6 +1,9 @@
 import AxeBuilder from '@axe-core/playwright'
 import { expect, test, type Page } from '@playwright/test'
-import { openPage, primaryNav, signIn } from './support'
+import { openPage, primaryNav, signIn, closeStrayContexts } from './support'
+
+// Contexts opened with browser.newContext() stay alive until the worker ends unless closed (support.ts, closeStrayContexts).
+test.afterAll(async ({ browser }) => closeStrayContexts(browser))
 
 // REOS-184 (D58): the AI inventory screen and the audit trail of AI-assisted actions. Read-only facts (kill switches, features and whether each can run, models used, the data rules) and the trail;
 // a pending draft is decided once by the person who asked or an administrator (accept, edit and accept, reject behind a confirmation). The draft and the human edit both show on the Audit history screen.

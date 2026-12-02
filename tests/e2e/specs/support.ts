@@ -1,4 +1,4 @@
-import { expect, type BrowserContext, type Page, type Request, type Response } from '@playwright/test'
+import { expect, type Browser, type BrowserContext, type Page, type Request, type Response } from '@playwright/test'
 
 export async function signIn(page: Page, email: string, role = 'RTE') {
   await page.goto('/')
@@ -137,4 +137,14 @@ export async function captureClipboard(context: BrowserContext, browserName: str
 export async function copiedText(page: Page, browserName: string): Promise<string> {
   if (browserName === 'chromium' || browserName === 'msedge') return page.evaluate(() => navigator.clipboard.readText())
   return page.evaluate(() => (window as unknown as { __copied?: string }).__copied ?? '')
+}
+
+/**
+ * A context a test opens with `browser.newContext()` is NOT closed when the test ends: it lives, with its page, its live SignalR connection and its timers, until the worker
+ * exits (checked: the next test still sees it in `browser.contexts()`). One worker runs the whole suite, so about 36 such pages piled up and the late specs ran beside them,
+ * which is what the macOS runner stalled on (REOS-152, round 9). A spec that opens contexts calls this once, in `test.afterAll`; no test of the file is still running then,
+ * so every context is the file's own to close, and a failing test's trace and screenshots (taken when that test ended) are unaffected.
+ */
+export async function closeStrayContexts(browser: Browser) {
+  for (const c of browser.contexts()) await c.close().catch(() => { /* already closed */ })
 }

@@ -1,6 +1,9 @@
 import AxeBuilder from '@axe-core/playwright'
 import { expect, test, type Page } from '@playwright/test'
-import { openPage, primaryNav, signIn } from './support'
+import { openPage, primaryNav, signIn, closeStrayContexts } from './support'
+
+// Contexts opened with browser.newContext() stay alive until the worker ends unless closed (support.ts, closeStrayContexts).
+test.afterAll(async ({ browser }) => closeStrayContexts(browser))
 
 // REOS-174 (D56, D57, D63): add-on modules per workspace. Teams & settings has a Modules tab: each module is off until an RTE or Release Manager presses "Enable <module>" and confirms what turns on
 // (never a toggle switch, rule 9); disabling asks again and says the data is kept. A module's navigation entry appears and disappears live in every open session of the workspace, and its page is

@@ -1,6 +1,9 @@
 import AxeBuilder from '@axe-core/playwright'
 import { expect, test, type Page } from '@playwright/test'
-import { openPage, signIn } from './support'
+import { openPage, signIn, closeStrayContexts } from './support'
+
+// Contexts opened with browser.newContext() stay alive until the worker ends unless closed (support.ts, closeStrayContexts).
+test.afterAll(async ({ browser }) => closeStrayContexts(browser))
 
 // REOS-183 (D58): the AI platform's settings panel on the Modules tab. Read-only facts (module, provider, whether a key is stored: never the key, the models, the global kill switch) and two
 // workspace controls that are buttons with confirmation dialogs (pause AI = the workspace kill switch, opt the workspace out), never toggle switches (rule 9). The panel shows under the AI module.

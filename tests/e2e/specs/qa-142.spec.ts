@@ -225,7 +225,13 @@ for (const scheme of ['light', 'dark'] as const) {
       const report: string[] = []
       for (const s of SCREENS) {
         Object.assign(mode, { fail: false, slow: false })
-        await page.goto('/overview'); await expect(page.locator('main h1').first()).toBeVisible()
+        // Start from another page when the screen under test is the Overview: clicking its link while already on it is not a navigation, so whether it refetched inside the
+        // 2 s and 8 s windows depended on timing (a slow macOS runner missed it on both the loading and the error check).
+        const fresh = async () => {
+          await page.goto('/overview'); await expect(page.locator('main h1').first()).toBeVisible()
+          if (s.name === 'Overview') { await viaNav('Approvals')(page); await expect(page).toHaveURL(/\/approvals/); await expect(page.locator('main h1').first()).toBeVisible() }
+        }
+        await fresh()
         // loading
         let loading = false
         if (!['Releases', 'Orchestration'].includes(s.name)) {   // these read the shell's release list, loaded once at start
@@ -240,7 +246,7 @@ for (const scheme of ['light', 'dark'] as const) {
           mode.slow = false
         }
         // error, then Retry
-        await page.goto('/overview'); await expect(page.locator('main h1').first()).toBeVisible()
+        await fresh()
         mode.fail = true
         if (['Releases', 'Orchestration'].includes(s.name)) await page.goto(s.path); else await s.open(page)
         const alert = page.locator('main [role="alert"], main .os-notice.danger').first()

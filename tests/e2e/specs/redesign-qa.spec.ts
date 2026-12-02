@@ -226,7 +226,13 @@ test('5 an API failure shows an error state with Retry on every screen; a slow A
   const NOT_BUILT: string[] = []   // Service catalog (REOS-155) and Environments (REOS-156) are real screens now: no placeholders remain
   for (const s of SCREENS) {
     Object.assign(mode, { fail: false, slow: false })
-    await page.goto('/overview'); await expect(page.locator('main h1').first()).toBeVisible()
+    // Start from another page when the screen under test is the Overview: its link, clicked while already on it, is not a navigation, so a refetch (and so the loading or
+    // error state) depended on timing; a slow macOS runner missed it.
+    const fresh = async () => {
+      await page.goto('/overview'); await expect(page.locator('main h1').first()).toBeVisible()
+      if (s.link === 'Overview') { await link({ link: 'Approvals' }).click(); await expect(page).toHaveURL(/\/approvals/); await expect(page.locator('main h1').first()).toBeVisible() }
+    }
+    await fresh()
     if (NOT_BUILT.includes(s.link)) {
       await link(s).click()
       await expect(page.locator('main').getByText('This screen is not built yet')).toBeVisible()
@@ -238,7 +244,7 @@ test('5 an API failure shows an error state with Retry on every screen; a slow A
     await link(s).click()
     const loading = await page.locator('main [role="status"][aria-busy="true"]').first().waitFor({ timeout: 2000 }).then(() => true, () => false)
     mode.slow = false
-    await page.goto('/overview'); await expect(page.locator('main h1').first()).toBeVisible()
+    await fresh()
     mode.fail = true
     // Releases and Orchestration read the shell's release list, loaded once at start: their error state is a failed start-up load, so reach them by a fresh load.
     if (['Releases', 'Orchestration'].includes(s.link)) await page.goto(s.path); else await link(s).click()

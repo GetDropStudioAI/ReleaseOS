@@ -13,6 +13,10 @@ Adapted from the AMORTIS runbook (`GetDropStudioAI/AMORTIS`, `.claude/skills/sta
 
 **Two signals end the run:** `<<<RELEASEOS_SPRINT_DONE>>>` (Phase 7 passes) or `<<<RELEASEOS_SPRINT_STALLED: one-line reason>>>` (a technical error you cannot resolve after genuinely trying). Nothing else stops the loop. A business or product question goes into `docs/QUESTIONS.md` as "Built to ..., say if wrong" (CLAUDE.md: never pick a default silently) and work continues on what it does not block.
 
+## The owner's standing rule on questions (2026-12-02)
+
+**Never hold a sprint up on a question.** Do not stop to ask the owner which way to go: pick the recommended option, build to it, log it in `docs/QUESTIONS.md` as "Built to ..., say if wrong", and keep going. A story that still cannot finish (a human step, a runner you cannot reach, a proof that needs hardware you lack) is **moved to the next sprint** with a Jira comment saying what is left, not left to block the close. Decisions that are expensive to reverse (spending, deleting data, sending something outward) are the only exception: those still wait, and everything else continues around them.
+
 ## Hard rules that apply in every phase
 
 1. **Never push failing tests.** `tools/regress.sh` must print `REGRESSION GREEN` on the exact tree before `main` or `Team` is pushed. No skipping, disabling or quarantining a test to get green; a failing test is a root cause to find, and "flake" is not one (re-run once to confirm a non-reproducing failure, then fix the race in the test or the code).

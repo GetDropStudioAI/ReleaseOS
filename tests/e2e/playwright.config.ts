@@ -27,7 +27,10 @@ export default defineConfig({
     ...(crossBrowser ? [
       { name: 'msedge', use: { ...devices['Desktop Edge'], channel: 'msedge' } },   // needs Microsoft Edge installed (it is on windows-latest)
       { name: 'firefox', use: { ...devices['Desktop Firefox'] } },
-      { name: 'webkit', use: { ...devices['Desktop Safari'] } },
+      // WebKit runs on the macos-latest runner, where the same suite takes 1.2 to 1.5 hours against 35 minutes for Chromium: every step is two to three times slower, and a
+      // different spec has landed on the 60 s default in each of the last runs (connectors, deployments, a0caad7 to f8fe81f), none of them stuck. So this engine gets a
+      // 3x test budget and a 2x expect budget. It is a budget for that machine, not a skip; the assertions are unchanged.
+      { name: 'webkit', timeout: 180_000, expect: { timeout: 20_000 }, use: { ...devices['Desktop Safari'] } },
     ] : []),
   ],
   webServer: process.env.E2E_BASE_URL ? undefined : {

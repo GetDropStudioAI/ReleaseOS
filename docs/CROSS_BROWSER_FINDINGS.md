@@ -195,3 +195,9 @@ The 21 clipboard failures per engine are one cause with one fix, the same for bo
 ## Not covered
 
 Safari itself (macOS WebKit differs from the Linux build; the macOS `cross-browser` job covers it), Firefox on macOS/Windows, mobile engines, and anything the specs do not exercise.
+
+## Round 4 (2026-12-02): WebKit on the macOS runner and its time budget
+
+Evidence: Cross-browser runs on `main` f8fe81f (push, 2026-11-30) and the nightlies of 1 and 2 December. **Edge: green every run (380 of 380). Firefox: green every run.** WebKit: 379 of 380, a different spec each time, each a plain 60 s test timeout and none stuck: `connectors.spec.ts:64` (waiting for a select), `deployments.spec.ts:160` (the Releases table row, from `signIn`), and earlier `connectors.spec.ts:9`, `deployments.spec.ts:61`, `service-catalog.spec.ts`. The same suite takes 1.2 to 1.5 hours on the macOS runner against 35 minutes for Chromium, so every step is two to three times slower and any one spec can land on the default.
+
+Fixed in `tests/e2e/playwright.config.ts`: the `webkit` project has `timeout: 180_000` and `expect: { timeout: 20_000 }`. A budget for that machine, not a skip; no assertion changed. If WebKit still shows a failure with the new budget, it is not a budget problem and is diagnosed from the artifact.

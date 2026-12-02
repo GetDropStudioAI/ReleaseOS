@@ -14,6 +14,9 @@ public static partial class ExternalKeys
 
     public static readonly string[] Sources = ["Jira", "ServiceNow"];
 
+    /// <summary>REOS-168: the credential slot of Jira write-back. Not a source system (no connector, no links): only the credential store knows it, so a write token is never the read token and the two can be revoked apart.</summary>
+    public const string JiraWriteSlot = "JiraWrite";
+
     public static bool IsJiraIssue(string key) => JiraIssue().IsMatch(key);
     public static bool IsJiraVersion(string key) => JiraVersion().IsMatch(key);
 

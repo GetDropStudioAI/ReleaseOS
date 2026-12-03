@@ -7,7 +7,7 @@ import { listReleaseTypes } from './mgmt/releaseTypesApi.ts'
 import { sortTypes, type ReleaseTypeRow } from './mgmt/releaseTypesLogic.ts'
 import { dueText } from './shell/approvalsApi.ts'
 import { chosenWorkspaces, defaultChoice, defaultGroup, execQuery, groupingsFor, parseView, portfolioPdfName, portfolioPdfUrl, quarterBasis, scopeHeading, CAB_VIEW, VIEWS, type AnalyticsView, type Scope, type WorkspaceChoice } from './analyticsExecutive.ts'
-import { Button, ErrorState, FilterSelect, LoadingState, MetricCard, Notice, PageHeading, Panel, TabPanel, Tabs, type Tone } from './ui'
+import { Button, ErrorState, ExportMenu, FilterSelect, LoadingState, MetricCard, Notice, PageHeading, Panel, TabPanel, Tabs, type Tone } from './ui'
 import './analytics.css'
 import { announce } from './announce'
 import { useAction } from './useAction'
@@ -95,7 +95,7 @@ export default function AnalyticsScreen(_props: { me: Me }) {
   const onWindow = useCallback((w: { from: string; to: string; asOf: string }) => { setFrom(w.from); setTo(w.to); setAsOfExec(w.asOf) }, [])
   useEffect(() => { if (view === 'cab' && cabOn === false) changeView('ops') }, [view, cabOn])   // eslint-disable-line react-hooks/exhaustive-deps
   const [workbookErr, setWorkbookErr] = useState<string | null>(null)
-  const { run: act, pending } = useAction()
+  const { run: act } = useAction()
 
   // `say`: after Apply or Retry the new figures replace the old ones, so the result is spoken once (WCAG 4.1.3); the first load is not announced.
   const run = useCallback(async (f: string, t: string, say = true, ty = typeRef.current, ch = choiceRef.current) => {
@@ -146,13 +146,16 @@ export default function AnalyticsScreen(_props: { me: Me }) {
     } catch (e) { setWorkbookErr((e as Error).message) }
   })
 
+  // REOS-213: the Export menu carries the period, the as-of instant, the release type, the workspaces and the grouping the screen shows
+  const reportFilters = Object.fromEntries(new URLSearchParams(execQuery({ from, to, now: asOf, choice, groupBy, grouped: view !== 'ops' && view !== 'cab', type })))
   const asOfText = asOf ? dueText({ dueAt: asOf, dueOn: null }) : null
   const heading = <PageHeading trail={['Workspace', 'Analytics']} title="Analytics"
     description={<>{asOfText ? <>Data as of <span className="mono">{asOfText.utc}</span>{asOfText.local ? <> ({asOfText.local})</> : null}. </> : null}Blockers, scope churn and links are as of now and ignore the period.</>}
-    actions={asOf ? <>
-      {view === 'vp' && <Button disabled={!!pending} onClick={() => void exportPdf()} aria-label="Download the portfolio report as a PDF">{pending === 'pdf' ? 'Report…' : 'Portfolio report (PDF)'}</Button>}
-      <Button disabled={!!pending} onClick={() => void exportWorkbook()} aria-label="Export all metrics as one XLSX workbook">{pending === 'workbook' ? 'Workbook…' : 'Workbook (XLSX)'}</Button>
-    </> : undefined} />
+    actions={asOf ? <ExportMenu report={`analytics-${view}`} name={`the ${view === 'ops' ? 'Operations' : view === 'vp' ? 'VP' : view === 'director' ? 'Director' : 'Change advisory'} analytics`} query={reportFilters}
+      extras={[
+        ...(view === 'vp' ? [{ id: 'portfolio-pdf', label: 'Portfolio report (PDF)', run: async () => { await exportPdf() } }] : []),
+        { id: 'workbook', label: 'Workbook (XLSX), all metrics', run: async () => { await exportWorkbook() } },
+      ]} /> : undefined} />
 
   const period = <div>
     <form className="an-period" onSubmit={apply} aria-label="Period">

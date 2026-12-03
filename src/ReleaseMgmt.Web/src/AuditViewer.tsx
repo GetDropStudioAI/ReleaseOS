@@ -1,8 +1,8 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react'
-import { Copy, Download, ShieldAlert, ShieldCheck, X } from 'lucide-react'
+import { Copy, ShieldAlert, ShieldCheck, X } from 'lucide-react'
 import { ApiError, get, getStream, type Me, type StreamRow, type UserRow } from './api'
 import { announce } from './announce'
-import { Button, ConfirmDialog, EmptyState, ErrorState, FilterSelect, LoadingState, NoPermissionState, Notice, PageHeading, Panel, PropertyList, ScrollRegion, SearchField, StatusChip, TwoLine } from './ui'
+import { Button, ConfirmDialog, EmptyState, ErrorState, ExportMenu, FilterSelect, LoadingState, NoPermissionState, Notice, PageHeading, Panel, PropertyList, ScrollRegion, SearchField, StatusChip, TwoLine } from './ui'
 import { localClock, browserZone } from './shell/clock'
 import {
   EMPTY_FILTERS, LARGE_EXPORT, PAGE_SIZE, SERVER_EXPORT_MAX, anyFilter, auditPath, auditQuery, diffLines, eventFromSearch, eventId, eventRecord, eventTitle, outcomeOf,
@@ -228,7 +228,7 @@ export function AuditViewer({ me, onOpenTrain }: { me: Me; onOpenTrain?: (trainI
   return (
     <div className="os-page" onKeyDown={onEsc}>
       <PageHeading trail={['Workspace', 'Audit history']} title="Audit history" description="Every release action and decision, attributed and append-only."
-        actions={<><Button onClick={() => setRetention(r => !r)}>Retention policy</Button><Button variant="primary" icon={Download} onClick={exportLog}>Export audit log</Button></>} />
+        actions={<><Button onClick={() => setRetention(r => !r)}>Retention policy</Button><ExportMenu name="the audit log" extras={[{ id: 'audit-csv', label: 'Audit log (CSV)', run: async () => exportLog() }]} /></>} />
       {retention && <Notice tone="info" title="Retention">Audit events are kept indefinitely: nothing deletes them, and the database refuses edits. Generated exports (evidence packs, CSV and XLSX files) are kept for 365 days.</Notice>}
       <IntegrityBanner integrity={integrity} error={integrityError} onRetry={loadIntegrity} />
 

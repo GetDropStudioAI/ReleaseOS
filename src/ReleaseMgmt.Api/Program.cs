@@ -130,6 +130,7 @@ builder.Services.AddSingleton(new ReleaseMgmt.Infrastructure.Services.PublicApiO
 builder.Services.AddSingleton<ApiTokenService>();       // REOS-162 scoped, hashed, rotatable tokens for /api/public/v1
 builder.Services.AddSingleton<IdempotencyService>();    // REOS-163 Idempotency-Key on public POSTs
 builder.Services.AddSingleton<DeploymentService>();     // REOS-110 deployments, events, ingest
+builder.Services.AddSingleton<GateBoardService>(); builder.Services.AddSingleton<ReleaseMgmt.Infrastructure.Exports.Reports.ReportService>(); builder.Services.AddSingleton<ReleaseMgmt.Infrastructure.Exports.Reports.ReportExportService>();   // REOS-213
 builder.Services.AddSingleton<ApprovalQueueService>();  // REOS-94 the approval queue behind the shell's Approvals badge
 builder.Services.AddSingleton<MilestoneService>();   // train milestones (Q-0840..)
 // REOS-35 evidence attachments: stored outside wwwroot (Attachments:Directory), capped at Attachments:MaxBytes (never above the 50 MB schema CHECK)
@@ -303,6 +304,7 @@ api.MapCommDispatch();   // REOS-45
 api.MapCalendar();   // REOS-51
 api.MapImports(); api.MapGridExports();   // REOS-48/49
 api.MapPdfExports();   // REOS-50
+api.MapReports();   // REOS-213: the shared Export menu's reports (CSV, PDF, HTML) and the Gate board list
 api.MapMilestones();   // train milestones (Q-0840..)
 api.MapOverview();   // REOS-108 (B2)
 api.MapReleaseModel();   // REOS-107 / RT1

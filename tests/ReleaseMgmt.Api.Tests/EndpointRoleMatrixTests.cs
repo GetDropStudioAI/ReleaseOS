@@ -104,8 +104,11 @@ public class EndpointRoleMatrixTests
         GET /api/v1/exports/{grid}.csv                           Read
         GET /api/v1/exports/{grid}.xlsx                          Read
         GET /api/v1/exports/grids                                Read
+        GET /api/v1/reports                                      Read
+        GET /api/v1/reports/{file}                               Read
         GET /api/v1/freeze-windows/ahead                         Read
         GET /api/v1/freezes                                      Read
+        GET /api/v1/gates                                        Read
         GET /api/v1/gates/{id}                                   Read
         GET /api/v1/gates/{id}/waivers                           Read
         GET /api/v1/holidays                                     Read

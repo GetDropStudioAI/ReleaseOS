@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { onDeploymentChanged, type LiveState } from '../live.ts'
 import { browserZone } from '../shell/clock.ts'
-import { DataTable, EmptyState, ErrorState, FilterSelect, LoadingState, PageHeading, SearchField, StaleBanner, StatusChip, TwoLine, type Column } from '../ui'
+import { DataTable, EmptyState, ErrorState, ExportMenu, FilterSelect, LoadingState, PageHeading, SearchField, StaleBanner, StatusChip, TwoLine, type Column } from '../ui'
 import { getDeployments, type Deployment } from './deployApi.ts'
 import { depKey, stampOf, stateTone, stateWord } from './deployLogic.ts'
 import { DeploymentMonitor } from './DeploymentMonitor.tsx'
@@ -80,7 +80,8 @@ function DeploymentList({ live, refreshKey, onOpen, onOpenTrain }: { live: LiveS
 
   return (
     <div className="os-page">
-      <PageHeading trail={['Workspace', 'Deployments']} title="Deployments" description="Every rollout of a service to an environment, with its state and the release it belongs to." />
+      <PageHeading trail={['Workspace', 'Deployments']} title="Deployments" description="Every rollout of a service to an environment, with its state and the release it belongs to."
+        actions={<ExportMenu report="deployments" name="the deployments" query={{ environmentId: environment === ALL ? undefined : environment, serviceId: service === ALL ? undefined : service, state: state === ALL ? undefined : state, q: query.trim() }} />} />
       {live !== 'live' && <StaleBanner offline since={loadedAt} onRefresh={load} />}
       {error && <ErrorState what="The deployments" message={error} onRetry={load} />}
       {!rows && !error && <LoadingState what="the deployments" />}

@@ -489,6 +489,9 @@ public class EndpointRoleMatrixTests
         GET /api/v1/drafts/{id}                                  Read
         POST /api/v1/drafts/{id}:decide                          Read
         POST /api/v1/dev/drafts/seed                             Read
+        GET /api/v1/leadership                                   Read
+        POST /api/v1/leadership                                  Admin
+        POST /api/v1/leadership/{**rest}                         Admin
         """);
 
     private static Dictionary<string, string> Parse(string table) =>

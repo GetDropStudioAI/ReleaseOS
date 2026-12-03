@@ -57,7 +57,7 @@ public sealed class AnthropicAiClient(HttpClient http, IAiKeyStore keys, IOption
     }
 
     private static AiProviderException Failure(HttpStatusCode status) =>
-        new($"The provider answered {(int)status}", transient: status == HttpStatusCode.TooManyRequests || (int)status >= 500 || status == HttpStatusCode.RequestTimeout);
+        new($"The provider answered {(int)status}", transient: status == HttpStatusCode.TooManyRequests || (int)status >= 500 || status == HttpStatusCode.RequestTimeout, httpStatus: (int)status);
 
     public async Task<AiProviderResponse> CompleteAsync(AiProviderRequest request, CancellationToken ct)
     {

@@ -99,9 +99,11 @@ public sealed record AiProviderRequest(string Model, string Feature, string Syst
 public sealed record AiProviderResponse(string Text, long InputTokens, long OutputTokens, long CacheReadTokens = 0, long CacheWriteTokens = 0, string? ServedModel = null);
 
 /// <summary>An adapter failure. <c>Transient</c> failures (timeouts, 429, 5xx, network) are retried a bounded number of times; the others are not.</summary>
-public sealed class AiProviderException(string message, bool transient, Exception? inner = null) : Exception(message, inner)
+public sealed class AiProviderException(string message, bool transient, Exception? inner = null, int? httpStatus = null) : Exception(message, inner)
 {
     public bool Transient { get; } = transient;
+    /// <summary>The HTTP status the provider answered with, when it answered (REOS-212: the connection test names a refusal in words). Never the body.</summary>
+    public int? HttpStatus { get; } = httpStatus;
 }
 
 /// <summary>A provider adapter. Reached only through the governed client. It never sees a request the rules refused.</summary>

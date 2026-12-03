@@ -2,6 +2,7 @@ import { lazy, Suspense, useCallback, useEffect, useRef, useState, type FormEven
 import { ApiError, get, type Me } from './api'
 import { NONE_CELL, NO_DATA, chartTable, columnHeader, findingM2, findingM3, findingM4, findingM5, findingM6, findingM7, findingM8, findingM9, findingM10, findingM11, findingM13, findingM14, findingM15, headlines, normalize,
   type Metric, type MetricResponse, type Rec } from './analyticsFindings.ts'
+import { LicenceHint } from './runtime/LicenceHint'   // REOS-212
 import { download, exportName, presetRange, svgWithTitle, toCsv, typeParam, workbookName, workbookUrl } from './analyticsExport.ts'
 import { listReleaseTypes } from './mgmt/releaseTypesApi.ts'
 import { sortTypes, type ReleaseTypeRow } from './mgmt/releaseTypesLogic.ts'
@@ -61,7 +62,7 @@ async function loadAll(from: string, to: string, type: string, choice: Workspace
   return out
 }
 
-export default function AnalyticsScreen(_props: { me: Me }) {
+export default function AnalyticsScreen({ me }: { me: Me }) {
   const [data, setData] = useState<Loaded | null>(null)
   const [from, setFrom] = useState(''), [to, setTo] = useState('')
   const [busy, setBusy] = useState(false)
@@ -167,7 +168,7 @@ export default function AnalyticsScreen(_props: { me: Me }) {
       {typeof trains === 'number' && <span className="an-period-count">{trains} completed {trains === 1 ? 'train' : 'trains'} · {gates ?? 0} gates timed · {steps ?? 0} live steps · dates are UTC days</span>}
     </form>
     {workbookErr && <div role="alert"><Notice tone="danger" title="Workbook export failed">{workbookErr}</Notice></div>}
-    {pdfErr && <div role="alert"><Notice tone="danger" title="Portfolio report failed">{pdfErr}</Notice></div>}
+    {pdfErr && <div role="alert"><Notice tone="danger" title="Portfolio report failed">{pdfErr}<LicenceHint message={pdfErr} roles={me.roles} /></Notice></div>}
     {bad && <p id="an-period-error" className="an-period-error" role="alert">From must not be after to.</p>}
   </div>
 

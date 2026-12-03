@@ -6,6 +6,7 @@ import { errMsg } from '../format.ts'
 import { download } from '../analyticsExport.ts'
 import { onCabChanged, onCabPresence } from '../live.ts'
 import { useAction } from '../useAction.ts'
+import { LicenceHint } from '../runtime/LicenceHint'   // REOS-212
 import { Button, ConfirmDialog, ConflictNotice, DisabledAction, EmptyState, ErrorState, LoadingState, Notice, PageHeading, Panel, PropertyList, ReadOnlyNotice, StatusChip, Time, TimeRange } from '../ui'
 import { Field, Problem, SelectInput } from '../mgmt/forms.tsx'
 import { listChanges, type ChangeRow } from './cabApi.ts'
@@ -229,7 +230,7 @@ export function Workbench({ me, id, onBack, onOpenChange }: { me: Me; id: string
       {m.status === 'Completed' && <Notice tone="success" title="Meeting complete">Ended <Time at={m.completedAt ?? m.lastChangedAt ?? m.endsAt} date />. Its decisions are final and the meeting can no longer be edited.</Notice>}
       {m.status === 'Cancelled' && <Notice tone="neutral" title="Meeting cancelled">This meeting was cancelled and records no decisions.</Notice>}
       {m.status === 'Planned' && <Notice tone="warning" title="Not started">Decisions are recorded once the meeting is in progress.</Notice>}
-      {minutesErr && <div role="alert"><Notice tone="danger" title="Minutes could not be downloaded">{minutesErr}</Notice></div>}
+      {minutesErr && <div role="alert"><Notice tone="danger" title="Minutes could not be downloaded">{minutesErr}<LicenceHint message={minutesErr} roles={me.roles} /></Notice></div>}
       {conflict && <ConflictNotice onUseTheirs={() => { setConflict(null); load() }} />}
       {refusal && (
         <Notice tone="danger" title={isSeparationGuard(refusal.guard) ? 'Refused by a separation-of-duties rule' : 'Not allowed'} live>

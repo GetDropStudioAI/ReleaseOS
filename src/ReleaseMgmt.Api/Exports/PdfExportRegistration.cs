@@ -1,6 +1,8 @@
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using ReleaseMgmt.Infrastructure.Exports;
+using ReleaseMgmt.Api.Settings;
 using ReleaseMgmt.Infrastructure.Reminders;
+using ReleaseMgmt.Infrastructure.Settings;
 
 namespace ReleaseMgmt.Api.Exports;
 
@@ -16,8 +18,8 @@ public static class PdfExportRegistration
     public static IServiceCollection AddPdfExports(this IServiceCollection services, IConfiguration config, bool isDevelopment)
     {
         var dbDir = Path.GetDirectoryName(Path.GetFullPath(config["Db:Path"] ?? "data/releasemgmt.db"))!;
-        var options = ExportOptions.From(config, dbDir, isDevelopment);
-        services.AddSingleton(options);
+        services.AddRuntimeSettings(config, isDevelopment);   // REOS-212: the licence an administrator picks in the app is read on every export (Pdf:QuestPdfLicense, when set, still wins)
+        services.AddSingleton(sp => ExportOptions.From(config, dbDir, isDevelopment) with { RuntimeLicense = () => sp.GetRequiredService<RuntimeSettingsStore>().Current.PdfLicense });
         services.TryAddSingleton<SyncAlertWriter>();
         services.TryAddSingleton(sp => DisplayClock.From(sp.GetRequiredService<IConfiguration>()));
         services.AddSingleton<MetricSnapshotService>();

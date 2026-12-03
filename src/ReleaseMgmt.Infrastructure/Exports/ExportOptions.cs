@@ -19,6 +19,18 @@ public sealed record ExportOptions(string Directory, string? License, bool Allow
     public static readonly TimeSpan PurgeInterval = TimeSpan.FromHours(1);
 
     public const string DefaultLicenseKey = "Pdf:QuestPdfLicense";
+
+    /// <summary>
+    /// REOS-212: the tier an administrator chose on the Runtime settings screen, read on every call (so a save needs no restart). Null when nothing is wired. <see cref="License"/> (deployment
+    /// configuration or environment) WINS whenever it is set: the deployment decided, and the screen shows it read-only.
+    /// </summary>
+    public Func<string?>? RuntimeLicense { get; init; }
+
+    /// <summary>True when <c>Pdf:QuestPdfLicense</c> is set in configuration or the environment.</summary>
+    public bool LicenseSetByDeployment => !string.IsNullOrWhiteSpace(License);
+
+    /// <summary>The value in force: the deployment's if set, else the one chosen in the app, else null.</summary>
+    public string? EffectiveLicense => LicenseSetByDeployment ? License : RuntimeLicense?.Invoke();
     /// <summary>Default for <c>Exports:MaxOpenJobsPerUser</c> (security review SEC-D8, Q-SEC-D3): Queued plus Running jobs one requester may have at a time.</summary>
     public const int DefaultMaxOpenJobsPerUser = 10;
 
@@ -70,10 +82,11 @@ public sealed record ExportOptions(string Directory, string? License, bool Allow
     public string? TryLicense(out LicenseType type)
     {
         type = LicenseType.Community;
-        if (string.IsNullOrWhiteSpace(License))
-            return $"The QuestPDF licence is not configured. Set {DefaultLicenseKey} to Community, Professional or Enterprise (the deployer's choice, DECISIONS OI-2); PDFs cannot be generated until it is.";
-        if (!Enum.TryParse(License.Trim(), true, out LicenseType parsed) || !Enum.IsDefined(parsed))
-            return $"{DefaultLicenseKey} is '{License}', which is not a QuestPDF licence tier. Use Community, Professional or Enterprise.";
+        var license = EffectiveLicense;
+        if (string.IsNullOrWhiteSpace(license))
+            return $"The QuestPDF licence is not configured. An administrator chooses one in Runtime settings, or the deployer sets {DefaultLicenseKey} to Community, Professional or Enterprise (the deployer's choice, DECISIONS OI-2); PDFs cannot be generated until it is.";
+        if (!Enum.TryParse(license.Trim(), true, out LicenseType parsed) || !Enum.IsDefined(parsed))
+            return $"{DefaultLicenseKey} is '{license}', which is not a QuestPDF licence tier. Use Community, Professional or Enterprise.";
         if (parsed == LicenseType.Evaluation && !AllowEvaluationLicense)
             return $"{DefaultLicenseKey}=Evaluation is not permitted outside Development. Use Community, Professional or Enterprise.";
         type = parsed;

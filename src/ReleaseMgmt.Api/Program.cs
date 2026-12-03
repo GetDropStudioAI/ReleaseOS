@@ -111,6 +111,7 @@ builder.Services.AddSingleton<IModuleGate>(sp => sp.GetRequiredService<ModuleSer
 builder.Services.AddAiPlatform(builder.Configuration);   // REOS-183 (D58): the one governed place every AI call goes through
 ReleaseMgmt.Infrastructure.Drafts.DraftServiceCollectionExtensions.AddReleaseDrafts(builder.Services);   // REOS-188: drafted release notes and stakeholder messages (uses the AI platform)
 builder.Services.AddReleaseRisk(builder.Configuration);   // REOS-187: the explainable release risk score and its AI explainer
+ReleaseMgmt.Infrastructure.Mcp.McpServiceCollectionExtensions.AddReadOnlyMcp(builder.Services);   // REOS-190: read-only tools, the MCP server and the natural-language query (AI module)
 builder.Services.AddSingleton(ChangeRiskConfig.From(builder.Configuration));   // REOS-176: Cab:Risk:* thresholds of the visible risk rules (Q-176)
 builder.Services.AddSingleton<ChangeConflictService>();   // REOS-180: derived conflicts, freeze/blackout/overlap
 builder.Services.AddSingleton<ChangeRequestService>();   // REOS-175/177 (D56, D63) CAB module: change requests and separation of duties
@@ -292,6 +293,7 @@ api.MapAi();   // REOS-183
 api.MapRuntimeSettings();   // REOS-212: PDF licence and AI credentials from the app (Admin only)
 api.MapReleaseDrafts();   // REOS-188: behind RequireModule("ai")
 api.MapAiRisk();   // REOS-187: the explainable release risk score, behind RequireModule("ai")
+api.MapAiQuery();   // REOS-190: the natural-language query over the read-only tools, behind RequireModule("ai")
 api.MapCab(); api.MapCabConflicts();   // REOS-180 conflicts, same guard; REOS-175/177: behind RequireModule("cab")
 api.MapTemplates();   // REOS-38
 api.MapTrainCreation();   // REOS-80

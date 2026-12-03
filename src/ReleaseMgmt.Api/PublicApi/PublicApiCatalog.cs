@@ -26,7 +26,7 @@ public sealed record PublicOperation(string Method, string Path, string? Interna
 public static class PublicApiCatalog
 {
     public const string Prefix = "/api/public/v1";
-    public const string Version = "1.0.0";
+    public const string Version = "1.1.0";
 
     private static PublicParam Q(string name, string type, string description) => new(name, type, description);
     private static readonly PublicParam[] Times = [Q("from", "string", "Start, a UTC instant (2026-10-01T10:00:00Z) or a day (2026-10-01)."), Q("to", "string", "End, a UTC instant or a day.")];
@@ -54,6 +54,10 @@ public static class PublicApiCatalog
         new("GET", "/analytics", "/analytics", ApiTokenScopes.Read, "listAnalyticsMetrics", "The analytics metrics (M1 to M24) and their columns", "Analytics"),
         new("GET", "/analytics/{metric}", "/analytics/{metric}", ApiTokenScopes.Read, "getAnalyticsMetric", "One metric's rows over a period", "Analytics",
             [.. Times, Q("releaseTypeId", "string", "Only releases of this type."), Q("workspaces", "string", "Workspaces to read across, comma separated; only those the token's person belongs to."), Q("groupBy", "string", "Grouping, for M16 to M24.")]),
+
+        // ---- MCP: the read-only Model Context Protocol server (REOS-190) ------------------------------------------------------------
+        new("POST", "/mcp", null, ApiTokenScopes.Read, "mcp", "Model Context Protocol server (Streamable HTTP, JSON answers): read-only tools over releases, gates, approvals, the calendar and analytics", "MCP", Body: typeof(McpEndpoint.JsonRpcBody),
+            Note: "Send JSON-RPC 2.0 messages: initialize, tools/list, tools/call. No tool can write or change a status. Needs the AI module (404 while it is off). Every call is audited. JSON-RPC errors are answered 200 with the error in the body; a notification is 202."),
 
         // ---- write: existing service actions on releases, gates and tasks ----------------------------------------------------------
         new("POST", "/releases/{id}:advance", "/trains/{id}:advance", ApiTokenScopes.Write, "advanceRelease", "Move a release to its next status (the service checks every rule and the database enforces them)", "Releases", Body: typeof(LifecycleEndpoints.AdvanceRequest), IfMatch: true),

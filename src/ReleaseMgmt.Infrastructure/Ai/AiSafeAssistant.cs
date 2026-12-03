@@ -37,7 +37,7 @@ public sealed class AiSafeAssistant(IAiClient client, IAiActionLog actions, IEnu
         foreach (var s in wanted)
         {
             if (!AiReadPolicy.Allows(principal.Role, s)) refusals.Add(new(s, $"The role {principal.Role ?? "(none)"} may not read '{s}', so AI may not either"));
-            else if (!_sources.ContainsKey(s)) refusals.Add(new(s, $"'{s}' is not available to AI"));
+            else if (!_sources.ContainsKey(s) && request.Supplied?.Any(i => i.Source == s) != true) refusals.Add(new(s, $"'{s}' is not available to AI"));
         }
         if (refusals.Count > 0) return await RefusedAsync(principal, request, meta, refusals, ct);
 
@@ -46,7 +46,8 @@ public sealed class AiSafeAssistant(IAiClient client, IAiActionLog actions, IEnu
         var fenced = 0;
         foreach (var s in wanted)
         {
-            var items = await _sources[s].ReadAsync(principal, request.SubjectId, ct);
+            var items = _sources.TryGetValue(s, out var src) ? await src.ReadAsync(principal, request.SubjectId, ct) : [];
+            if (request.Supplied is { } given) items = [.. items, .. given.Where(i => i.Source == s)];
             foreach (var item in items)
             {
                 if (!string.Equals(item.WorkspaceId, principal.WorkspaceId, StringComparison.Ordinal) || !string.Equals(item.Source, s, StringComparison.Ordinal))

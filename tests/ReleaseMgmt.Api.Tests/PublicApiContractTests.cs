@@ -60,7 +60,8 @@ public class PublicApiContractTests
         foreach (var o in PublicApiCatalog.All)
         {
             Assert.True(o.Method is "GET" or "POST", $"{o.OperationId}: only GET and POST (no PATCH, PUT or DELETE: nothing sets a status column, CLAUDE.md rule 2)");
-            Assert.Equal(o.Method == "GET", o.Scope == ApiTokenScopes.Read);
+            var readOverPost = o.OperationId == "mcp";   // REOS-190: JSON-RPC is carried by POST; the one read-scope POST, kept read-only by McpArchitectureTests and McpQueryApiTests
+            Assert.Equal(o.Method == "GET" || readOverPost, o.Scope == ApiTokenScopes.Read);
             Assert.DoesNotContain("status", o.Path, StringComparison.OrdinalIgnoreCase);
         }
     }

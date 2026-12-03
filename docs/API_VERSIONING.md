@@ -49,3 +49,4 @@ Everything else is not there. `GET /api/public/v1/<anything not in the document>
 | Version | Date | Change |
 |---|---|---|
 | 1.0.0 | 2026-11-25 | First release: the operations in `docs/api/public-v1.openapi.json`, tokens with four scopes, problem details, cursor pages, `Idempotency-Key`, rate-limit headers |
+| 1.1.0 | 2026-12-03 | New operation `POST /mcp` (REOS-190): the read-only Model Context Protocol server, `read` scope, needs the AI module (404 while it is off). Additive: nothing existing changed |

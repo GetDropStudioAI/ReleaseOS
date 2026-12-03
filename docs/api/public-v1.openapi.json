@@ -2,7 +2,7 @@
   "openapi": "3.1.0",
   "info": {
     "title": "ReleaseOS public API",
-    "version": "1.0.0",
+    "version": "1.1.0",
     "summary": "Releases, gates, approvals, calendar, deployments and analytics.",
     "description": "Workspace-scoped and role-checked exactly like the application: a token acts as the person who made it (or last rotated it), in the token\u0027s workspace, and its scopes narrow what that person\u0027s role allows. Status changes are service actions (\u0060:advance\u0060, \u0060:complete\u0060, \u0060:certify\u0060, \u2026); nothing sets a status column. Writes that change a record need \u0060If-Match\u0060 carrying the record\u0027s \u0060version\u0060. A POST may carry an \u0060Idempotency-Key\u0060; a repeat of a successful request returns the stored result. Versioning and deprecation: docs/API_VERSIONING.md."
   },
@@ -34,6 +34,9 @@
     },
     {
       "name": "Identity"
+    },
+    {
+      "name": "MCP"
     },
     {
       "name": "Releases"
@@ -1626,6 +1629,123 @@
           },
           "404": {
             "description": "The record does not exist in the token\u0027s workspace.",
+            "content": {
+              "application/problem\u002Bjson": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too many requests for the token or its workspace; wait \u0060Retry-After\u0060 seconds. \u0060X-RateLimit-Limit\u0060, \u0060X-RateLimit-Remaining\u0060 and \u0060X-RateLimit-Reset\u0060 are on every response.",
+            "content": {
+              "application/problem\u002Bjson": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/mcp": {
+      "post": {
+        "operationId": "mcp",
+        "summary": "Model Context Protocol server (Streamable HTTP, JSON answers): read-only tools over releases, gates, approvals, the calendar and analytics",
+        "tags": [
+          "MCP"
+        ],
+        "x-required-scope": "read",
+        "description": "Needs the \u0060read\u0060 scope. Send JSON-RPC 2.0 messages: initialize, tools/list, tools/call. No tool can write or change a status. Needs the AI module (404 while it is off). Every call is audited. JSON-RPC errors are answered 200 with the error in the body; a notification is 202.",
+        "parameters": [
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "description": "1 to 255 printable characters. A repeat of a successful request with the same key returns its stored result (header \u0060Idempotent-Replayed: true\u0060) and runs nothing.",
+            "schema": {
+              "type": "string",
+              "maxLength": 255
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/JsonRpcBody"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "The result.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": [
+                    "object",
+                    "array"
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The request could not be read (a bad cursor, limit or Idempotency-Key, or a malformed body).",
+            "content": {
+              "application/problem\u002Bjson": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "The token is missing, unknown, revoked or expired.",
+            "content": {
+              "application/problem\u002Bjson": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The token lacks the \u0060read\u0060 scope (\u0060ScopeDenied\u0060, \u0060requiredScope\u0060 names it), or the person it acts as lacks the role the operation needs (\u0060RoleDenied\u0060).",
+            "content": {
+              "application/problem\u002Bjson": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "The record does not exist in the token\u0027s workspace.",
+            "content": {
+              "application/problem\u002Bjson": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "The record changed since you read it (\u0060VersionConflict\u0060, with \u0060current\u0060), or the first request with this Idempotency-Key is still running.",
+            "content": {
+              "application/problem\u002Bjson": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "A rule refused the request (\u0060guard\u0060 names it; \u0060DbRule\u0060 is a database rule), or the Idempotency-Key was used for another request.",
             "content": {
               "application/problem\u002Bjson": {
                 "schema": {
@@ -4950,6 +5070,27 @@
           }
         }
       },
+      "JsonRpcBody": {
+        "type": "object",
+        "properties": {
+          "jsonrpc": {
+            "type": "string"
+          },
+          "method": {
+            "type": "string"
+          },
+          "id": {
+            "$ref": "#/components/schemas/Object"
+          },
+          "params": {
+            "$ref": "#/components/schemas/Object"
+          }
+        },
+        "required": [
+          "jsonrpc",
+          "method"
+        ]
+      },
       "NewApproval": {
         "type": "object",
         "properties": {
@@ -4960,6 +5101,10 @@
             "type": "string"
           }
         }
+      },
+      "Object": {
+        "type": "object",
+        "properties": {}
       },
       "Page": {
         "type": "object",

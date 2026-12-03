@@ -28,6 +28,8 @@ public static class AiSources
     public const string AiActions = "ai-actions";
     /// <summary>REOS-187: the computed release risk score and its factor list (read through <c>IReleaseRisk</c>, never from the tables).</summary>
     public const string RiskScore = "risk-score";
+    /// <summary>REOS-190: what the read-only tools (<c>IReadToolCatalog</c>) returned for a question, read as the person. Supplied by the query feature, not read by a retrieval source: see <see cref="AiAskRequest.Supplied"/>.</summary>
+    public const string QueryTools = "query-tools";
 }
 
 /// <summary>
@@ -43,6 +45,7 @@ public static class AiReadPolicy
         [AiSources.Trains] = Roles.All, [AiSources.Gates] = Roles.All, [AiSources.Runbooks] = Roles.All, [AiSources.Blockers] = Roles.All,
         [AiSources.Analytics] = Roles.All, [AiSources.Comms] = Roles.All, [AiSources.Tickets] = Roles.All,
         [AiSources.AuditLog] = AuditReaders, [AiSources.AiActions] = AuditReaders,
+        [AiSources.QueryTools] = Roles.All,   // REOS-190: every tool admits exactly the roles its API endpoint admits (a test compares); all are read-for-everyone data
         [AiSources.RiskScore] = Roles.All,   // REOS-187: the score and its factors are shown to everyone who can read the release
     };
 
@@ -66,9 +69,10 @@ public interface IAiRetrievalSource
     Task<IReadOnlyList<AiRetrievedItem>> ReadAsync(AiPrincipal principal, string? subjectId, CancellationToken ct = default);
 }
 
-/// <summary>What the person asked, before any retrieval. <c>Sources</c> are the kinds of data to read as the person; <c>WorkspaceId</c> is the workspace the request names (it must be the principal's).</summary>
+/// <summary>What the person asked, before any retrieval. <c>Supplied</c> (REOS-190): items the feature already read <b>as the person</b> through read-only tools; they get every check a source's items get (role for their source, workspace, source name, fencing) and a source named only by supplied items needs no <see cref="IAiRetrievalSource"/>. <c>Sources</c> are the kinds of data to read as the person; <c>WorkspaceId</c> is the workspace the request names (it must be the principal's).</summary>
 public sealed record AiAskRequest(string WorkspaceId, string Feature, string SystemPrompt, string Instruction, IReadOnlyList<string> Sources, string? SubjectType = null, string? SubjectId = null,
-    string? ReleaseTrainId = null, string PromptTemplateVersion = AiCallMeta.Untracked, int MaxOutputTokens = 1024);
+    string? ReleaseTrainId = null, string PromptTemplateVersion = AiCallMeta.Untracked, int MaxOutputTokens = 1024,
+    IReadOnlyList<AiRetrievedItem>? Supplied = null);
 
 /// <summary>Why a retrieval was refused, in words for the audit trail and the person. Never carries the data that was refused.</summary>
 public sealed record AiRetrievalRefusal(string Source, string Reason);

@@ -53,6 +53,7 @@ public static class FieldLimits
     {
         // Admin (REOS-36)
         [typeof(AiEndpoints.KeyBody)] = new() { ["Key"] = 512 },
+        [typeof(AiQueryEndpoints.AskBody)] = new() { ["Question"] = 500 },   // REOS-190: the natural-language question (the service refuses more than 500 characters in words)
         [typeof(RuntimeSettingsEndpoints.KeyBody)] = new() { ["Key"] = 512 },   // REOS-212: the same key, from the Runtime settings screen; write-only
         [typeof(RuntimeSettingsEndpoints.LicenceBody)] = new() { ["Tier"] = Code },   // REOS-212: Community, Professional or Enterprise
         [typeof(RuntimeSettingsEndpoints.ProviderBody)] = new() { ["Provider"] = Code },   // REOS-212: anthropic or fake   // REOS-183: a provider key; write-only

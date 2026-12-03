@@ -59,6 +59,31 @@ A short, readable report of where the releases stand, mailed once a week to the 
 * **Audit and copy.** Every send writes an audit row (who asked, the scope, the workspaces read, every recipient and the body's SHA-256) in the same transaction as the log row, and the copy is kept on the send (Integrations > Executive digest > Send log > Show copy).
 * **Nothing to report** (no release in flight and nothing happened this week) is recorded as such and not mailed to the team; a test to yourself is still sent so you can see it.
 
+### Scheduled reports (REOS-217)
+
+Any report a person can export by hand (the **Export** menu, REOS-213) can be mailed on a schedule: **Integrations > Scheduled reports** (RTE and Release Manager). It reuses this page's delivery (the same outbox, retries, bounces, suppression list and per-address alerts), the digest's once-only claim and the export renderers; there is no second mailer. It needs the Email channel on **and** `App:PublicBaseUrl` set; the screen says in words when either is missing and offers no switch-on and no send.
+
+| Key | Default | Meaning |
+|---|---|---|
+| `Notifications:ScheduledReports:MaxAttempts` | `3` | Builds of one send before it is given up on (and alerted). |
+| `Notifications:ScheduledReports:RetryMinutes` | `5` | The wait before a retry; it doubles each time. |
+| `Notifications:ScheduledReports:LeaseMinutes` | `10` | How long a host that claimed a send keeps it; after that any host may take it over. |
+| `Notifications:ScheduledReports:CatchUpHours` | `12` | A scheduled send not started within this long of its time is recorded as missed (and alerted), never sent late. |
+| `Notifications:ScheduledReports:PollSeconds` | `30` | How often the clock looks. |
+| `Notifications:ScheduledReports:MaxAttachmentBytes` | `5242880` | The largest PDF or CSV attachment (5 MB; at most 10 MB, the schema's own limit). |
+| `Notifications:ScheduledReports:Worker:Enabled` | `true` | `false` for tests that drive it with a frozen clock. |
+
+* **A schedule** is one report of the catalogue (portfolio, release summary, gate board, milestones, approvals, deployments, CAB changes, the analytics tabs), the **filters** that were active when it was made (the query string of the export, one `name=value` per line on the screen), a **format** (HTML in the body of the email, or a PDF or CSV attachment; a CSV holds one table of the report), a **day and time in a chosen zone** (weekly, monthly on day 1 to 28, or once), a subject and its recipients. It is made **off** (a Draft) and does nothing until its owner switches it on; a confirmation says who gets it and how many of them are outside addresses.
+* **Who it is built as.** A report is built as the schedule's **owner** (the person who made it, or took it over): the request the owner would have made, through the same code as their own export, with their workspace membership and nothing wider. An analytics tab over several workspaces reads only the workspaces the owner is a member of; the approvals report is the owner's own list. Because the content is the owner's view of the data, **only the owner** can preview, test, send now or switch the schedule on (another administrator can pause it, change its recipients or take it over, which is audited). If the owner is deactivated, leaves the workspace, or the report is no longer available to them (a module switched off, a narrower role), the next send fails permanently, **the schedule pauses and says why**, and an alert is raised.
+* **Who receives it.** A person recipient must be an active member of the workspace whose role may read that report (checked when they are added and again when it is sent; one who no longer qualifies is skipped and the audit row says so). An outside address is typed by an administrator, **asks first** ("not a user of ReleaseOS; will receive every copy") and gets the same unsubscribe link as everyone.
+* **Exactly once.** As the digest: a claim row with `UNIQUE (ScheduleId, PeriodKey)`, a lease, a dedup key per recipient copy. Switching on, resuming and changing a schedule never send the time that has already passed.
+* **Preview equals what is sent.** The preview, the stored copy and every message come from the same render; the SHA-256 (of the subject, the text, the HTML and the attachment's own SHA-256) is in the preview, the log and the audit row. The attachment sent is the stored attachment, byte for byte (Sends > Show copy downloads it). The preview shows what would be sent *now*: the report states when it was built, so a copy sent later carries its own time.
+* **Size and empty reports.** A PDF or CSV larger than the cap is **not sent**: the send fails with the size and the limit in words and raises an alert. An HTML report is capped per table to fit one message and **says** "Showing the first 50 of 213 rows"; it never cuts silently. A report with no rows is recorded as *No data* and not mailed; a test to yourself still arrives and says so (never an empty file).
+* **Failures** are never silent: a build that fails is retried (3 attempts, doubling waits) and then given up on, each step raising one `Notifications/DeliveryFailed` alert per schedule (and its live push) that resolves on the next success. Delivery of each copy is this page's own (retries, `DeadLetter`, a per-address alert).
+* **Unsubscribe.** Every copy has a signed link (Data Protection) to `/api/v1/scheduled-reports/unsubscribe`; opening it asks, pressing Unsubscribe does it. The recipient row is kept.
+* **Audit.** Every change to a schedule and every send writes an audit row in the same transaction (who, the report, the filters, the row count, every recipient, the SHA-256 of what was sent and of the attachment); a copy of each send is kept in the send log.
+* The weekly executive digest keeps its own tables and screen and behaves exactly as before (Q-217a).
+
 ## Delivery, retries, bounces
 
 * The sender picks up queued mail every few seconds and sends it, retrying a temporary failure with growing waits and giving up after the last attempt (`DeadLetter`).

@@ -109,6 +109,9 @@ public static class ModelMap
         b.Entity<ExecDigestRecipients>(e => { e.ToTable("ExecDigestRecipients"); e.HasKey(e => e.Id);  });
         b.Entity<ExecDigestSends>(e => { e.ToTable("ExecDigestSends"); e.HasKey(e => e.Id);  });
         b.Entity<MilestoneDependencies>(e => { e.ToTable("MilestoneDependencies"); e.HasKey(e => e.Id);  });
+        b.Entity<ScheduledReports>(e => { e.ToTable("ScheduledReports"); e.HasKey(e => e.Id);  });
+        b.Entity<ScheduledReportRecipients>(e => { e.ToTable("ScheduledReportRecipients"); e.HasKey(e => e.Id);  });
+        b.Entity<ScheduledReportSends>(e => { e.ToTable("ScheduledReportSends"); e.HasKey(e => e.Id);  });
 
         // Foreign keys (from REFERENCES): let EF order dependent inserts and deletes
         b.Entity<WorkspaceMembers>().HasOne<Workspaces>().WithMany().HasForeignKey(e => e.WorkspaceId).HasPrincipalKey(p => p.Id).OnDelete(DeleteBehavior.NoAction);
@@ -375,5 +378,17 @@ public static class ModelMap
         b.Entity<MilestoneDependencies>().HasOne<TrainMilestones>().WithMany().HasForeignKey(e => e.MilestoneId).HasPrincipalKey(p => p.Id).OnDelete(DeleteBehavior.NoAction);
         b.Entity<MilestoneDependencies>().HasOne<TrainMilestones>().WithMany().HasForeignKey(e => e.DependsOnMilestoneId).HasPrincipalKey(p => p.Id).OnDelete(DeleteBehavior.NoAction);
         b.Entity<MilestoneDependencies>().HasOne<Users>().WithMany().HasForeignKey(e => e.CreatedByUserId).HasPrincipalKey(p => p.Id).OnDelete(DeleteBehavior.NoAction);
+        b.Entity<ScheduledReports>().HasOne<Workspaces>().WithMany().HasForeignKey(e => e.WorkspaceId).HasPrincipalKey(p => p.Id).OnDelete(DeleteBehavior.NoAction);
+        b.Entity<ScheduledReports>().HasOne<Users>().WithMany().HasForeignKey(e => e.OwnerUserId).HasPrincipalKey(p => p.Id).OnDelete(DeleteBehavior.NoAction);
+        b.Entity<ScheduledReports>().HasOne<Users>().WithMany().HasForeignKey(e => e.CreatedByUserId).HasPrincipalKey(p => p.Id).OnDelete(DeleteBehavior.NoAction);
+        b.Entity<ScheduledReports>().HasOne<Users>().WithMany().HasForeignKey(e => e.LastChangedByUserId).HasPrincipalKey(p => p.Id).OnDelete(DeleteBehavior.NoAction);
+        b.Entity<ScheduledReportRecipients>().HasOne<Workspaces>().WithMany().HasForeignKey(e => e.WorkspaceId).HasPrincipalKey(p => p.Id).OnDelete(DeleteBehavior.NoAction);
+        b.Entity<ScheduledReportRecipients>().HasOne<ScheduledReports>().WithMany().HasForeignKey(e => e.ScheduleId).HasPrincipalKey(p => p.Id).OnDelete(DeleteBehavior.NoAction);
+        b.Entity<ScheduledReportRecipients>().HasOne<Users>().WithMany().HasForeignKey(e => e.UserId).HasPrincipalKey(p => p.Id).OnDelete(DeleteBehavior.NoAction);
+        b.Entity<ScheduledReportRecipients>().HasOne<Users>().WithMany().HasForeignKey(e => e.CreatedByUserId).HasPrincipalKey(p => p.Id).OnDelete(DeleteBehavior.NoAction);
+        b.Entity<ScheduledReportSends>().HasOne<Workspaces>().WithMany().HasForeignKey(e => e.WorkspaceId).HasPrincipalKey(p => p.Id).OnDelete(DeleteBehavior.NoAction);
+        b.Entity<ScheduledReportSends>().HasOne<ScheduledReports>().WithMany().HasForeignKey(e => e.ScheduleId).HasPrincipalKey(p => p.Id).OnDelete(DeleteBehavior.NoAction);
+        b.Entity<ScheduledReportSends>().HasOne<Users>().WithMany().HasForeignKey(e => e.OwnerUserId).HasPrincipalKey(p => p.Id).OnDelete(DeleteBehavior.NoAction);
+        b.Entity<ScheduledReportSends>().HasOne<Users>().WithMany().HasForeignKey(e => e.RequestedByUserId).HasPrincipalKey(p => p.Id).OnDelete(DeleteBehavior.NoAction);
     }
 }

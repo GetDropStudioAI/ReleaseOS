@@ -34,6 +34,11 @@ public static class EmailRegistration
         services.AddSingleton<ExecDigestService>();
         services.AddSingleton<ReleaseMgmt.Infrastructure.Dashboard.ExecDashboardService>();   // REOS-219: the read-only Leadership page over the same builder
         services.AddHostedService<ExecDigestWorker>();
+        // REOS-217: scheduled reports (any export on a schedule; opt-in per schedule, nothing happens while email is off)
+        services.AddSingleton(ScheduledReportOptions.From(config));
+        services.TryAddSingleton<IScheduledReportSource, ScheduledReportSource>();
+        services.AddSingleton<ScheduledReportService>();
+        services.AddHostedService<ScheduledReportWorker>();
         return services;
     }
 }

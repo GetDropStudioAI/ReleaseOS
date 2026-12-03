@@ -202,6 +202,9 @@ public static class FieldLimits
         [typeof(EmailEndpoints.SuppressionBody)] = new() { ["Address"] = 320, ["Detail"] = 500 },
         [typeof(ExecDigestEndpoints.SettingsBody)] = new() { ["Scope"] = Code, ["SendTime"] = 5, ["ZoneId"] = 64, ["Subject"] = 150 },   // REOS-214: the bounds the schema and ExecDigestService check
         [typeof(ExecDigestEndpoints.RecipientBody)] = new() { ["UserId"] = Id, ["Address"] = 320 },
+        [typeof(ScheduledReportEndpoints.ScheduleBody)] = new() { ["Name"] = 100, ["ReportKey"] = 40, ["Section"] = 40, ["Format"] = Code, ["Frequency"] = Code, ["RunOn"] = 10, ["SendTime"] = 5, ["ZoneId"] = 64, ["Subject"] = 150 },   // REOS-217: the bounds the schema and ScheduledReportService check (the filters' own keys and values are checked there: 40 and 200)
+        [typeof(ScheduledReportEndpoints.PauseBody)] = new() { ["Reason"] = 300 },
+        [typeof(ScheduledReportEndpoints.RecipientBody)] = new() { ["UserId"] = Id, ["Address"] = 320 },
         [typeof(IngestDeployment)] = new()
         {
             ["ExternalId"] = ReleaseModelLimits.MaxExternalId, ["ServiceKey"] = ReleaseModelLimits.MaxServiceKey, ["Environment"] = ReleaseModelLimits.MaxEnvironmentName,

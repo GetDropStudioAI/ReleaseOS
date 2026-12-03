@@ -1488,3 +1488,77 @@ public class MilestoneDependencies
     public string CreatedByUserId { get; set; } = "";
     public DateTime CreatedAt { get; set; }
 }
+
+public class ScheduledReports
+{
+    public string Id { get; set; } = Ids.New();
+    public string WorkspaceId { get; set; } = "default";
+    public string Name { get; set; } = "";
+    public string ReportKey { get; set; } = "";
+    public string? Section { get; set; }
+    public string Format { get; set; } = "Html";
+    public string FiltersJson { get; set; } = "{}";
+    public string Frequency { get; set; } = "";
+    public int? WeekDay { get; set; }
+    public int? DayOfMonth { get; set; }
+    public DateOnly? RunOn { get; set; }
+    public string SendTime { get; set; } = "08:00";
+    public string ZoneId { get; set; } = "";
+    public string Subject { get; set; } = "";
+    public string OwnerUserId { get; set; } = "";
+    public string Status { get; set; } = "Draft";
+    public DateTime? ActivatedAt { get; set; }
+    public DateTime? PausedAt { get; set; }
+    public string? PauseReason { get; set; }
+    public DateTime? CompletedAt { get; set; }
+    public string CreatedByUserId { get; set; } = "";
+    public DateTime CreatedAt { get; set; }
+    public string? LastChangedByUserId { get; set; }
+    public DateTime? LastChangedAt { get; set; }
+    public int Version { get; set; } = 1;
+}
+
+public class ScheduledReportRecipients
+{
+    public string Id { get; set; } = Ids.New();
+    public string WorkspaceId { get; set; } = "default";
+    public string ScheduleId { get; set; } = "";
+    public string? UserId { get; set; }
+    public string? Address { get; set; }
+    public DateTime? UnsubscribedAt { get; set; }
+    public string CreatedByUserId { get; set; } = "";
+    public DateTime CreatedAt { get; set; }
+    public int Version { get; set; } = 1;
+}
+
+public class ScheduledReportSends
+{
+    public string Id { get; set; } = Ids.New();
+    public string WorkspaceId { get; set; } = "default";
+    public string ScheduleId { get; set; } = "";
+    public string PeriodKey { get; set; } = "";
+    public string Kind { get; set; } = "";
+    public string Status { get; set; } = "";
+    public string OwnerUserId { get; set; } = "";
+    public string? RequestedByUserId { get; set; }
+    public string ReportKey { get; set; } = "";
+    public string Format { get; set; } = "";
+    public string FiltersJson { get; set; } = "";
+    public int? RowCount { get; set; }
+    public int? RecipientCount { get; set; }
+    public string? Subject { get; set; }
+    public string? BodyText { get; set; }
+    public string? BodyHtml { get; set; }
+    public string? AttachmentName { get; set; }
+    public string? AttachmentType { get; set; }
+    public string? AttachmentBase64 { get; set; }
+    public string? AttachmentSha256 { get; set; }
+    public long? AttachmentSize { get; set; }
+    public string? BodyHash { get; set; }
+    public int AttemptCount { get; set; } = 0;
+    public DateTime? NextAttemptAt { get; set; }
+    public string? LastError { get; set; }
+    public DateTime CreatedAt { get; set; }
+    public DateTime? FinishedAt { get; set; }
+    public int Version { get; set; } = 1;
+}

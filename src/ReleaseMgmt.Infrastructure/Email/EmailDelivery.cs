@@ -46,15 +46,22 @@ public sealed class EmailDeliveryProcessor(IDbContextFactory<ReleaseDbContext> d
     {
         bool suppressed;
         string? calendar = null;
+        EmailAttachment? attachment = null;
         await using (var db = await OpenAsync(ct))
         {
             suppressed = await db.Set<EmailSuppressions>().AsNoTracking().AnyAsync(s => s.Address == d.To, ct);
             // REOS-178: a CAB invitation carries its calendar file, built now from the meeting as it is now (an update or a cancellation sent later is the same event, its UID never changes)
             if (!suppressed && d.Category == EmailCategories.CabInvitation && d.UserId is not null && d.EntityType is not null && d.EntityId is not null)
                 calendar = await CabCalendar.InvitationForAsync(db, d.EntityType, d.EntityId, d.UserId, await ReleaseFacts.WorkspaceNameAsync(db, ct), options.FromAddress, ct);
+            // REOS-217: a scheduled report carries its PDF or CSV, read now from the send's stored copy (the copy never changes, so every retry sends the same bytes)
+            if (!suppressed && d.Category == EmailCategories.ScheduledReport && d.EntityType == ScheduledReportService.SendEntity && d.EntityId is not null)
+            {
+                var a = await db.Set<ScheduledReportSends>().AsNoTracking().Where(s => s.Id == d.EntityId && s.AttachmentBase64 != null).Select(s => new { s.AttachmentName, s.AttachmentType, s.AttachmentBase64 }).SingleOrDefaultAsync(ct);
+                if (a is not null) attachment = new EmailAttachment(a.AttachmentName!, a.AttachmentType!, Convert.FromBase64String(a.AttachmentBase64!));
+            }
         }
         EmailSendResult? result = null;
-        if (!suppressed) result = await provider.SendAsync(new EmailEnvelope(d.To, options.FromAddress, options.FromName, d.Subject, d.Text, d.Html, d.Id, calendar, calendar is null ? null : calendar.Contains("METHOD:CANCEL", StringComparison.Ordinal) ? "CANCEL" : "REQUEST"), ct);
+        if (!suppressed) result = await provider.SendAsync(new EmailEnvelope(d.To, options.FromAddress, options.FromName, d.Subject, d.Text, d.Html, d.Id, calendar, calendar is null ? null : calendar.Contains("METHOD:CANCEL", StringComparison.Ordinal) ? "CANCEL" : "REQUEST", attachment), ct);
 
         string? state = null;
         var outcome = await RunAsync<string?>(async db =>

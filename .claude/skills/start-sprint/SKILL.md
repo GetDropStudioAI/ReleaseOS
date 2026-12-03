@@ -1,13 +1,13 @@
 ---
 name: start-sprint
-description: Run the active REOS sprint end to end, from the Jira sprint to every story merged, regressed and pushed on main and Team. The ordered runbook: probe and claim, classify the stories, fan out one remote session per independent story (two schema sessions at most), merge serially, regenerate migrations once, run tools/regress.sh, push main and Team together only when green, move tickets, update the docs, exit checks. Use when the owner says to start, run or finish the sprint; never to start the next sprint or to close this one.
+description: Run the active REOS sprint end to end, from the Jira sprint to every story merged, regressed and pushed on main and Team. The ordered runbook: probe and claim, classify the stories, fan out one remote session per independent story (two schema sessions at most), merge serially, regenerate migrations once, run tools/regress.sh, push main and Team together only when green, move tickets, update the docs, exit checks. Use when the owner says to start, run or finish the sprint. When the exit checks pass it also closes the sprint and starts the next one (owner's standing instruction, 2026-12-03).
 ---
 
 # /start-sprint: the ReleaseOS sprint runbook
 
 Adapted from the AMORTIS runbook (`GetDropStudioAI/AMORTIS`, `.claude/skills/start-sprint`). The shape is the same: ordered phases, nothing routine waits for a human, hard rules built into the phases, two signals end the run. The mechanics are this project's: Jira project **REOS**, branches **`main` and `Team` kept identical**, parallel remote sessions (CLAUDE.md "Open multiple machines"), one regression script.
 
-**Never hardcode a sprint number.** Work whatever sprint is Active in Jira (`project = REOS AND sprint in openSprints()`). Starting or closing a sprint in Jira is the owner's decision: do it only when the owner says so in words ("start Sprint N", "close the sprint"), never as a side effect of this run.
+**Never hardcode a sprint number.** Work whatever sprint is Active in Jira (`project = REOS AND sprint in openSprints()`). Closing the sprint and starting the next one is automatic (owner's standing instruction, 2026-12-03: "close the sprint and start the next one. This should be automatic"). It happens only in Phase 8, after the Phase 7 checks pass, never earlier.
 
 **Jira constants:** cloudId `2fad1be8-84ec-43f0-9825-de7364859195`, board 34. Transition ids: `To Do 11 · Ready 21 · In Progress 31 · In Review 41 · Done 51`. The owner has said transitions never need permission. Stories move **In Progress when work starts, In Review when merged and regressed**, and **Done only on the owner's sign-off** (or a blanket approval they have given in words for that batch).
 
@@ -84,4 +84,12 @@ Update `docs/proposals/roadmap-stories.md` status lines, `docs/QUESTIONS.md` (ev
 - [ ] No unmerged finished session branches (`git log origin/main..origin/reos-*` shows only branches still running or deliberately held).
 - [ ] `docs/QUESTIONS.md` has every judgement call; the final report lists human items for the owner.
 
-All pass: output **`<<<RELEASEOS_SPRINT_DONE>>>`** with one paragraph: stories merged, stories In Review, human items waiting, the regression numbers, the pushed SHA, and *"Ready for you to close the sprint and start the next one in Jira, the two human steps."* Do not start the next sprint.
+All pass: go to Phase 8, then output **`<<<RELEASEOS_SPRINT_DONE>>>`** with one paragraph: stories merged, stories In Review, human items waiting, the regression numbers, the pushed SHA, which sprint was closed and which started (with dates).
+
+## Phase 8: Close this sprint, start the next (automatic)
+
+Tools: `mcp__Atlassian_MCP__executeDestructive` with `name: "manageJiraSprint"` (find ids with `executeRead` `listJiraBoardSprints`, board 34). Closing is one-way, so do it only after Phase 7 passes.
+1. **Carry unfinished stories.** Every story in the sprint with `statusCategory != Done` (To Do, In Progress, In Review, human or decision stories) moves to the next future sprint (`action: "addIssues"`, `sprintId: <next>`), each with a Jira comment ("Carried from <old> to <next>: <reason>"). Stories In Review stay In Review: Done still needs the owner's sign-off, so they are carried, never closed Done.
+2. **Close** the active sprint (`action: "close"`).
+3. **Start** the next future sprint by number (`action: "start"`) with `startDate` = now and `endDate` = now plus the length of the sprint just closed (default; say so in the report and in `docs/QUESTIONS.md` as "Built to ..., say if wrong"). The goal is kept. If no future sprint exists, create one (`action: "create"`) named after the previous number plus one and carry the goal text forward, then start it.
+4. If any call fails, leave Jira as it is, report which step failed, and end with STALLED; do not retry a close.

@@ -1,0 +1,18 @@
+/* Readiness and gate-evidence summary panel (REOS-189). Tokens only (docs/ui/tokens.css). A claim's state is a chip with its word; nothing relies on colour alone. */
+.sm-stack { display: flex; flex-direction: column; gap: var(--gap-md); }
+.sm-sum { margin: 0; font-weight: 600; }
+.sm-meta { margin: 0; color: var(--color-text-secondary); font-size: var(--type-small); }
+.sm-section { display: flex; flex-direction: column; gap: var(--gap-sm); }
+.sm-h { margin: 0; font-size: var(--type-section); font-weight: 600; display: flex; flex-wrap: wrap; gap: var(--gap-sm); align-items: center; }
+.sm-claims { margin: 0; padding: 0; list-style: none; display: flex; flex-direction: column; }
+.sm-claim { display: grid; grid-template-columns: minmax(0, 11rem) minmax(0, 1fr); gap: var(--gap-md); padding: var(--gap-sm) 0; border-top: var(--border-width) solid var(--color-border-subtle); }
+.sm-claim:first-child { border-top: 0; }
+.sm-claim:focus-visible { outline: var(--focus-ring-width, 2px) solid var(--color-focus-ring, currentColor); outline-offset: 2px; }
+.sm-claim-state { display: flex; flex-direction: column; gap: var(--gap-xs); align-items: flex-start; }
+.sm-claim-body { display: flex; flex-direction: column; gap: var(--gap-xs); min-width: 0; }
+.sm-text { margin: 0; overflow-wrap: anywhere; }
+.sm-id { font-family: var(--font-mono); font-size: var(--type-mono-small); color: var(--color-text-secondary); }
+.sm-actions { display: flex; flex-wrap: wrap; gap: var(--gap-sm); align-items: center; }
+.sm-wording { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; }
+.sm-mono { font-family: var(--font-mono); font-size: var(--type-mono-small); }
+@media (max-width: 700px) { .sm-claim { grid-template-columns: minmax(0, 1fr); } }

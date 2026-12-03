@@ -15,6 +15,10 @@ public static class ReleaseRiskRegistration
         services.AddSingleton<IReleaseRisk>(sp => sp.GetRequiredService<ReleaseRiskService>());
         services.AddSingleton<IAiRetrievalSource, RiskScoreSource>();
         services.AddSingleton<AiRiskExplainer>();
+        // REOS-189: the readiness and gate-evidence summary, its retrieval source and its AI wording (single and batch).
+        services.AddSingleton<IReadinessSummary, ReadinessSummaryService>();
+        services.AddSingleton<IAiRetrievalSource, ReadinessSummarySource>();
+        services.AddSingleton<AiReadinessSummarizer>();
         return services;
     }
 }

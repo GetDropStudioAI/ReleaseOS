@@ -5,12 +5,16 @@ const base = process.env.E2E_BASE_URL ?? 'http://127.0.0.1:6273'
 // REOS-149: chromium is the per-PR gate and is always defined. Edge, Firefox and WebKit are defined only when E2E_CROSS_BROWSER=1
 // (the cross-browser workflow sets it), so a plain `npx playwright test` still runs exactly the chromium suite, as the gate always has.
 const crossBrowser = process.env.E2E_CROSS_BROWSER === '1'
+// The macOS CI runner is two to three times slower than Chromium elsewhere (the same reason WebKit has a larger budget below), and its Chromium lane has hit the 60 s default
+// in a different spec on each of several runs (template-governance, cab-qa, the inbox) with nothing wrong in the app. So there, and only there, the budgets are doubled. It is a
+// budget for that machine, not a skip: every assertion is unchanged, and the Linux gate and developer machines keep 60 s and 10 s.
+const slowMacRunner = !!process.env.CI && process.platform === 'darwin'
 
 export default defineConfig({
   testDir: './specs',
   globalSetup: './global-setup.ts',   // loads the app once so the first spec does not pay for Vite's cold compile
-  timeout: 60_000,
-  expect: { timeout: 10_000 },
+  timeout: slowMacRunner ? 120_000 : 60_000,
+  expect: { timeout: slowMacRunner ? 20_000 : 10_000 },
   workers: 1,                       // one shared demo database; specs sign in as distinct users but change the same trains
   fullyParallel: false,
   retries: 0,

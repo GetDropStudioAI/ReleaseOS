@@ -76,15 +76,19 @@ test('Inbox: unread notice is semibold with words, nav shows the count, opening 
 
   // In the table, j / k move the selection and Enter opens the selected notice's train (live run) and marks it read. The drill's notice is not always
   // the newest row: in a full run an earlier spec's failing connector keeps notifying every RTE (sync alerts, which have no train to open), so walk to it.
+  // The row is found by what it says, never by its position: a notice that arrives live while this runs (a slow runner lets one in) inserts a row above, and a position
+  // then points at another train's notice, which Enter would open (seen on macOS CI).
   const rows = page.locator('tbody tr')
-  const target = await rows.evaluateAll((trs, title) => trs.findIndex(tr => tr.textContent?.includes('Step R-002 started') && tr.textContent.includes(title)), d.title)
-  expect(target).toBeGreaterThanOrEqual(0)
-  const drillRow = rows.nth(target).locator('[data-rownav]')
-  await drillRow.focus()
-  await page.keyboard.press('k')
-  if (target > 0) await page.keyboard.press('j')   // k moved up one; j comes back, so the selection arrived by keyboard either way
-  await expect(drillRow).toHaveAttribute('aria-current', 'true')
-  await expect(drillRow).toBeFocused()
+  const drillRow = rows.filter({ hasText: 'Step R-002 started' }).filter({ hasText: d.title }).first().locator('[data-rownav]')
+  await expect(async () => {
+    const target = await rows.evaluateAll((trs, title) => trs.findIndex(tr => tr.textContent?.includes('Step R-002 started') && tr.textContent.includes(title)), d.title)
+    expect(target).toBeGreaterThanOrEqual(0)
+    await drillRow.focus()
+    await page.keyboard.press('k')
+    if (target > 0) await page.keyboard.press('j')   // k moved up one; j comes back, so the selection arrived by keyboard either way
+    await expect(drillRow).toHaveAttribute('aria-current', 'true', { timeout: 2000 })
+    await expect(drillRow).toBeFocused({ timeout: 2000 })
+  }).toPass({ timeout: 20_000 })
   const markedRead = page.waitForResponse(r => /\/notifications\/[^/]+:read$/.test(new URL(r.url()).pathname) && r.request().method() === 'POST')   // opening a notice marks it read; wait for that request to land before leaving (a slow runner raced it)
   await page.keyboard.press('Enter')
   await expect(page).toHaveURL(new RegExp(`/orchestration/${d.trainId}/live`))

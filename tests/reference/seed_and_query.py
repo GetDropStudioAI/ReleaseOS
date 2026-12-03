@@ -624,3 +624,10 @@ if "--write" in sys.argv:
     disk = sqlite3.connect(out); db.backup(disk); disk.execute("VACUUM"); disk.close()
     json.dump(expected, open(os.path.join(FIX, "expected_metrics.json"), "w"), indent=1)
     print("\nwrote", out, "and expected_metrics.json")
+
+# REOS-198: a copy of the freshly seeded database at the CURRENT schema, anywhere (the migration rehearsal uses it; the fixture is only rewritten by --write)
+if "--db-out" in sys.argv:
+    out = sys.argv[sys.argv.index("--db-out") + 1]
+    if os.path.exists(out): os.remove(out)
+    disk = sqlite3.connect(out); db.backup(disk); disk.close()
+    print("wrote", out)

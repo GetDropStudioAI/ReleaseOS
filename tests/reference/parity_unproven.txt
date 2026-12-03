@@ -1,0 +1,3 @@
+# Triggers that NO oracle case can prove, one per line: "<trigger name> <reason>". tools: tests/reference/test_parity.py.
+# The list may only shrink: a line for a trigger that is now proven (or gone) fails the run, and so does an unlisted unproven trigger.
+trg_Ws_AiCreditPacks_Update Unreachable: trg_AiPack_Immutable (BEFORE UPDATE, no column list) refuses every update of AiCreditPacks first on both engines, so this rule can never answer. Kept because the contract carries it; removing it is a schema change (a db/schema.sql story), not a port decision.

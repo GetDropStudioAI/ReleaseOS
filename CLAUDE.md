@@ -56,6 +56,8 @@ dotnet test
 python3 tests/reference/test_schema.py          # 971 cases, must stay green
 python3 tests/tools/test_workflows.py           # after editing .github/workflows: an invalid workflow never runs, so CI cannot report it
 python3 tests/reference/seed_and_query.py       # seeds history through the triggers, runs all 24 metrics and the executive cases
+python3 tests/reference/test_parity.py          # Postgres track (REOS-198; needs psycopg2 + REOS_PG_DSN): SQLite/Postgres rule parity, a proving case per trigger
+python3 tests/reference/test_migration.py       # Postgres track: SQLite -> Postgres data migration rehearsal (tools/migrate_sqlite_to_pg.py)
 python3 tests/reference/seed_and_query.py --write   # regenerates fixtures/seed.db + expected_metrics.json (only if schema/analytics change)
 python3 tools/gen_entities.py                   # regenerate Domain entities + EF model map after any db/schema.sql change
 # then re-scaffold + patch the two migrations (they execute schema.sql verbatim, see docs/QUESTIONS.md Q-001):

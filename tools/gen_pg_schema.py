@@ -274,6 +274,7 @@ def translate_sql(sql, idents, where="", todos=None):
     s = re.sub(r"lower\(\s*hex\(\s*randomblob\(\s*16\s*\)\s*\)\s*\)", "replace(gen_random_uuid()::text,'-','')", s)
     s = re.sub(r"\bchar\(\s*(\d+)\s*\)", r"chr(\1)", s)                                 # char(10): one code point, as used in the CHECKs
     s = re.sub(r"printf\(\s*'%0(\d+)d'\s*,\s*([^()]+?)\s*\)", r"lpad((\2)::text,\1,'0')", s)   # oracle fixtures only
+    s = re.sub(r"\b(AND|OR|WHERE|WHEN|NOT)\s+([01])(?![\w.])", lambda m: f"{m.group(1)} {'TRUE' if m.group(2) == '1' else 'FALSE'}", s)   # SQLite predicate constants 0/1 (REOS-198)
     tokens = tokenize(s)
     tokens = rewrite_calls(tokens, where, todos, idents)
     tokens = rewrite_glob(tokens, where, todos)

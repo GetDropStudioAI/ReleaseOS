@@ -1,10 +1,19 @@
 name: Schema oracle on Postgres
 
 # REOS-195: runs the schema oracle (tests/reference/test_schema.py) against Postgres to measure how far a Postgres port is from the contract.
-# NON-GATING for now: it runs on pushes to main and nightly only (never on pull requests), and a failing CASE is the porting backlog, not an error.
-# The job fails only when the run cannot be done at all: no server, or db/schema.sql cannot be turned into a Postgres schema.
+# REOS-198: GATING. The oracle is 100 % on Postgres, so a failing case is now an error, and the job also fails on any drift between the SQLite and Postgres
+# rule sets (tests/reference/test_parity.py), on a trigger no oracle case proves, and when the SQLite-to-Postgres migration rehearsal finds a difference.
+# It runs on pull requests that touch the schema, the generator, the oracle or this workflow, on pushes to main, and nightly.
 # The Postgres schema is generated from db/schema.sql by tools/gen_pg_schema.py on every run, so the job does not drift while the schema grows.
 on:
+  pull_request:
+    paths:
+      - 'db/**'
+      - 'tools/gen_pg_schema.py'
+      - 'tools/migrate_sqlite_to_pg.py'
+      - 'tools/verify_audit_chain.py'
+      - 'tests/reference/**'
+      - '.github/workflows/schema-oracle-postgres.yml'
   push:
     branches: [main]
   schedule:
@@ -18,7 +27,6 @@ jobs:
   schema-oracle-postgres:
     name: schema-oracle-postgres
     runs-on: ubuntu-latest
-    continue-on-error: true   # non-gating (REOS-195); remove when the port plan (REOS-194) is approved and the cases are expected green
     services:
       postgres:
         image: postgres:16
@@ -43,14 +51,27 @@ jobs:
         run: python -m pip install -r tests/reference/requirements-postgres.txt
       - name: "The Postgres schema can be generated from db/schema.sql (fails only when it cannot be produced, not when the schema grows)"
         run: python tools/gen_pg_schema.py --check
-      - name: Oracle on Postgres, with report
-        run: python tests/reference/test_schema.py --dialect postgres --report
+      - name: Oracle on SQLite (the contract, 971 cases)
+        run: python tests/reference/test_schema.py
+      - name: Oracle on Postgres, with report (every case must pass)
+        run: |
+          python tests/reference/test_schema.py --dialect postgres --report | tee oracle-postgres.log
+          tail -n 25 oracle-postgres.log | grep -E "^[0-9]+ passed, 0 failed" > /dev/null
       - name: "Same-event trigger order: manifest, batch-1 pairs and cascades, Postgres against SQLite (REOS-197)"
         run: python tests/reference/test_trigger_order.py
+      - name: "Rule parity: SQLite and Postgres carry the same rules and every trigger has a proving case (REOS-198)"
+        run: python tests/reference/test_parity.py --write
+      - name: "The parity test itself fails on drift (REOS-198)"
+        run: python tests/reference/test_parity_selftest.py
+      - name: "Data migration rehearsal: SQLite to Postgres, zero differences, audit chain verified (REOS-198)"
+        run: python tests/reference/test_migration.py --report docs/proposals/postgres-migration-rehearsal.md
       - name: Keep the report
         if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02   # v4
         with:
           name: postgres-oracle-report
-          path: docs/proposals/postgres-oracle-report.md
+          path: |
+            docs/proposals/postgres-oracle-report.md
+            docs/proposals/postgres-parity-table.md
+            docs/proposals/postgres-migration-rehearsal.md
           if-no-files-found: ignore

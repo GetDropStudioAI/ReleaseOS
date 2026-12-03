@@ -1967,3 +1967,39 @@ The owner said never to wait on a question, so each call below was **built to th
 
 ## Q-sprint-auto: sprint close and start is automatic (2026-12-03)
 Built to: /start-sprint Phase 8 carries unfinished stories to the next sprint, closes the active one and starts the next with the same length as the one closed (Sprint 12: 2026-12-03 to 2026-12-17, 14 days), goal kept. REOS-199 carried 11 to 12; REOS-215..219 stay in the backlog (Sprint 12 is already the heaviest). Say if wrong.
+
+
+## Q-190 (2026-12-03): Read-only MCP server and natural-language query (REOS-190, D58): what was built and the calls made while building
+The owner said never to wait on a question, so each call below was **built to the default and logged; say if wrong**. No schema change: every table needed already exists (`AuditEvents`, `AiActions`, `AiUsageLedger`, `ApiTokens`).
+
+### Q-190a: where the server lives and how it is reached
+**Built to:** one native operation of the public API, `POST /api/public/v1/mcp` (catalog row `mcp`, scope `read`, public API version 1.0.0 to **1.1.0**, additive). MCP's *Streamable HTTP* transport answered as **plain JSON** (one request, one JSON-RPC response; no SSE stream, no session id, no server-to-client messages), so there is no `GET /mcp` (405). It offers **tools only** (`initialize`, `ping`, `tools/list`, `tools/call`); `resources/*`, `prompts/*`, `sampling/*` and `logging/*` answer -32601. The gateway does the token authentication, scope, rate limits and idempotency exactly as for every public operation; the endpoint adds `Policies.Read` and `RequireModule("ai")`. Say if wrong: a separate `/mcp` root outside `/api/public/v1`, or a stdio server, are the alternatives; a stdio server cannot use API tokens.
+
+### Q-190b: the module guard covers the whole MCP server, not only the query
+**Built to:** the MCP server needs **no model**, but it ships in the same epic as the query and the story says "module off: API 404", so with the AI module off in the token's workspace `POST /mcp` is **404**, like the query routes. Say if wrong: tools that call no model could stay on for every workspace (then drop `.RequireModule(ModuleKeys.Ai)` in `McpEndpoint.cs`).
+
+### Q-190c: the tool list (eight tools, all read-only)
+**Built to:** `list_releases`, `get_release` (release, gates, readiness blockers), `get_gate`, `get_release_risk` (the rules' score, never a model's), `list_approval_requests`, `get_calendar` (at most 90 days), `list_analytics_metrics`, `get_analytics_metric` (this workspace only; the CAB module's M25 to M28 are not offered). Each declares `readOnlyHint: true`, takes only the arguments of its schema (a workspace or user id is never an argument; unknown arguments are refused), caps what it returns (50 rows, 60 calendar entries, 3,000 characters of metric rows) and says when it cut. **Not offered:** the audit log, AI actions, users, tokens, deployments, comms, tickets (Jira and ServiceNow summaries are never sent anywhere, D12). Say if wrong: deployments and cross-workspace analytics are the two obvious next tools.
+
+### Q-190d: what "authorised by the caller's role and workspace" means for these tools
+**Built to:** the caller is the person the token acts as (their role **now**, in the token's workspace; the token stops when they leave or are deactivated, as before). Every tool lists the roles it admits, and the catalog refuses a call outside them before running anything. All eight admit **every role**, because the API endpoints they mirror are `Policies.Read` (a Viewer reads everything except the audit log, docs/PROJECT_SCOPE.md section 1); a test compares a tool's roles with the roles the API admits and a unit test proves a tool that admits fewer roles is neither listed nor run. Each tool also filters by the caller's workspace itself, on top of the database's workspace filter, so another workspace's release is "not found" (the same words as an id that does not exist). Say if wrong: a stricter tool set for Viewers.
+
+### Q-190e: the audit row
+**Built to:** one `AuditEvents` row per MCP request except `ping` (entity `McpCall`, id = the token's id, actor = the person the token acts as, action = the JSON-RPC method, after = `{apiToken, tool, arguments (redacted, 500 characters), outcome, records, truncated}`), written **before** the answer is sent; if the row cannot be written the request is refused with 503 and nothing is returned. Refused, invalid and unknown-method requests are audited too; notifications are audited as `Notification`. Answers are never stored. Denials at the gateway (bad token, missing scope) keep the existing `ApiToken` audit rows. Say if wrong: audit `ping` too, or keep the arguments out of the row.
+
+### Q-190f: the natural-language query (in-app)
+**Built to:** `POST /api/v1/ai/query {question}` (any signed-in role, AI module on) and `GET /api/v1/ai/query/tools`. **No model chooses tools and the model has no tool of its own** (the AI platform has no tool-calling, D58): fixed rules read the question (a release named by key or title, "approval", "calendar / this week", "failure rate / lead time" and so on, else the open releases), run the same read-only tools as the person (at most 8 calls, 40 records, 14,000 characters), number the records R1, R2 …, and send them as fenced data through `IAiSafeAssistant` (new optional `AiAskRequest.Supplied`: items a feature read as the person, which get every check a source's items get; new source `query-tools`, readable by every role). The model is asked to cite `[R1]` after every statement. **The answer is shown only if it cites at least one record that was read and none that was not**; otherwise it is withheld with the reason in words (the call is still audited and counted) and the records read are listed. Answers say "AI-generated" in `label` and `aiGenerated`. It is audited as the existing `chat` feature (capped first, counted against the allowance, rate-limited per person); if nothing matches, **no model is called**. A refusal (no key, allowance used, kill switch, opt-out) is 200 with the reason in words and no text, and no tool runs. A question outside 3 to 500 characters is 422 `InvalidQuestion`. Say if wrong: letting the model pick tools needs tool-calling in the platform (a platform change, D58 review); showing an uncited answer with a warning is the lenient alternative.
+
+### Q-190g: the MCP server does not offer the natural-language query
+**Built to:** an agent that connects over MCP brings its own model, so the server offers the data tools only; the query is the in-app feature and the one that spends the allowance. MCP calls use no model and so are **not counted against the AI allowance**; they are bounded by the token's and the workspace's rate limits. Say if wrong: an `ask` tool would make the allowance apply to agents.
+
+### Q-190h: not built
+- **A screen.** The query is an API; the in-app box is not built here (see "Not done"). Nav and routes are untouched.
+- **Cross-workspace analytics** over MCP (the executive metrics' `workspaces` list), deployments and the audit log as tools.
+- **Streaming (SSE), resumable sessions and server notifications**; `tools/list_changed` is always false.
+- **A recorded-fixture of a real provider's answer.** The tests use a recorded stub; a live model may phrase citations differently (for example `[R1, R2]`), which the strict `[R1]` check would withhold. Watch the withheld rate on the first real keys.
+
+### Not done (REOS-190)
+- The in-app query box (no screen, no Playwright spec, no axe run); the API behind it is built and tested.
+- A client-compatibility check against a real MCP client (the protocol was written to the 2025-06-18 specification and tested with raw JSON-RPC).
+- The full Api suite and the cross-browser jobs were not run locally (CI).

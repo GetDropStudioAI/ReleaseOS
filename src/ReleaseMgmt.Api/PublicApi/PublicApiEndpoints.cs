@@ -25,6 +25,7 @@ public static class DeploymentsNative
             var r = await s.UpsertAsync(b, Who(u), ct);
             return r.IsOk ? Results.Json(r.Value, statusCode: r.Value!.Created ? StatusCodes.Status201Created : StatusCodes.Status200OK) : r.ToHttp();
         }).RequireAuthorization(Policies.Plan);
+        McpEndpoint.Map(pub);   // REOS-190: the read-only MCP server
         pub.MapPost("/deployments/events", (EventsBody b, ClaimsPrincipal u, DeploymentService s, CancellationToken ct) =>
             s.AddEventsAsync(b.DeploymentExternalId, b.Events, Who(u), ct).ToHttpAsync()).RequireAuthorization(Policies.Plan);
     }

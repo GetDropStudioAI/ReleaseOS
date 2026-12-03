@@ -108,6 +108,9 @@ public static class ModelMap
         b.Entity<ExecDigestSettings>(e => { e.ToTable("ExecDigestSettings"); e.HasKey(e => e.WorkspaceId);  });
         b.Entity<ExecDigestRecipients>(e => { e.ToTable("ExecDigestRecipients"); e.HasKey(e => e.Id);  });
         b.Entity<ExecDigestSends>(e => { e.ToTable("ExecDigestSends"); e.HasKey(e => e.Id);  });
+        b.Entity<ServiceNowWritebackSettings>(e => { e.ToTable("ServiceNowWritebackSettings"); e.HasKey(e => e.WorkspaceId);  });
+        b.Entity<ServiceNowChanges>(e => { e.ToTable("ServiceNowChanges"); e.HasKey(e => e.Id);  });
+        b.Entity<ServiceNowCabObservations>(e => { e.ToTable("ServiceNowCabObservations"); e.HasKey(e => e.Id);  });
 
         // Foreign keys (from REFERENCES): let EF order dependent inserts and deletes
         b.Entity<WorkspaceMembers>().HasOne<Workspaces>().WithMany().HasForeignKey(e => e.WorkspaceId).HasPrincipalKey(p => p.Id).OnDelete(DeleteBehavior.NoAction);
@@ -371,5 +374,16 @@ public static class ModelMap
         b.Entity<ExecDigestSends>().HasOne<Workspaces>().WithMany().HasForeignKey(e => e.WorkspaceId).HasPrincipalKey(p => p.Id).OnDelete(DeleteBehavior.NoAction);
         b.Entity<ExecDigestSends>().HasOne<Users>().WithMany().HasForeignKey(e => e.SenderUserId).HasPrincipalKey(p => p.Id).OnDelete(DeleteBehavior.NoAction);
         b.Entity<ExecDigestSends>().HasOne<Users>().WithMany().HasForeignKey(e => e.RequestedByUserId).HasPrincipalKey(p => p.Id).OnDelete(DeleteBehavior.NoAction);
+        b.Entity<ServiceNowWritebackSettings>().HasOne<Workspaces>().WithMany().HasForeignKey(e => e.WorkspaceId).HasPrincipalKey(p => p.Id).OnDelete(DeleteBehavior.NoAction);
+        b.Entity<ServiceNowWritebackSettings>().HasOne<Users>().WithMany().HasForeignKey(e => e.EnabledByUserId).HasPrincipalKey(p => p.Id).OnDelete(DeleteBehavior.NoAction);
+        b.Entity<ServiceNowWritebackSettings>().HasOne<Users>().WithMany().HasForeignKey(e => e.LastChangedByUserId).HasPrincipalKey(p => p.Id).OnDelete(DeleteBehavior.NoAction);
+        b.Entity<ServiceNowChanges>().HasOne<Workspaces>().WithMany().HasForeignKey(e => e.WorkspaceId).HasPrincipalKey(p => p.Id).OnDelete(DeleteBehavior.NoAction);
+        b.Entity<ServiceNowChanges>().HasOne<ReleaseTrains>().WithMany().HasForeignKey(e => e.ReleaseTrainId).HasPrincipalKey(p => p.Id).OnDelete(DeleteBehavior.NoAction);
+        b.Entity<ServiceNowChanges>().HasOne<Users>().WithMany().HasForeignKey(e => e.RequestedByUserId).HasPrincipalKey(p => p.Id).OnDelete(DeleteBehavior.NoAction);
+        b.Entity<ServiceNowChanges>().HasOne<Users>().WithMany().HasForeignKey(e => e.ApprovedByUserId).HasPrincipalKey(p => p.Id).OnDelete(DeleteBehavior.NoAction);
+        b.Entity<ServiceNowChanges>().HasOne<Users>().WithMany().HasForeignKey(e => e.LastChangedByUserId).HasPrincipalKey(p => p.Id).OnDelete(DeleteBehavior.NoAction);
+        b.Entity<ServiceNowCabObservations>().HasOne<Workspaces>().WithMany().HasForeignKey(e => e.WorkspaceId).HasPrincipalKey(p => p.Id).OnDelete(DeleteBehavior.NoAction);
+        b.Entity<ServiceNowCabObservations>().HasOne<ReleaseTrains>().WithMany().HasForeignKey(e => e.ReleaseTrainId).HasPrincipalKey(p => p.Id).OnDelete(DeleteBehavior.NoAction);
+        b.Entity<ServiceNowCabObservations>().HasOne<StageGates>().WithMany().HasForeignKey(e => e.StageGateId).HasPrincipalKey(p => p.Id).OnDelete(DeleteBehavior.NoAction);
     }
 }

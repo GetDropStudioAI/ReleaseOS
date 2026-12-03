@@ -62,7 +62,7 @@ test('the quickstart reads the token from the environment and never has a secret
 })
 
 test('the tabs are the six sections in order, and every document the page points at exists in the repository', () => {
-  assert.deepEqual(TABS.map(t => t.id), ['overview', 'tokens', 'webhooks', 'email', 'digest', 'docs'])
+  assert.deepEqual(TABS.map(t => t.id), ['overview', 'tokens', 'webhooks', 'email', 'digest', 'servicenow', 'docs'])
   for (const d of DOCS) {
     const url = new URL(`../../../${d.path}`, import.meta.url)
     assert.doesNotThrow(() => readFileSync(d.path.endsWith('/') ? new URL(`${url.href}Verify.cs`) : url), d.path)

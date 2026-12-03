@@ -62,6 +62,11 @@ public static class SyncRegistration
         services.AddSingleton<JiraWritebackService>();
         services.AddHostedService<JiraWritebackWorker>();
         services.AddSingleton<JiraInboundSync>();
+        // REOS-169 (D61, D64): ServiceNow write-back (opt-in, approval by default, an explicit change model), its OAuth client-credentials writer, the worker, and the CAB approval read back as a gate input.
+        services.AddSingleton<IServiceNowWriterFactory>(sp => new ServiceNowWriterFactory(sp.GetRequiredService<IHttpClientFactory>(), sp.GetRequiredService<ICredentialStore>(), options, sp.GetRequiredService<TimeProvider>(),
+            sp.GetRequiredService<IHostEnvironment>(), sp.GetRequiredService<IConfiguration>(), sp.GetRequiredService<OutboundAddressPolicy>().IsBlocked));
+        services.AddSingleton<ServiceNowWritebackService>();
+        services.AddHostedService<ServiceNowWritebackWorker>();
         services.AddSingleton<SyncPollerService>();
         services.AddHostedService(sp => sp.GetRequiredService<SyncPollerService>());
         services.AddSingleton<SyncWatchdogService>();

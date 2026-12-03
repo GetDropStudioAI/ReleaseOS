@@ -1479,3 +1479,63 @@ public class ExecDigestSends
     public DateTime? FinishedAt { get; set; }
     public int Version { get; set; } = 1;
 }
+
+public class ServiceNowWritebackSettings
+{
+    public string WorkspaceId { get; set; } = "";
+    public bool WriteEnabled { get; set; } = false;
+    public bool RequireApproval { get; set; } = true;
+    public string? ChangeType { get; set; }
+    public string? ChangeModel { get; set; }
+    public string? StandardTemplateId { get; set; }
+    public string? CabGateName { get; set; }
+    public DateTime? EnabledAt { get; set; }
+    public string? EnabledByUserId { get; set; }
+    public string? LastChangedByUserId { get; set; }
+    public DateTime? LastChangedAt { get; set; }
+    public int Version { get; set; } = 1;
+}
+
+public class ServiceNowChanges
+{
+    public string Id { get; set; } = Ids.New();
+    public string WorkspaceId { get; set; } = "default";
+    public string ReleaseTrainId { get; set; } = "";
+    public string? RequestedByUserId { get; set; }
+    public string ChangeType { get; set; } = "";
+    public string ChangeModel { get; set; } = "";
+    public string? StandardTemplateId { get; set; }
+    public string Operation { get; set; } = "";
+    public string? ChangeNumber { get; set; }
+    public string? SysId { get; set; }
+    public string CorrelationId { get; set; } = "";
+    public string DesiredValue { get; set; } = "";
+    public string DesiredHash { get; set; } = "";
+    public string? AppliedHash { get; set; }
+    public string Status { get; set; } = "";
+    public string? ApprovedByUserId { get; set; }
+    public DateTime? ApprovedAt { get; set; }
+    public int AttemptCount { get; set; } = 0;
+    public DateTime? NextAttemptAt { get; set; }
+    public string? LastError { get; set; }
+    public DateTime CreatedAt { get; set; }
+    public DateTime? AppliedAt { get; set; }
+    public DateTime? ClosedAt { get; set; }
+    public string? LastChangedByUserId { get; set; }
+    public DateTime? LastChangedAt { get; set; }
+    public int Version { get; set; } = 1;
+}
+
+public class ServiceNowCabObservations
+{
+    public string Id { get; set; } = Ids.New();
+    public string WorkspaceId { get; set; } = "default";
+    public string ReleaseTrainId { get; set; } = "";
+    public string? StageGateId { get; set; }
+    public string ChangeNumber { get; set; } = "";
+    public string Approval { get; set; } = "";
+    public string RawApproval { get; set; } = "";
+    public string? ChangeState { get; set; }
+    public string EvidenceHash { get; set; } = "";
+    public DateTime ObservedAt { get; set; }
+}

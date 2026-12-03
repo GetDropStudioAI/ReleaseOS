@@ -641,6 +641,39 @@ for sql, want, label in [
 untouched23 = {k: v for k, v in shape(t23).items() if k in before23 and k[1] != "EmailOutbox" and v[0] != "EmailOutbox"}
 check(untouched23 == {k: v for k, v in before23.items() if k in untouched23}, "023: no other existing table, index or trigger changes")
 # <<< UPGRADE 023 <<<
+# >>> UPGRADE 026 (REOS-169): ServiceNowWritebackSettings, ServiceNowChanges and ServiceNowCabObservations are new and EMPTY (write-back is off), nothing else changes >>>
+t26 = baseline_db()
+for s in SCRIPTS:
+    if s.name[:3] >= "026":
+        break
+    t26.executescript(s.read_text())
+before26 = shape(t26)
+rows26 = {t: t26.execute(f"SELECT COUNT(*) FROM {t}").fetchone()[0] for t in ("Users", "ReleaseTrains", "StageGates", "AuditEvents", "SyncAlerts")}
+for s in SCRIPTS:
+    if s.name.startswith("026_"):
+        t26.executescript(s.read_text())
+check(all(t26.execute(f"SELECT COUNT(*) FROM {t}").fetchone() == (0,) for t in ("ServiceNowWritebackSettings", "ServiceNowChanges", "ServiceNowCabObservations")), "026: the ServiceNow write-back tables start empty (no settings row = write-back is off)")
+check({t: t26.execute(f"SELECT COUNT(*) FROM {t}").fetchone()[0] for t in rows26} == rows26, "026: existing rows are untouched")
+check(t26.execute("SELECT COUNT(*) FROM sqlite_master WHERE type='trigger' AND (name LIKE 'trg_Ws_ServiceNow%' OR name LIKE 'trg_SN_%')").fetchone() == (13,), "026: the thirteen ServiceNow write-back triggers exist")
+check(t26.execute("SELECT COUNT(*) FROM sqlite_master WHERE type='index' AND name IN ('IX_ServiceNowChanges_Due','IX_ServiceNowCabObservations_Train')").fetchone() == (2,), "026: and its two indexes")
+t26.execute("PRAGMA foreign_keys=ON")
+SN = "INSERT INTO ServiceNowChanges (Id, ReleaseTrainId, ChangeType, ChangeModel, Operation, CorrelationId, DesiredValue, DesiredHash, Status, CreatedAt) VALUES ('c1', 'r1', 'normal', '%s', 'Create', 'releaseos:r1-0001', '{}', '%s', 'Pending', '2026-12-03T00:00:00Z')" % ("c" * 32, "a" * 64)
+for sql, want, label in [
+    (SN, None, "026: a Create can be queued Pending"),
+    (SN.replace("'c1'", "'c2'"), "UNIQUE", "026: one change request per release"),
+    ("UPDATE ServiceNowChanges SET ReleaseTrainId = 'r2' WHERE Id = 'c1'", "keeps its release", "026: a change request keeps its release"),
+    ("UPDATE ServiceNowChanges SET Status = 'Approved', ApprovedAt = '2026-12-03T00:01:00Z', ApprovedByUserId = 'u1' WHERE Id = 'c1'", None, "026: a person approves it"),
+    ("UPDATE ServiceNowChanges SET Status = 'Applied', AppliedHash = DesiredHash, AppliedAt = '2026-12-03T00:02:00Z', ChangeNumber = 'CHG0030001', SysId = '%s' WHERE Id = 'c1'" % ("d" * 32), "switched off", "026: nothing is applied while write-back is off (no settings row)"),
+    ("INSERT INTO ServiceNowCabObservations (Id, ReleaseTrainId, ChangeNumber, Approval, RawApproval, EvidenceHash, ObservedAt) VALUES ('o1', 'r1', 'CHG0030001', 'Approved', 'approved', '%s', '2026-12-03T00:03:00Z')" % ("a" * 64), None, "026: a CAB observation is recorded"),
+    ("UPDATE ServiceNowCabObservations SET Approval = 'Rejected' WHERE Id = 'o1'", "never changed", "026: an observation is never changed"),
+    ("INSERT INTO ServiceNowCabObservations (Id, ReleaseTrainId, StageGateId, ChangeNumber, Approval, RawApproval, EvidenceHash, ObservedAt) VALUES ('o2', 'r2', 'g1', 'CHG0030001', 'Approved', 'approved', '%s', '2026-12-03T00:03:00Z')" % ("a" * 64), "another release", "026: an observation names a gate of its own release"),
+]:
+    try:
+        t26.execute(sql); check(want is None, label)
+    except sqlite3.IntegrityError as e:
+        check(want is not None and want in str(e), label)
+check(shape(t26).items() >= before26.items(), "026: no existing table, index or trigger changes")
+# <<< UPGRADE 026 <<<
 again = baseline_db()
 for s in SCRIPTS:
     again.executescript(s.read_text())

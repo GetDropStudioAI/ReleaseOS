@@ -1967,3 +1967,36 @@ The owner said never to wait on a question, so each call below was **built to th
 
 ## Q-sprint-auto: sprint close and start is automatic (2026-12-03)
 Built to: /start-sprint Phase 8 carries unfinished stories to the next sprint, closes the active one and starts the next with the same length as the one closed (Sprint 12: 2026-12-03 to 2026-12-17, 14 days), goal kept. REOS-199 carried 11 to 12; REOS-215..219 stay in the backlog (Sprint 12 is already the heaviest). Say if wrong.
+
+## Q-169 (2026-12-03): ServiceNow write-back (REOS-169, D61, D64): what was built and the calls made while building
+Built to the story: create, update and close a change request through `sn_chg_rest`; a CAB approval as an input to a gate; OAuth client credentials in Data Protection; recorded-fake tests; D9 (a mismatch never blocks). Same safety as the Jira write-back (REOS-168): off until an administrator opts in, approval first, idempotent, every write audited, failures raise SyncAlerts and SignalR. Upgrade 026, three tables (`ServiceNowWritebackSettings`, `ServiceNowChanges`, `ServiceNowCabObservations`), 13 triggers, 2 indexes. **Not proven against a real instance** (`docs/SERVICENOW_WRITEBACK_CHECKLIST.md`).
+
+### Q-169a: who decides a release gets a change request
+**Built to:** a person asks for it (Integrations > ServiceNow, a dialog; `POST /servicenow-changes:request`), one per release, not for a finished release. It is never made for every release automatically: Jira write-back touches issues a person already linked, but a new change request in the system of record is a bigger act. After that its text and planned dates follow the release and it is closed when the release is Complete or Aborted. Say if wrong (the alternative is "every release of a given type").
+
+### Q-169b: explicit change model and type
+**Built to:** write-back cannot be switched on without a change type (normal, standard, emergency) and the sys_id of a change model (and the template for a standard change); the screen and a database CHECK both refuse. There is no default. Creates use `POST /api/sn_chg_rest/change/{type}` (or `/change/standard/{template}`) with `chg_model` in the body. **To verify:** that this is the accepted way to name the model on the target release.
+
+### Q-169c: ReleaseOS never moves ServiceNow's workflow, except the close
+**Built to:** Create and Update send only short description, description (with a link back) and planned start/end from the deployment window. They never send `state`, so ServiceNow's own workflow and its CAB decide Assess, Authorize, Scheduled and Implement. Only the close sends `state=3` with `close_code` and `close_notes` (Complete maps Successful, SuccessfulWithIssues, Unsuccessful to `successful`, `successful_issues`, `unsuccessful`; Aborted closes as `unsuccessful`). ServiceNow may refuse a close from an early state: the row is then Failed with a Mismatch alert and a person retries. The poller's existing state mismatch rules keep running on the link (D9). Say if wrong (the alternative is to also push Implement/Review).
+
+### Q-169d: idempotency of a create
+**Built to:** the change request carries `correlation_id = releaseos:<release id>`; a Create first looks for it (`GET /change?sysparm_query=correlation_id=...`), so a create whose answer was lost does not make a second one. The hash of a Create and of an Update is the same (they send the same fields), so a change request just made is not updated at once. **To verify:** `correlation_id` is writable and queryable on `change_request`.
+
+### Q-169e: CAB approval as a gate input
+**Built to:** the `approval` field of the change request is read (at most every `Connectors:ServiceNow:Writeback:CabIntervalSeconds`, default 300, per change request) with the write credentials, and stored in the append-only `ServiceNowCabObservations` (approval, raw value, change state, SHA-256 of the answer, time, the release's gate named in the settings by `CabGateName`, if any). A new row is stored only when the approval changed. It is shown on the release's Approvals tab and in the ServiceNow tab, always as words. **Nothing reads or writes a gate's status**; a test proves an Approved observation leaves every gate and its audit untouched. A value that is not one of the four (a display label is accepted) raises a ParseError alert and records nothing; a rejection raises no alert. No person's name is read or stored (OI-12). Reading needs write-back on, because it uses the same credentials. Say if wrong (the alternative is a read-only credential and a separate switch).
+
+### Q-169f: credentials and hosts
+**Built to:** an OAuth client id and secret in the Data Protection slot `ServiceNowWrite`, separate from the read connector's slot (Basic or OAuth) so they are revoked apart; token from `{instance}/oauth_token.do` (or `Connectors:ServiceNow:TokenPath`), client credentials grant, cached for one pass, renewed once on a 401. The instance URL is the ServiceNow connector's base URL and is held to D38 (`*.service-now.com` unless `Sync:AllowedHosts` says otherwise). The secret is write-only: no endpoint returns it and no audit row has it.
+
+### Q-169g: release's `ChangeTicketNumber` is not set
+**Built to:** the CHG number is linked as an ExternalLink (Train, ServiceNow) so the poller reads it, but the release's own `ChangeTicketNumber` is left to people (it is a plain editable field with import/export behind it). Say if wrong.
+
+### Q-169h: possible latent bug in the Jira write-back (not changed here)
+`JiraWritebackService.ReconcileAsync`, the "release is back to what Jira already holds" branch, sets a Pending row straight to Applied, which `trg_Jira_WritebackAppliedNeedsApproved` refuses (Applied only from Approved). The existing test runs it with approval off, where the row is Approved, so it passes. With approval required it would fail the whole reconcile with a DbRule error. Not verified and out of this story's lane; the ServiceNow code queues the write normally instead.
+
+### Q-169i: the Store
+The research item is `docs/research/05-servicenow-store-certification.md`: partial (the criteria are behind the partner login), and the finding is that this integration needs no Store certification because nothing is installed in the customer's instance.
+
+### Q-169j: environment
+The worker container had no .NET SDK at `/root/.dotnet`; .NET 10.0.404 and `dotnet-ef` 10.0.0 were installed there to build and regenerate the migrations (the checked-in migrations are the regenerated pair `20261203232749_Schema` and `20261203232813_Triggers`).

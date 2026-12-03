@@ -193,6 +193,10 @@ public static class FieldLimits
         [typeof(JiraWritebackEndpoints.ApproveBody)] = new() { ["Ids"] = Id, ["TrainId"] = Id },   // REOS-168
         [typeof(JiraWritebackEndpoints.ApiTokenBody)] = new() { ["Email"] = 256, ["Token"] = 2048 },   // the same bounds JiraWritebackService.SetApiTokenAsync checks
         [typeof(JiraWritebackEndpoints.ExchangeBody)] = new() { ["Code"] = 2048, ["RedirectUri"] = 2048, ["State"] = 2048, ["SiteUrl"] = 2048 },
+        [typeof(ServiceNowWritebackEndpoints.SettingsBody)] = new() { ["ChangeType"] = 20, ["ChangeModel"] = 64, ["StandardTemplateId"] = 64, ["CabGateName"] = 100 },   // REOS-169
+        [typeof(ServiceNowWritebackEndpoints.RequestBody)] = new() { ["TrainId"] = Id },
+        [typeof(ServiceNowWritebackEndpoints.ApproveBody)] = new() { ["Ids"] = Id, ["TrainId"] = Id },
+        [typeof(ServiceNowWritebackEndpoints.ClientBody)] = new() { ["ClientId"] = 256, ["ClientSecret"] = 2048 },   // the same bounds ServiceNowWritebackService.SetClientCredentialsAsync checks
         [typeof(InboundWebhookEndpoints.RenameBody)] = new() { ["Name"] = ReleaseModelLimits.MaxKeyName },
         [typeof(EmailEndpoints.PreferenceBody)] = new() { ["Category"] = Code, ["Channel"] = Code, ["Mode"] = Code },   // REOS-167
         [typeof(EmailEndpoints.CredentialBody)] = new() { ["Value"] = 512 },   // a password or API key; write-only

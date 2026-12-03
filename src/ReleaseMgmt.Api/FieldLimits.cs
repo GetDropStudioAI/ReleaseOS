@@ -187,6 +187,9 @@ public static class FieldLimits
         [typeof(WebhookEndpoints.CreateBody)] = new() { ["Name"] = ReleaseModelLimits.MaxKeyName, ["Url"] = Url, ["EventTypes"] = Code },   // REOS-164: the longest event key is under 30
         [typeof(WebhookEndpoints.UpdateBody)] = new() { ["Name"] = ReleaseModelLimits.MaxKeyName, ["Url"] = Url, ["EventTypes"] = Code },
         [typeof(InboundWebhookEndpoints.CreateBody)] = new() { ["Name"] = ReleaseModelLimits.MaxKeyName, ["Source"] = Code },   // REOS-166
+        [typeof(JiraWritebackEndpoints.ApproveBody)] = new() { ["Ids"] = Id, ["TrainId"] = Id },   // REOS-168
+        [typeof(JiraWritebackEndpoints.ApiTokenBody)] = new() { ["Email"] = 256, ["Token"] = 2048 },   // the same bounds JiraWritebackService.SetApiTokenAsync checks
+        [typeof(JiraWritebackEndpoints.ExchangeBody)] = new() { ["Code"] = 2048, ["RedirectUri"] = 2048, ["State"] = 2048, ["SiteUrl"] = 2048 },
         [typeof(InboundWebhookEndpoints.RenameBody)] = new() { ["Name"] = ReleaseModelLimits.MaxKeyName },
         [typeof(EmailEndpoints.PreferenceBody)] = new() { ["Category"] = Code, ["Channel"] = Code, ["Mode"] = Code },   // REOS-167
         [typeof(EmailEndpoints.CredentialBody)] = new() { ["Value"] = 512 },   // a password or API key; write-only

@@ -272,7 +272,7 @@ assert_true(sorted(roots) == sorted(['Teams','Holidays','TrainTemplates','CommTe
             'Notifications','ImportJobs','ExportJobs','IcsTokens','ConnectorState','AuditEvents',
             'ReleaseTypes','ReleaseVersions','Environments','CatalogServices','Clients','ReleaseClientDates','IngestKeys','Deployments','MetricSamples','MetricRollups','ThresholdBreaches','DeploymentControlActions',
             'ApprovalPolicies','Approvals','ApiTokens','IdempotencyKeys','WebhookSubscriptions','WebhookDeliveries','WebhookDeliveryAttempts','ChangeRequests','CabMeetings','CabMeetingSeries',
-            'AiActions','AiAllowancePeriods','AiUsageLedger','AiCreditPacks','EmailOutbox','EmailSuppressions','NotificationPreferences','InboundWebhookEndpoints','InboundWebhookDeliveries']), "WorkspaceId on every root table, and only there", str(sorted(roots)))
+            'AiActions','AiAllowancePeriods','AiUsageLedger','AiCreditPacks','EmailOutbox','EmailSuppressions','NotificationPreferences','InboundWebhookEndpoints','InboundWebhookDeliveries','JiraWritebackSettings','JiraWritebacks']), "WorkspaceId on every root table, and only there", str(sorted(roots)))
 moving = [t for t in roots if t != 'AuditEvents' and not db6.execute(f"SELECT 1 FROM sqlite_master WHERE type='trigger' AND name='trg_Ws_{t}_Update'").fetchone()]
 assert_true(moving == [], "every root table but the append-only audit log refuses a change of workspace", str(moving))
 check(db6, "INSERT INTO Workspaces(Id,Name,Slug,CreatedAt) VALUES('w3','X','Payments-EU',?)", False, "workspace slug with capitals", (NOW,), expect="CHECK")
@@ -1385,7 +1385,8 @@ IE = "INSERT INTO InboundWebhookEndpoints(Id,WorkspaceId,Name,Source,Status,Crea
 check(db21, IE, True, "a GitHub endpoint", ('ie1', 'default', 'GitHub main', 'GitHub', 'Active', NOW))
 check(db21, IE, True, "the same name in another workspace", ('ie2', 'w2', 'GitHub main', 'GitHub', 'Active', NOW))
 check(db21, IE, False, "the same name twice in a workspace", ('ie3', 'default', 'GitHub main', 'Jenkins', 'Active', NOW), expect="UNIQUE")
-check(db21, IE, False, "a source outside the four", ('ie3', 'default', 'Other', 'GitLab', 'Active', NOW), expect="CHECK")
+check(db21, IE, False, "a source outside the five", ('ie3', 'default', 'Other', 'GitLab', 'Active', NOW), expect="CHECK")
+check(db21, IE, True, "a Jira endpoint (UPGRADE 022)", ('ie4', 'default', 'Jira Cloud', 'Jira', 'Active', NOW))
 check(db21, IE, False, "a status outside Active/Paused", ('ie3', 'default', 'Other', 'Jenkins', 'Deleted', NOW), expect="CHECK")
 check(db21, IE, False, "a blank name", ('ie3', 'default', '   ', 'Jenkins', 'Active', NOW), expect="CHECK")
 check(db21, "UPDATE InboundWebhookEndpoints SET WorkspaceId='w2' WHERE Id='ie1'", False, "an endpoint moved to another workspace", expect="cannot move to another workspace")
@@ -1415,6 +1416,50 @@ check(db21, "DELETE FROM InboundWebhookEndpoints WHERE Id='ie2'", True, "deletin
 assert_true(db21.execute("SELECT COUNT(*) FROM InboundWebhookDeliveries WHERE Id='x3'").fetchone() == (0,), "the cascade removed the other endpoint's deliveries")
 check(db21, "INSERT INTO SyncAlerts(Id,SourceSystem,Kind,Fingerprint,ErrorMessage,FirstOccurredAt,LastOccurredAt) VALUES('al21','Webhook','AuthFailed','fp21','A forged inbound webhook was refused',?,?)", True, "a refused inbound request can be raised as a sync alert", (NOW, NOW))
 # <<< UPGRADE 021 <<<
+# >>> UPGRADE 022 (REOS-168, D61): Jira write-back. Own block so a merge with another session's tests is a paste. >>>
+print("\nJira write-back: the opt-in settings and the queue / idempotency record (D61, REOS-168)")
+db22 = db_fresh()
+db22.executescript(f"""
+INSERT INTO Workspaces(Id,Name,Slug,CreatedAt) VALUES('w2','EU','eu','{NOW}');
+INSERT INTO ReleaseTrains(Id,Title,TargetReleaseDate,CreatedAt,UpdatedAt,WorkspaceId) VALUES('tw2','EU release','2026-12-30','{NOW}','{NOW}','w2');
+""")
+H22 = 'a' * 64
+H22B = 'b' * 64
+WB = ("INSERT INTO JiraWritebacks(Id,WorkspaceId,ReleaseTrainId,IssueKey,Kind,DesiredValue,DesiredHash,Status,ApprovedByUserId,ApprovedAt,AppliedHash,AppliedAt,CreatedAt) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)")
+def wb(i, issue='PAY-1', kind='Comment', status='Pending', by=None, at=None, ws='default', train='t1', applied=None, applied_at=None, value='hello', h=H22):
+    return (i, ws, train, issue, kind, value, h, status, by, at, applied, applied_at, NOW)
+check(db22, "INSERT INTO JiraWritebackSettings(WorkspaceId) VALUES('default')", True, "a settings row defaults to write-back OFF with approval required")
+assert_true(db22.execute("SELECT WriteEnabled, RequireApproval, WriteStatus, WriteFixVersion, WriteComment FROM JiraWritebackSettings").fetchone() == (0, 1, 1, 1, 1), "the defaults: off, approval required, all three writes on")
+check(db22, "INSERT INTO JiraWritebackSettings(WorkspaceId,RequireApproval) VALUES('w2',2)", False, "approval flag outside 0/1", expect="CHECK")
+check(db22, "INSERT INTO JiraWritebackSettings(WorkspaceId,WriteEnabled) VALUES('w2',1)", False, "write-back on without who and when", expect="CHECK")
+check(db22, "UPDATE JiraWritebackSettings SET WorkspaceId='w2' WHERE WorkspaceId='default'", False, "settings moved to another workspace", expect="cannot move to another workspace")
+check(db22, WB, True, "a write-back queued Pending", wb('w1'))
+check(db22, WB, False, "the same issue and kind twice for one release", wb('w2'), expect="UNIQUE")
+check(db22, WB, True, "the same issue with another kind", wb('w3', kind='Status', value='Gated'))
+check(db22, WB, False, "an issue key that is not a key", wb('w4', issue='pay 1'), expect="CHECK")
+check(db22, WB, False, "a kind outside the three", wb('w4', kind='Transition'), expect="CHECK")
+check(db22, WB, False, "an empty value", wb('w4', issue='PAY-4', value=''), expect="CHECK")
+check(db22, WB, False, "a hash that is not 64 hex", wb('w4', issue='PAY-4', h='zz'), expect="CHECK")
+check(db22, WB, False, "Pending but already approved", wb('w4', issue='PAY-4', status='Pending', by='rte', at=NOW), expect="CHECK")
+check(db22, WB, False, "Approved without an approval time", wb('w4', issue='PAY-4', status='Approved', by='rte'), expect="CHECK")
+check(db22, WB, False, "Applied with another hash than the desired one", wb('w4', issue='PAY-4', status='Applied', by='rte', at=NOW, applied=H22B, applied_at=NOW), expect="CHECK")
+check(db22, WB, False, "a write-back for a release of another workspace", wb('w4', issue='PAY-4', train='tw2'), expect="belongs to another workspace")
+check(db22, "UPDATE JiraWritebacks SET IssueKey='PAY-9' WHERE Id='w1'", False, "a write-back's issue changed", expect="keeps its release, its issue and its kind")
+check(db22, "UPDATE JiraWritebacks SET Kind='Status' WHERE Id='w1'", False, "a write-back's kind changed", expect="keeps its release, its issue and its kind")
+check(db22, "UPDATE JiraWritebacks SET WorkspaceId='w2' WHERE Id='w1'", False, "a write-back moved to another workspace", expect="cannot move to another workspace")
+check(db22, "UPDATE JiraWritebacks SET Status='Approved', ApprovedByUserId='rm', ApprovedAt=? WHERE Id='w1'", True, "a person approves a write-back", (NOW,))
+check(db22, "UPDATE JiraWritebacks SET Status='Applied', AppliedHash=DesiredHash, AppliedAt=? WHERE Id='w1'", False, "applied while write-back is OFF", (NOW,), expect="switched off")
+db22.execute("UPDATE JiraWritebackSettings SET WriteEnabled=1, EnabledAt=?, EnabledByUserId='rte' WHERE WorkspaceId='default'", (NOW,))
+check(db22, "UPDATE JiraWritebacks SET Status='Applied', AppliedHash=DesiredHash, AppliedAt=? WHERE Id='w3'", False, "applied without ever being approved", (NOW,), expect="only after it was approved")
+check(db22, "UPDATE JiraWritebacks SET Status='Applied', AppliedHash=DesiredHash, AppliedAt=? WHERE Id='w1'", True, "an approved write-back applied once write-back is ON", (NOW,))
+check(db22, "UPDATE JiraWritebacks SET Status='Pending', ApprovedAt=NULL, ApprovedByUserId=NULL, DesiredHash=?, DesiredValue='later' WHERE Id='w1'", True, "a new desired value starts Pending again (the old applied hash stays)", (H22B,))
+check(db22, "UPDATE JiraWritebacks SET Status='Approved', ApprovedAt=?, ApprovedByUserId=NULL WHERE Id='w1'", False, "approved with no person while approval is required", (NOW,), expect="requires a person to approve")
+check(db22, WB, False, "queued Approved without a person while approval is required", wb('w5', issue='PAY-5', status='Approved', at=NOW), expect="requires a person to approve")
+db22.execute("UPDATE JiraWritebackSettings SET RequireApproval=0 WHERE WorkspaceId='default'")
+check(db22, WB, True, "queued Approved with no person once approval is switched off", wb('w5', issue='PAY-5', status='Approved', at=NOW))
+check(db22, "UPDATE JiraWritebacks SET Status='Failed', LastError='Jira refused the request (HTTP 400)' WHERE Id='w5'", True, "a write-back Jira refused for good")
+check(db22, "INSERT INTO SyncAlerts(Id,SourceSystem,Kind,Fingerprint,ErrorMessage,FirstOccurredAt,LastOccurredAt) VALUES('al22','Jira','RateLimited','fp22','Jira is rate limiting write-back requests',?,?)", True, "a throttled write-back can be raised as an alert", (NOW, NOW))
+# <<< UPGRADE 022 <<<
 
 print(f"\n{passed} passed, {failed} failed")
 sys.exit(1 if failed else 0)

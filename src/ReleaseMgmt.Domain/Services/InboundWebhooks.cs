@@ -23,11 +23,13 @@ public static class InboundGuards
 /// <summary>The sources a receiver is made for. The source picks the signature scheme and the mapper; the receiver never trusts a header to choose either.</summary>
 public static class InboundSources
 {
-    public const string GitHub = "GitHub", Jenkins = "Jenkins", ArgoCD = "ArgoCD", Generic = "Generic";
-    public static readonly string[] All = [GitHub, Jenkins, ArgoCD, Generic];
+    public const string GitHub = "GitHub", Jenkins = "Jenkins", ArgoCD = "ArgoCD", Generic = "Generic", Jira = "Jira";
+    public static readonly string[] All = [GitHub, Jenkins, ArgoCD, Generic, Jira];
     public static bool IsValid(string? s) => s is not null && All.Contains(s, StringComparer.Ordinal);
     /// <summary>GitHub signs the raw body with <c>X-Hub-Signature-256</c> and identifies a delivery with <c>X-GitHub-Delivery</c>; every other source signs the X-ReleaseOS-* scheme (<see cref="ControlSignature"/>).</summary>
     public static bool UsesGitHubScheme(string source) => source == GitHub;
+    /// <summary>REOS-168: Jira Cloud signs the raw body with <c>X-Hub-Signature: sha256=hex</c> (the same MAC as GitHub's, another header) and names a delivery with <c>X-Atlassian-Webhook-Identifier</c>. Like GitHub it sends no signed timestamp, so replay protection is the delivery id and the body hash.</summary>
+    public static bool UsesHubScheme(string source) => source is GitHub or Jira;
 }
 
 public enum InboundSignatureResult { Ok, Missing, Malformed, Mismatch, Stale }
@@ -41,7 +43,8 @@ public enum InboundSignatureResult { Ok, Missing, Malformed, Mismatch, Stale }
 /// </summary>
 public static class InboundSignature
 {
-    public const string GitHubSignatureHeader = "X-Hub-Signature-256", GitHubDeliveryHeader = "X-GitHub-Delivery", GitHubEventHeader = "X-GitHub-Event";
+    public const string GitHubSignatureHeader = "X-Hub-Signature-256", GitHubDeliveryHeader = "X-GitHub-Delivery", GitHubEventHeader = "X-GitHub-Event",
+        JiraSignatureHeader = "X-Hub-Signature", JiraDeliveryHeader = "X-Atlassian-Webhook-Identifier";
     public const string EventHeader = "X-ReleaseOS-Event";
     private const string GitHubPrefix = "sha256=";
 

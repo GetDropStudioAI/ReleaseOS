@@ -6,6 +6,7 @@ using ReleaseMgmt.Domain.Services;
 using ReleaseMgmt.Infrastructure.Persistence;
 using ReleaseMgmt.Infrastructure.Reminders;
 using ReleaseMgmt.Infrastructure.Services;
+using ReleaseMgmt.Infrastructure.Sync;
 using ReleaseMgmt.Infrastructure.Webhooks;
 
 namespace ReleaseMgmt.Api.Webhooks;
@@ -22,7 +23,7 @@ public sealed record InboundResponse(int Status, object Body, int? RetryAfterSec
 /// be applied is a dead letter that keeps its body, raises an alert and can be replayed (or is retried by the sender's own retry). At-least-once, with an idempotent effect: the deployment is keyed by its external id.
 /// </summary>
 public sealed class InboundWebhookReceiver(IDbContextFactory<ReleaseDbContext> dbf, TimeProvider time, InboundWebhookOptions options, IInboundWebhookSecrets secrets, InboundLimiter limiter,
-    DeploymentService deployments, SyncAlertWriter alerts, ILogger<InboundWebhookReceiver> log, IRealtimePublisher? realtime = null) : ServiceBase(dbf, time, realtime)
+    DeploymentService deployments, SyncAlertWriter alerts, ILogger<InboundWebhookReceiver> log, JiraInboundSync jira, IRealtimePublisher? realtime = null) : ServiceBase(dbf, time, realtime)
 {
     private const string EndpointEntity = "InboundWebhookEndpoint", DeliveryEntity = "InboundWebhookDelivery";
     private readonly IDbContextFactory<ReleaseDbContext> _dbf = dbf;
@@ -69,10 +70,11 @@ public sealed class InboundWebhookReceiver(IDbContextFactory<ReleaseDbContext> d
             return Refuse(503, InboundGuards.SecretUnavailable, "This receiver has no secret; an administrator must rotate it");
         }
 
-        var github = InboundSources.UsesGitHubScheme(ep.Source);
-        var deliveryId = github ? header(InboundSignature.GitHubDeliveryHeader) : header(ControlSignature.DeliveryHeader);
+        var github = InboundSources.UsesHubScheme(ep.Source);   // GitHub and Jira sign the raw body with one MAC and no timestamp (REOS-168: Jira's headers differ)
+        var isJira = ep.Source == InboundSources.Jira;
+        var deliveryId = isJira ? header(InboundSignature.JiraDeliveryHeader) : github ? header(InboundSignature.GitHubDeliveryHeader) : header(ControlSignature.DeliveryHeader);
         var check = github
-            ? InboundSignature.VerifyGitHub(secret, body, header(InboundSignature.GitHubSignatureHeader))
+            ? InboundSignature.VerifyGitHub(secret, body, header(isJira ? InboundSignature.JiraSignatureHeader : InboundSignature.GitHubSignatureHeader))
             : InboundSignature.VerifySigned(secret, header(ControlSignature.TimestampHeader), deliveryId, body, header(ControlSignature.SignatureHeader), _time.GetUtcNow().ToUnixTimeSeconds(), options.ToleranceSeconds);
         if (check != InboundSignatureResult.Ok)
         {
@@ -85,11 +87,11 @@ public sealed class InboundWebhookReceiver(IDbContextFactory<ReleaseDbContext> d
             return new(429, new { guard = InboundGuards.Throttled, message = "This receiver is taking events faster than it accepts them; retry after the pause" }, retry);
         if (deliveryId is null || deliveryId.Length > 128 || deliveryId.Any(c => !(char.IsAsciiLetterOrDigit(c) || c is '.' or '_' or ':' or '@' or '/' or '=' or '+' or '-')))
             return Refuse(400, InboundGuards.Invalid, "The delivery id header is missing or not 1 to 128 plain characters");
-        var eventType = EventTypeOf(ep.Source, header);
         var hash = Sha(body);
         string text;
         try { text = new System.Text.UTF8Encoding(false, true).GetString(body); }
         catch (ArgumentException) { return Refuse(400, InboundGuards.Invalid, "The body is not valid UTF-8"); }
+        var eventType = isJira ? InboundMapper.JiraEventType(text) : EventTypeOf(ep.Source, header);
 
         await HeartbeatAsync(ep, ct);
 
@@ -113,7 +115,7 @@ public sealed class InboundWebhookReceiver(IDbContextFactory<ReleaseDbContext> d
         }
         if (github)
         {
-            // GitHub does not sign its delivery id, so the same signed body under a new X-GitHub-Delivery would otherwise look like a new event.
+            // GitHub and Jira do not sign their delivery id, so the same signed body under a new delivery id would otherwise look like a new event.
             var again = await db.Set<InboundWebhookDeliveries>().AsNoTracking().AnyAsync(d => d.EndpointId == ep.Id && d.BodySha256 == hash, ct);
             if (again)
             {
@@ -223,6 +225,11 @@ public sealed class InboundWebhookReceiver(IDbContextFactory<ReleaseDbContext> d
         var mapped = InboundMapper.Map(ep.Source, eventType, text);
         if (mapped is InboundIgnored ig) return new("Ignored", Cut("Ignored: " + ig.Reason, 200), null, null);
         if (mapped is InboundInvalid iv) return new("DeadLetter", null, InboundGuards.PayloadInvalid, Cut(iv.Message, 500));
+        if (mapped is InboundJiraIssueStatus js)
+        {
+            var done = await jira.ApplyIssueStatusAsync(js.IssueKey, js.Status, ct);
+            return done.Links == 0 ? new("Ignored", Cut("Ignored: " + done.Outcome, 200), null, null) : new("Processed", Cut(done.Outcome, 200), null, null);
+        }
         var a = (InboundDeploymentAction)mapped;
         var key = new IngestPrincipal(null, Cut("inbound:" + ep.Name, 100), ep.WorkspaceId);
         var outcome = a.Summary;

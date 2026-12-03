@@ -6,7 +6,7 @@ using ReleaseMgmt.Domain.Sync;
 namespace ReleaseMgmt.Infrastructure.Sync;
 
 /// <summary>
-/// The one bounded HTTP path every connector uses: read-only GET (plus the OAuth token POST), per-call timeout, response size cap, no redirects
+/// The one bounded HTTP path every connector uses: GET for the read connectors, and (REOS-168) the Jira write-back's PUT/POST and the OAuth token POST; per-call timeout, response size cap, no redirects
 /// (the named client is built with AllowAutoRedirect=false, and a 3xx is an error here), and every failure mapped to a <see cref="ConnectorException"/>
 /// whose message carries the status class only, never the URL, headers or body (a credential or a customer's text could be in them).
 /// </summary>
@@ -14,7 +14,8 @@ public sealed class ConnectorHttp(IHttpClientFactory http, SyncOptions options, 
 {
     public const string ClientName = "sync-connector";
 
-    public async Task<JsonDocument> SendJsonAsync(HttpMethod method, string relative, HttpContent? content, string? authorization, CancellationToken ct)
+    /// <param name="allowEmpty">A write can answer 204 or an empty 200: that is "{}" here, not a parse error. A read still treats an empty body as one.</param>
+    public async Task<JsonDocument> SendJsonAsync(HttpMethod method, string relative, HttpContent? content, string? authorization, CancellationToken ct, bool allowEmpty = false)
     {
         var uri = new Uri(baseUri, relative);
         if (uri.Scheme != baseUri.Scheme || !string.Equals(uri.Host, baseUri.Host, StringComparison.OrdinalIgnoreCase) || uri.Port != baseUri.Port)
@@ -45,6 +46,7 @@ public sealed class ConnectorHttp(IHttpClientFactory http, SyncOptions options, 
                 if (buf.Length > options.MaxResponseBytes) throw new ConnectorException(ConnectorErrorKind.Parse, $"{source} answered with more than {options.MaxResponseBytes} bytes");
             }
             buf.Position = 0;
+            if (allowEmpty && buf.Length == 0) return JsonDocument.Parse("{}");
             return await JsonDocument.ParseAsync(buf, cancellationToken: timer.Token);
         }
         catch (ConnectorException) { throw; }

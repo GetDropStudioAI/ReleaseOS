@@ -436,6 +436,24 @@ public class EndpointRoleMatrixTests
         PUT /api/v1/email/credential                             Admin
         PUT /api/v1/exec-digest                                  Admin
         PUT /api/v1/exec-digest/enabled                          Admin
+        DELETE /api/v1/scheduled-reports/{id}/recipients/{recipientId}  Admin
+        GET /api/v1/scheduled-reports                            Admin
+        GET /api/v1/scheduled-reports/catalog                    Admin
+        GET /api/v1/scheduled-reports/{id}                       Admin
+        GET /api/v1/scheduled-reports/{id}/preview               Admin
+        GET /api/v1/scheduled-reports/send-log                   Admin
+        GET /api/v1/scheduled-reports/send-log/{id}              Admin
+        GET /api/v1/scheduled-reports/send-log/{id}/attachment   Admin
+        GET /api/v1/scheduled-reports/unsubscribe                Anonymous
+        POST /api/v1/scheduled-reports                           Admin
+        POST /api/v1/scheduled-reports/{id}/recipients           Admin
+        POST /api/v1/scheduled-reports/{id}:activate             Admin
+        POST /api/v1/scheduled-reports/{id}:pause                Admin
+        POST /api/v1/scheduled-reports/{id}:send                 Admin
+        POST /api/v1/scheduled-reports/{id}:take-over            Admin
+        POST /api/v1/scheduled-reports/{id}:test                 Admin
+        POST /api/v1/scheduled-reports/unsubscribe               Anonymous
+        PUT /api/v1/scheduled-reports/{id}                       Admin
         PUT /api/v1/me/notification-preferences                  Read
         GET /api/v1/ingest-keys                                  Admin
         POST /api/v1/ingest-keys                                 Admin

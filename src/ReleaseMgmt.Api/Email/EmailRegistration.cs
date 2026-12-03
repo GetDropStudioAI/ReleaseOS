@@ -33,6 +33,11 @@ public static class EmailRegistration
         services.AddSingleton<ExecDigestBuilder>();
         services.AddSingleton<ExecDigestService>();
         services.AddHostedService<ExecDigestWorker>();
+        // REOS-217: scheduled reports (any export on a schedule; opt-in per schedule, nothing happens while email is off)
+        services.AddSingleton(ScheduledReportOptions.From(config));
+        services.TryAddSingleton<IScheduledReportSource, ScheduledReportSource>();
+        services.AddSingleton<ScheduledReportService>();
+        services.AddHostedService<ScheduledReportWorker>();
         return services;
     }
 }

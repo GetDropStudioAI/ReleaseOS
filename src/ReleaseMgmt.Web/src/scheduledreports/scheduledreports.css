@@ -1,0 +1,11 @@
+/* Scheduled reports (REOS-217). Layout from mgmt.css and ui.css; tokens only (docs/ui/tokens.css). */
+.sr-page { display: flex; flex-direction: column; gap: var(--gap-lg); }
+.sr-metrics { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: var(--gap-md); }
+.sr-form { display: grid; grid-template-columns: repeat(auto-fit, minmax(14rem, 1fr)); gap: var(--gap-md); align-items: end; }
+.sr-form .wide { grid-column: 1 / -1; }
+.sr-form textarea { min-height: 5rem; font-family: var(--font-mono); }
+.sr-inline { display: flex; flex-wrap: wrap; align-items: end; gap: var(--gap-md); }
+.sr-inline .mg-field { flex: 1 1 14rem; }
+.sr-frame { width: 100%; height: 34rem; border: var(--border-width) solid var(--color-border-subtle); border-radius: var(--radius-md); background: var(--color-bg-surface); }
+.sr-hash { font-family: var(--font-mono); font-size: var(--type-mono-small); word-break: break-all; }
+.sr-actions { display: flex; flex-wrap: wrap; gap: var(--gap-md); align-items: flex-start; }

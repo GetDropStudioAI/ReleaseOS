@@ -63,9 +63,7 @@ public static class ReportEndpoints
         var query = http.Request.Query.Where(q => q.Key is not "section").ToDictionary(q => q.Key, q => q.Value.ToString().Trim(), StringComparer.OrdinalIgnoreCase);
         var section = http.Request.Query["section"].ToString() is { Length: > 0 } sec ? sec : null;
 
-        ReportBuild built;
-        if (AnalyticsReport.Find(key) is { } tab) built = await BuildAnalyticsAsync(tab, http, ws, uid, analytics, scope, reports, time, dbf, ct);
-        else built = await reports.BuildAsync(new ReportRequest(key, query, uid), ws, ct);
+        var built = await BuildModelAsync(key, http, ws, uid, query, reports, analytics, scope, time, dbf, ct);
         if (!built.IsOk) return Refuse(built);
         var model = built.Model!;
 
@@ -102,6 +100,14 @@ public static class ReportEndpoints
         if (format == "html") res.Headers.ContentSecurityPolicy = HtmlReportRenderer.ContentSecurityPolicy;
         return Results.File(bytes, type, name);
     }
+
+    /// <summary>
+    /// The report's model for this request: an analytics tab (window and workspaces resolved from <paramref name="http"/>'s query and its user's memberships) or a core report. REOS-217: a scheduled report calls this with a context made for the schedule's
+    /// OWNER, so a scheduled copy is built by exactly the code, and with exactly the read scope, of that person's own export.
+    /// </summary>
+    internal static async Task<ReportBuild> BuildModelAsync(string key, HttpContext http, string ws, string uid, IReadOnlyDictionary<string, string> query, ReportService reports, AnalyticsService analytics, AnalyticsScope scope, TimeProvider time,
+        IDbContextFactory<ReleaseDbContext> dbf, CancellationToken ct) =>
+        AnalyticsReport.Find(key) is { } tab ? await BuildAnalyticsAsync(tab, http, ws, uid, analytics, scope, reports, time, dbf, ct) : await reports.BuildAsync(new ReportRequest(key, query, uid), ws, ct);
 
     private static async Task<ReportBuild> BuildAnalyticsAsync(AnalyticsTab tab, HttpContext http, string ws, string uid, AnalyticsService analytics, AnalyticsScope scope, ReportService reports, TimeProvider time,
         IDbContextFactory<ReleaseDbContext> dbf, CancellationToken ct)

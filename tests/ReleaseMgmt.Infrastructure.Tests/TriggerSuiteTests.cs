@@ -354,7 +354,7 @@ public class TriggerSuiteTests(TriggerSuiteFixture fx) : IClassFixture<TriggerSu
         string[] expectedRoots = ["Teams", "Holidays", "TrainTemplates", "CommTemplateLibrary", "ReleaseTrains", "FreezeWindows", "SyncAlerts", "WebhookDestinations",
             "Notifications", "ImportJobs", "ExportJobs", "IcsTokens", "ConnectorState", "AuditEvents",
             "ReleaseTypes", "ReleaseVersions", "Environments", "Clients", "ReleaseClientDates", "CatalogServices", "IngestKeys", "Deployments", "MetricSamples", "MetricRollups", "ThresholdBreaches", "DeploymentControlActions",
-            "ApprovalPolicies", "Approvals", "ApiTokens", "IdempotencyKeys", "WebhookSubscriptions", "WebhookDeliveries", "WebhookDeliveryAttempts", "ChangeRequests", "CabMeetings", "CabMeetingSeries", "AiActions", "EmailOutbox", "EmailSuppressions", "NotificationPreferences", "AiAllowancePeriods", "AiUsageLedger", "AiCreditPacks", "InboundWebhookEndpoints", "InboundWebhookDeliveries", "JiraWritebackSettings", "JiraWritebacks", "ExecDigestSettings", "ExecDigestRecipients", "ExecDigestSends"];
+            "ApprovalPolicies", "Approvals", "ApiTokens", "IdempotencyKeys", "WebhookSubscriptions", "WebhookDeliveries", "WebhookDeliveryAttempts", "ChangeRequests", "CabMeetings", "CabMeetingSeries", "AiActions", "EmailOutbox", "EmailSuppressions", "NotificationPreferences", "AiAllowancePeriods", "AiUsageLedger", "AiCreditPacks", "InboundWebhookEndpoints", "InboundWebhookDeliveries", "JiraWritebackSettings", "JiraWritebacks", "ExecDigestSettings", "ExecDigestRecipients", "ExecDigestSends", "ScheduledReports", "ScheduledReportRecipients", "ScheduledReportSends"];
         AssertTrue(roots.SequenceEqual(expectedRoots.Order()), "WorkspaceId on every root table, and only there", string.Join(",", roots));
         var moving = roots.Where(t => t != "AuditEvents" && Count(db6, "SELECT count(*) FROM sqlite_master WHERE type='trigger' AND name=?", $"trg_Ws_{t}_Update") == 0).ToList();
         AssertTrue(moving.Count == 0, "every root table but the append-only audit log refuses a change of workspace", string.Join(",", moving));
@@ -1033,4 +1033,57 @@ INSERT INTO TemplateTasks(Id,TemplateId,TemplateGateId,TaskDescription,SequenceO
         Check(db, "INSERT INTO EmailOutbox(Id,ToAddress,Category,Subject,BodyText,BodyHtml,DedupKey,Status,NextAttemptAt,CreatedAt) VALUES('eo3','ceo@example.com','ExecDigest','S','T','<p>H</p>','execdigest:s1:r2','Pending',?,?)", false, "the same digest copy queued twice (the outbox dedup key)", [Now, Now], "UNIQUE");
     }
     // <<< UPGRADE 023 <<<
+
+    // >>> UPGRADE 025 (REOS-217, D61): scheduled reports, ported from tests/reference/test_schema.py. >>>
+    [Fact]
+    public void Scheduled_reports_schedules_recipients_and_the_send_log_with_the_rules_that_keep_them_off_until_asked()
+    {
+        using var db = fx.Fresh();
+        Exec(db, "INSERT INTO Workspaces(Id,Name,Slug,CreatedAt) VALUES('w2','EU','eu',?)", Now);
+        Exec(db, "INSERT INTO WorkspaceMembers(WorkspaceId,UserId,Role,AddedAt) VALUES('w2','rte','RTE',?)", Now);
+        const string SR = "INSERT INTO ScheduledReports(Id,WorkspaceId,Name,ReportKey,Section,Format,FiltersJson,Frequency,WeekDay,DayOfMonth,RunOn,SendTime,ZoneId,Subject,OwnerUserId,Status,ActivatedAt,PausedAt,PauseReason,CompletedAt,CreatedByUserId,CreatedAt) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)";
+        object?[] Sr(string id, string name = "Weekly gates", string ws = "default", string? section = null, string fmt = "Html", string freq = "Weekly", int? wd = 1, int? dom = null, string? runOn = null, string owner = "rte", string status = "Draft", string? act = null) =>
+            [id, ws, name, "gates", section, fmt, "{}", freq, wd, dom, runOn, "08:00", "America/Chicago", "Gate status", owner, status, act, null, null, null, "rte", Now];
+        Check(db, SR, true, "a schedule is made as a draft (off)", Sr("sc1"));
+        Check(db, SR, false, "the same name twice in one workspace (any case)", Sr("sc2", name: "WEEKLY GATES"), "UNIQUE");
+        Check(db, SR, true, "the same name in another workspace", Sr("sc2", ws: "w2"));
+        Check(db, SR, false, "a weekly schedule without a day", Sr("sc3", name: "a", wd: null), "CHECK");
+        Check(db, SR, false, "a day of the month above 28", Sr("sc3", name: "a", freq: "Monthly", wd: null, dom: 29), "CHECK");
+        Check(db, SR, true, "a monthly schedule", Sr("sc3", name: "Monthly gates", freq: "Monthly", wd: null, dom: 28));
+        Check(db, SR, false, "a one-off day that is not a date", Sr("sc4", name: "b", freq: "Once", wd: null, runOn: "tomorrow"), "CHECK");
+        Check(db, SR, false, "a section on an HTML schedule", Sr("sc5", name: "c", section: "gates"), "CHECK");
+        Check(db, SR, false, "an owner who is not a member of the workspace", Sr("sc6", name: "d", ws: "w2", owner: "rm"), "not a member of this workspace");
+        Check(db, SR, false, "switched on at creation with nobody to send to", Sr("sc6", name: "d", status: "Active", act: Now), "at least one recipient");
+        Check(db, "UPDATE ScheduledReports SET Status='Active', ActivatedAt=? WHERE Id='sc1'", false, "switched on with nobody to send to", [Now], "at least one recipient");
+        const string RR = "INSERT INTO ScheduledReportRecipients(Id,WorkspaceId,ScheduleId,UserId,Address,CreatedByUserId,CreatedAt) VALUES(?,?,?,?,?,?,?)";
+        Check(db, RR, true, "an outside address is added", ["rc1", "default", "sc1", null, "board@example.com", "rte", Now]);
+        Check(db, RR, false, "the same address twice on one schedule (any case)", ["rc2", "default", "sc1", null, "BOARD@example.com", "rte", Now], "UNIQUE");
+        Check(db, RR, false, "a recipient with both a person and an address", ["rc2", "default", "sc1", "rm", "x@example.com", "rte", Now], "CHECK");
+        Check(db, RR, false, "a recipient of a schedule of another workspace", ["rc2", "w2", "sc1", "rte", null, "rte", Now], "same workspace");
+        Check(db, "UPDATE ScheduledReports SET Status='Active', ActivatedAt=? WHERE Id='sc1'", true, "switched on once there is a recipient", [Now]);
+        Check(db, "DELETE FROM ScheduledReportRecipients WHERE Id='rc1'", false, "the last recipient of a schedule that is on is removed", expect: "last recipient");
+        Check(db, "UPDATE ScheduledReportRecipients SET Address='other@example.com' WHERE Id='rc1'", false, "a recipient's address changed", expect: "keeps their schedule, person or address");
+        Check(db, "UPDATE ScheduledReports SET ReportKey='portfolio' WHERE Id='sc1'", false, "a schedule's report changed", expect: "keeps its report");
+        Check(db, "UPDATE ScheduledReports SET WorkspaceId='w2' WHERE Id='sc1'", false, "a schedule moved to another workspace", expect: "cannot move to another workspace");
+        Check(db, "UPDATE ScheduledReports SET Status='Paused', ActivatedAt=NULL, PausedAt=?, PauseReason='The owner left the workspace' WHERE Id='sc1'", true, "a schedule is paused with its reason", [Now]);
+        Check(db, "UPDATE ScheduledReports SET Status='Active', ActivatedAt=?, PausedAt=NULL, PauseReason=NULL WHERE Id='sc1'", true, "and resumed", [Now]);
+        Check(db, "UPDATE ScheduledReports SET Status='Completed', ActivatedAt=NULL, CompletedAt=? WHERE Id='sc1'", true, "a schedule is completed", [Now]);
+        Check(db, "UPDATE ScheduledReports SET Status='Paused', CompletedAt=NULL, PausedAt=?, PauseReason='again' WHERE Id='sc1'", false, "a completed schedule changing state", [Now], "does not change state again");
+        var hash = new string('c', 64);
+        const string RS = "INSERT INTO ScheduledReportSends(Id,WorkspaceId,ScheduleId,PeriodKey,Kind,Status,OwnerUserId,ReportKey,Format,FiltersJson,CreatedAt,NextAttemptAt,FinishedAt,BodyHash,BodyText,BodyHtml,Subject,RecipientCount,RowCount,AttachmentName,AttachmentType,AttachmentBase64,AttachmentSha256,AttachmentSize) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)";
+        object?[] Pend(string id, string key, string kind = "Schedule", string sched = "sc3", string ws = "default") => [id, ws, sched, key, kind, "Pending", "rte", "gates", "Html", "{}", Now, Now, null, null, null, null, null, null, null, null, null, null, null, null];
+        Check(db, RS, true, "a scheduled send claimed (Pending, with a lease time)", Pend("x1", "schedule:2026-12-28T14:00:00Z"));
+        Check(db, RS, false, "the same period claimed twice for one schedule (the exactly-once claim)", Pend("x2", "schedule:2026-12-28T14:00:00Z"), "UNIQUE");
+        Check(db, RS, false, "a send of a schedule in another workspace", Pend("x4", "manual:x4", "Manual", "sc3", "w2"), "same workspace");
+        Check(db, RS, false, "Queued without its stored copy", ["x4", "default", "sc3", "manual:x4", "Manual", "Queued", "rte", "gates", "Html", "{}", Now, null, Now, null, null, null, null, 3, 10, null, null, null, null, null], "CHECK");
+        Check(db, RS, false, "an attachment name without its file", ["x4", "default", "sc3", "manual:x4", "Manual", "Queued", "rte", "gates", "Pdf", "{}", Now, null, Now, hash, "t", "h", "s", 3, 10, "gates.pdf", null, null, null, null], "CHECK");
+        Check(db, "UPDATE ScheduledReportSends SET PeriodKey='schedule:2026-12-29T14:00:00Z' WHERE Id='x1'", false, "a send's period changed", expect: "keeps its schedule");
+        Check(db, "UPDATE ScheduledReportSends SET Status='Queued', NextAttemptAt=NULL, FinishedAt=?, BodyHash=?, BodyText='t', BodyHtml='<p>h</p>', Subject='s', RecipientCount=3, RowCount=12 WHERE Id='x1'", true, "a built report is Queued with its copy", [Now, hash]);
+        Check(db, "UPDATE ScheduledReportSends SET BodyHtml='<p>other</p>' WHERE Id='x1'", false, "the stored copy changed", expect: "does not change");
+        Check(db, "UPDATE ScheduledReportSends SET Status='Failed' WHERE Id='x1'", false, "a finished send changing state", expect: "does not change state again");
+        Check(db, RS, true, "a PDF copy with its attachment", ["x5", "default", "sc3", "manual:x5", "Manual", "Queued", "rte", "gates", "Pdf", "{}", Now, null, Now, hash, "t", "h", "s", 3, 10, "gates.pdf", "application/pdf", "JVBERg==", hash, 5]);
+        Check(db, "INSERT INTO EmailOutbox(Id,ToAddress,Category,Subject,BodyText,BodyHtml,EntityType,EntityId,DedupKey,Status,NextAttemptAt,CreatedAt) VALUES('eo1','ceo@example.com','ScheduledReport','S','T','<p>H</p>','ScheduledReportSend','x5','schedrep:x5:rc1','Pending',?,?)", true, "a scheduled report copy in the email outbox (the ScheduledReport category)", [Now, Now]);
+        Check(db, "INSERT INTO EmailOutbox(Id,ToAddress,Category,Subject,BodyText,BodyHtml,Status,NextAttemptAt,CreatedAt) VALUES('eo2','ceo@example.com','Weekly','S','T','<p>H</p>','Pending',?,?)", false, "a category outside the list is still refused", [Now, Now], "CHECK");
+    }
+    // <<< UPGRADE 025 <<<
 }

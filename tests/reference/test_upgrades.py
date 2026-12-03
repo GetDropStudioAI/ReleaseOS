@@ -641,6 +641,55 @@ for sql, want, label in [
 untouched23 = {k: v for k, v in shape(t23).items() if k in before23 and k[1] != "EmailOutbox" and v[0] != "EmailOutbox"}
 check(untouched23 == {k: v for k, v in before23.items() if k in untouched23}, "023: no other existing table, index or trigger changes")
 # <<< UPGRADE 023 <<<
+
+# >>> UPGRADE 025 (REOS-217): ScheduledReports, ScheduledReportRecipients and ScheduledReportSends are new and EMPTY (nothing is scheduled), EmailOutbox is rebuilt to accept 'ScheduledReport' without losing a row or its triggers and indexes, the executive digest's tables are untouched, nothing else changes >>>
+t25 = baseline_db()
+for s in SCRIPTS:
+    if s.name[:3] >= "025":
+        break
+    t25.executescript(s.read_text())
+t25.executescript("""
+INSERT OR IGNORE INTO WorkspaceMembers (WorkspaceId, UserId, Role, AddedAt) VALUES ('default', 'u1', 'GovernanceOfficer', '2026-12-03T00:00:00Z');
+INSERT INTO EmailOutbox (Id, UserId, ToAddress, Category, Subject, BodyText, BodyHtml, Status, NextAttemptAt, CreatedAt)
+    VALUES ('e1', 'u1', 'u1@example.com', 'ExecDigest', 'Weekly', 'x', '<p>x</p>', 'Pending', '2026-12-03T00:00:00Z', '2026-12-03T00:00:00Z');
+INSERT INTO ExecDigestSettings (WorkspaceId, ZoneId, Subject, SenderUserId) VALUES ('default', 'UTC', 'Weekly', 'u1');
+INSERT INTO ExecDigestRecipients (Id, UserId, CreatedByUserId, CreatedAt) VALUES ('dr1', 'u1', 'u1', '2026-12-03T00:00:00Z');
+""")
+before25 = shape(t25)
+rows25 = {t: t25.execute(f"SELECT COUNT(*) FROM {t}").fetchone()[0] for t in ("Users", "ReleaseTrains", "AuditEvents", "EmailOutbox", "ExecDigestSettings", "ExecDigestRecipients", "ExecDigestSends")}
+for s in SCRIPTS:
+    if s.name.startswith("025_"):
+        t25.executescript(s.read_text())
+check(all(t25.execute(f"SELECT COUNT(*) FROM {t}").fetchone() == (0,) for t in ("ScheduledReports", "ScheduledReportRecipients", "ScheduledReportSends")), "025: the scheduled report tables start empty (no schedule = nothing is built or sent)")
+check({t: t25.execute(f"SELECT COUNT(*) FROM {t}").fetchone()[0] for t in rows25} == rows25, "025: existing rows are untouched (the digest's settings and recipient, the rebuilt EmailOutbox's row)")
+check(t25.execute("SELECT Id, Category, Status FROM EmailOutbox").fetchall() == [("e1", "ExecDigest", "Pending")], "025: the rebuilt outbox keeps its values")
+check(t25.execute("SELECT COUNT(*) FROM sqlite_master WHERE type='trigger' AND (name LIKE 'trg_Ws_ScheduledReport%' OR name LIKE 'trg_ScheduledReport_%')").fetchone() == (17,), "025: the seventeen scheduled report triggers exist")
+check(t25.execute("SELECT COUNT(*) FROM sqlite_master WHERE type='trigger' AND tbl_name='EmailOutbox'").fetchone() == (4,), "025: the rebuilt EmailOutbox has its four triggers again")
+check(t25.execute("SELECT COUNT(*) FROM sqlite_master WHERE type='index' AND tbl_name='EmailOutbox' AND name NOT LIKE 'sqlite_%'").fetchone() == (3,), "025: and its three indexes")
+check(t25.execute("SELECT COUNT(*) FROM sqlite_master WHERE type='index' AND name IN ('IX_ScheduledReports_Workspace','IX_ScheduledReportSends_Due','IX_ScheduledReportSends_Schedule')").fetchone() == (3,), "025: and the three new indexes")
+t25.execute("PRAGMA foreign_keys=ON")
+SC = "INSERT INTO ScheduledReports (Id, Name, ReportKey, Frequency, WeekDay, ZoneId, Subject, OwnerUserId, CreatedByUserId, CreatedAt) VALUES ('s1', 'Weekly gates', 'gates', 'Weekly', 1, 'UTC', 'Gate status', 'u1', 'u1', '2026-12-03T00:00:00Z')"
+SD = "INSERT INTO ScheduledReportSends (Id, ScheduleId, PeriodKey, Kind, Status, OwnerUserId, ReportKey, Format, FiltersJson, CreatedAt, NextAttemptAt) VALUES ('x1', 's1', 'schedule:2026-12-07T14:00:00Z', 'Schedule', 'Pending', 'u1', 'gates', 'Html', '{}', '2026-12-07T14:00:00Z', '2026-12-07T14:10:00Z')"
+for sql, want, label in [
+    ("INSERT INTO EmailOutbox (Id, UserId, ToAddress, Category, Subject, BodyText, BodyHtml, Status, NextAttemptAt, CreatedAt) VALUES ('e2', 'u1', 'u1@example.com', 'ScheduledReport', 'Gates', 'x', '<p>x</p>', 'Pending', '2026-12-03T00:00:00Z', '2026-12-03T00:00:00Z')", None, "025: a scheduled report copy can be queued"),
+    ("INSERT INTO EmailOutbox (Id, UserId, ToAddress, Category, Subject, BodyText, BodyHtml, Status, NextAttemptAt, CreatedAt) VALUES ('e3', 'u1', 'u1@example.com', 'Marketing', 'Hi', 'x', '<p>x</p>', 'Pending', '2026-12-03T00:00:00Z', '2026-12-03T00:00:00Z')", "CHECK", "025: another category is still refused"),
+    ("UPDATE EmailOutbox SET Subject = 'Other' WHERE Id = 'e1'", "queued email does not change", "025: a queued message still cannot be rewritten"),
+    (SC, None, "025: a schedule is made (a draft)"),
+    ("UPDATE ScheduledReports SET Status = 'Active', ActivatedAt = '2026-12-03T00:01:00Z'", "at least one recipient", "025: it is not switched on with nobody to send to"),
+    ("INSERT INTO ScheduledReportRecipients (Id, ScheduleId, UserId, CreatedByUserId, CreatedAt) VALUES ('r1', 's1', 'u1', 'u1', '2026-12-03T00:00:00Z')", None, "025: a recipient is added"),
+    ("UPDATE ScheduledReports SET Status = 'Active', ActivatedAt = '2026-12-03T00:01:00Z'", None, "025: it is switched on"),
+    (SD, None, "025: a scheduled send is claimed"),
+    (SD.replace("'x1'", "'x2'"), "UNIQUE", "025: the same scheduled period is claimed once only"),
+    ("UPDATE ScheduledReportSends SET PeriodKey = 'schedule:2026-12-14T14:00:00Z' WHERE Id = 'x1'", "keeps its schedule", "025: a send keeps its period"),
+    ("UPDATE ExecDigestSettings SET Enabled = 1, EnabledAt = '2026-12-03T00:01:00Z'", None, "025: the executive digest still works on its own tables"),
+]:
+    try:
+        t25.execute(sql); check(want is None, label)
+    except sqlite3.IntegrityError as e:
+        check(want is not None and want in str(e), label)
+untouched25 = {k: v for k, v in shape(t25).items() if k in before25 and k[1] != "EmailOutbox" and v[0] != "EmailOutbox"}
+check(untouched25 == {k: v for k, v in before25.items() if k in untouched25}, "025: no other existing table, index or trigger changes")
+# <<< UPGRADE 025 <<<
 again = baseline_db()
 for s in SCRIPTS:
     again.executescript(s.read_text())

@@ -13,7 +13,7 @@ namespace ReleaseMgmt.Infrastructure.Email;
 public static class EmailCategories
 {
     public const string ApprovalRequested = "ApprovalRequested", DecisionMade = "DecisionMade", EscalationLevel1 = "EscalationLevel1", EscalationLevel2 = "EscalationLevel2", DailyDigest = "DailyDigest", Test = "Test",
-        CabInvitation = "CabInvitation", ExecDigest = "ExecDigest";   // REOS-214: the weekly executive digest, built by ExecDigestService (its body is not a template of this class), one copy per recipient; REOS-178: an invitation to, a change of or a cancellation of a CAB meeting; not a choice a person makes (it follows the Email channel being on), with the calendar file attached
+        CabInvitation = "CabInvitation", ExecDigest = "ExecDigest", ScheduledReport = "ScheduledReport";   // REOS-217: a report mailed on a schedule, built by ScheduledReportService (a PDF or CSV attachment is read from the send's stored copy when the message is sent); REOS-214: the weekly executive digest, built by ExecDigestService (its body is not a template of this class), one copy per recipient; REOS-178: an invitation to, a change of or a cancellation of a CAB meeting; not a choice a person makes (it follows the Email channel being on), with the calendar file attached
 
     /// <summary>The four kinds a person can set a preference for, in the order screens list them.</summary>
     public static readonly IReadOnlyList<string> Choosable = [ApprovalRequested, DecisionMade, EscalationLevel1, EscalationLevel2];
@@ -42,6 +42,7 @@ public static class EmailCategories
         DailyDigest => "Daily digest",
         CabInvitation => "CAB meeting invitation",
         ExecDigest => "Executive weekly digest",
+        ScheduledReport => "Scheduled report",
         _ => "Test email",
     };
 
@@ -50,7 +51,11 @@ public static class EmailCategories
 
 /// <summary>What the provider is given: the whole message, with the sender already decided. Never logged.</summary>
 /// <summary><paramref name="CalendarText"/> (REOS-178) is an iCalendar file to send with the message, <paramref name="CalendarMethod"/> its METHOD (REQUEST or CANCEL); both null for every other kind of mail.</summary>
-public sealed record EmailEnvelope(string To, string FromAddress, string? FromName, string Subject, string Text, string Html, string MessageKey, string? CalendarText = null, string? CalendarMethod = null);
+/// <summary><paramref name="Attachment"/> (REOS-217) is the PDF or CSV of a scheduled report, read from the send's stored copy when the message is sent; null for every other kind of mail.</summary>
+public sealed record EmailEnvelope(string To, string FromAddress, string? FromName, string Subject, string Text, string Html, string MessageKey, string? CalendarText = null, string? CalendarMethod = null, EmailAttachment? Attachment = null);
+
+/// <summary>A file sent with a message: its name, its media type and its bytes.</summary>
+public sealed record EmailAttachment(string Name, string ContentType, byte[] Bytes);
 
 /// <summary>
 /// How an attempt ended. <see cref="Rejected"/> means the provider says this recipient can never be reached (a hard bounce): the address is suppressed. <see cref="Failed"/> is a permanent refusal that is not about the

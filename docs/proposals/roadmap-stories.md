@@ -71,6 +71,22 @@ REOS-142 (extend QA), REOS-155 (Service catalog screen), REOS-156 (Environments 
 | REOS-197 | Trigger port batch 1: core governance | 160 | 13 |
 | REOS-199 | Tenant model and row-level security | 160 | 13 |
 
+### Sprint 11 status (2026-12-03)
+
+Done (owner signed off 2026-12-03): REOS-168, 181, 182, 187, 188, 197, and the stories the owner added during the sprint: REOS-212 (Runtime settings: PDF licence and AI credentials in the UI), REOS-213 (manual exports CSV, PDF, HTML on every report, plus the Gate board), REOS-214 (weekly executive digest email, schema upgrade 023). Carried to the next sprint: REOS-199 (tenant model; it touches every table, so it cannot run beside other schema work). Human checks deferred by the owner: a real Jira Cloud site for REOS-168 (`docs/JIRA_WRITEBACK_CHECKLIST.md`) and real mail clients for REOS-214.
+
+### Proposed for Sprint 12 (raised by the owner 2026-12-03, not yet scheduled)
+
+| Key | Story | Schema |
+|---|---|---|
+| REOS-215 | Gate analytics: cycle time, waiver rate, overdue ageing | no |
+| REOS-216 | Milestone slip tracking: plan versus actual drift, dependencies, portfolio roll-up | one table |
+| REOS-217 | Scheduled reports: send any export on a schedule | yes (generalises the digest) |
+| REOS-218 | Data quality panel: stale connectors, unlinked releases, gates without an owner | no |
+| REOS-219 | Read-only executive dashboard: the digest figures, live | no |
+
+REOS-217 and REOS-216 both change the schema, so at most two schema sessions at a time rules out running either beside REOS-199 (tenant model).
+
 ## Sprint 12: ServiceNow and GitHub, AI summaries and query, SSO, queue, secrets, trigger port 2 (86 pts, heaviest)
 
 | Key | Story | Epic | Pts |

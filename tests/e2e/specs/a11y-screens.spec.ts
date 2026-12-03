@@ -39,6 +39,7 @@ const VIEWS: { link: RegExp; ready: (p: Page) => Promise<void>; name: string }[]
   { name: 'environments', link: /^Environments$/, ready: h1('Environments') },
   { name: 'admin', link: /^Teams & settings$/, ready: h1('Teams & settings') },
   { name: 'runtime-settings', link: /^Runtime settings$/, ready: h1('Runtime settings') },   // REOS-212: PDF licence and AI credential, Admin only
+  { name: 'data-quality', link: /^Data quality/, ready: h1('Data quality') },   // REOS-218: findings about missing or stale data
   { name: 'templates', link: /^Templates$/, ready: h1('Train templates') },
   { name: 'library', link: /^Comm library$/, ready: h1('Comm library') },
   { name: 'connectors', link: /^Connectors$/, ready: h1('Connectors') },

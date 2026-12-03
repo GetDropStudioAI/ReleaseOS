@@ -4,6 +4,7 @@ import { Button, DataTable, EmptyState, ErrorState, FilterSelect, LoadingState, 
 import { dueText } from './approvalsApi.ts'
 import { RANGES, SEGMENT_FILTERS, attentionTone, clientDateLines, getOverview, rowsForSegment, successTone, windowText, type ActivityRow, type AttentionItem, type Overview as Data } from './overviewApi.ts'
 import { ThroughputChart } from './ThroughputChart.tsx'
+import { DataQualityPanel } from '../dataquality/DataQualityPanel.tsx'
 import { ChainBriefView } from '../versions/ChainStrip.tsx'
 import { typeLabel } from '../mgmt/releaseTypesLogic.ts'
 import { kindText } from '../calendarModel.ts'
@@ -13,7 +14,7 @@ import { kindText } from '../calendarModel.ts'
  * health. Everything comes from GET /overview (REOS-108); the range control changes the cards, the chart and the closed rows together. Owner, team and
  * environment have no source yet (B3, D42), so those columns and the environment panel say so instead of showing made-up values (QUESTIONS Q-095a).
  */
-export function Overview({ refreshKey, canCreate, onCreate, onOpen }: { refreshKey: number; canCreate: boolean; onCreate: () => void; onOpen: (trainId: string, gateId?: string) => void }) {
+export function Overview({ refreshKey, canCreate, onCreate, onOpen, onOpenDataQuality }: { refreshKey: number; canCreate: boolean; onCreate: () => void; onOpen: (trainId: string, gateId?: string) => void; onOpenDataQuality?: () => void }) {
   const [days, setDays] = useState('14')
   const [segment, setSegment] = useState('all')   // RT5: the client-segment filter of the activity table
   const [data, setData] = useState<Data | null>(null)
@@ -68,6 +69,7 @@ export function Overview({ refreshKey, canCreate, onCreate, onOpen }: { refreshK
         footer={<span>Showing {activity.length} {activity.length === 1 ? 'release' : 'releases'} · as of {dueText({ dueAt: data.asOf, dueOn: null }).utc}</span>}>
         <DataTable caption="Release activity" columns={columns} rows={activity} rowKey={r => r.trainId} empty={segment === 'all' ? 'No releases are open and none completed in this range.' : 'No release in this range has dates for these clients.'} />
       </Panel>
+      {onOpenDataQuality && <DataQualityPanel refreshKey={refreshKey} onOpen={onOpenDataQuality} />}
       <Panel title="Environment health">
         <EmptyState title="Environments are not tracked yet">Availability and change freezes per environment appear here once environments and deployments are in ReleaseOS (REOS-110).</EmptyState>
       </Panel>

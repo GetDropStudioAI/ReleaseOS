@@ -2,6 +2,7 @@ import type { MouseEvent } from 'react'
 import { Activity, CalendarDays, History, Layers, Layers2, LayoutDashboard, ShieldCheck, Workflow, type LucideIcon } from 'lucide-react'
 import type { Me } from '../api'
 import { CountBadge } from '../ui'
+import { badgeLabel } from '../dataquality/dataQualityLogic.ts'
 import type { ControlPlane } from './health.ts'
 import { navFor, pathOf, type IconName, type View } from './nav.ts'
 import { UserMenu } from './UserMenu'
@@ -18,8 +19,8 @@ export interface WorkspaceInfo { id: string; name: string; slug: string; region:
  * (hidden at zero), and the footer with the control-plane card (a link to Sync health) and the user card. Every destination is a real link, so it opens
  * in a new tab and the browser's history works.
  */
-export function Sidebar({ me, view, workspace, approvals, modules, plane, onGo, onSignedOut, onStopped }: {
-  me: Me; view: View; workspace: WorkspaceInfo | null; approvals: number; modules: ReadonlySet<string> | null; plane: ControlPlane
+export function Sidebar({ me, view, workspace, approvals, dataQuality = 0, modules, plane, onGo, onSignedOut, onStopped }: {
+  me: Me; view: View; workspace: WorkspaceInfo | null; approvals: number; dataQuality?: number; modules: ReadonlySet<string> | null; plane: ControlPlane
   onGo: (v: View) => void; onSignedOut: () => void; onStopped: () => void
 }) {
   const go = (v: View) => (e: MouseEvent<HTMLAnchorElement>) => {
@@ -48,6 +49,7 @@ export function Sidebar({ me, view, workspace, approvals, modules, plane, onGo, 
                         {Icon && <Icon className="os-nav-icon" size={17} strokeWidth={1.6} aria-hidden="true" />}
                         <span className="os-nav-text">{i.label}</span>
                         {i.view === 'approvals' && <CountBadge count={approvals} label={approvals === 1 ? 'decision waiting for you' : 'decisions waiting for you'} />}
+                        {i.view === 'data-quality' && <CountBadge count={dataQuality} label={badgeLabel(dataQuality)} />}
                       </a>
                     </li>
                   )

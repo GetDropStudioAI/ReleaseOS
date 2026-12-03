@@ -1,0 +1,34 @@
+/* Leadership (REOS-219). Layout from shell.css and ui.css; tokens only (docs/ui/tokens.css). Reads on a phone and prints cleanly. */
+.ld-page { min-width: 0; }
+.ld-metrics { display: grid; grid-template-columns: repeat(auto-fit, minmax(160px, 1fr)); gap: var(--gap-md); }
+.ld-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 22rem), 1fr)); gap: var(--gap-lg); align-items: start; }
+.ld-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; }
+.ld-item { display: grid; gap: var(--gap-sm); padding: var(--gap-md) 0; border-top: var(--border-width) solid var(--color-border-subtle); min-width: 0; }
+.ld-item:first-child { border-top: 0; padding-top: 0; }
+.ld-item-head { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: var(--gap-sm) var(--gap-md); }
+.ld-name { font-weight: 600; margin: 0; overflow-wrap: anywhere; }
+.os-panel-meta .ld-sub { white-space: nowrap; }
+.ld-sub { margin: 0; color: var(--color-text-secondary); font-size: var(--type-small); overflow-wrap: anywhere; }
+.ld-reason { margin: 0; overflow-wrap: anywhere; }
+.ld-facts { display: flex; flex-wrap: wrap; gap: var(--gap-xs) var(--gap-md); margin: 0; color: var(--color-text-secondary); font-size: var(--type-small); }
+.ld-health { display: inline-flex; align-items: center; gap: var(--gap-xs); font-weight: 600; white-space: nowrap; }
+.ld-health.success { color: var(--color-status-success); }
+.ld-health.warning { color: var(--color-status-warning); }
+.ld-health.danger { color: var(--color-status-danger); }
+.ld-group { margin: var(--gap-md) 0 var(--gap-xs); font-size: var(--type-small); font-weight: 600; color: var(--color-text-secondary); }
+.ld-group:first-child { margin-top: 0; }
+.ld-dash { color: var(--color-text-secondary); }
+.ld-why { margin: 0; font-size: var(--type-small); color: var(--color-text-secondary); }
+.ld-table { width: 100%; border-collapse: collapse; }
+.ld-table th, .ld-table td { text-align: left; padding: var(--gap-sm) var(--gap-sm) var(--gap-sm) 0; border-top: var(--border-width) solid var(--color-border-subtle); vertical-align: top; }
+.ld-table th { font-weight: 600; color: var(--color-text-secondary); font-size: var(--type-small); border-top: 0; }
+.ld-table td.num { font-family: var(--font-mono); }
+.ld-quality { display: flex; flex-direction: column; gap: var(--gap-xs); margin: 0; padding: 0; list-style: none; font-size: var(--type-small); color: var(--color-text-secondary); }
+.ld-asof { margin: 0; color: var(--color-text-secondary); font-size: var(--type-small); }
+@media (max-width: 640px) { .ld-metrics { grid-template-columns: repeat(2, minmax(0, 1fr)); } .ld-page .os-page-title-row { flex-wrap: wrap; gap: var(--gap-md); } .ld-page .os-page-intro { flex: 1 1 100%; } .ld-page .os-page-actions { flex-wrap: wrap; } }
+@media print {
+  .os-sidebar, .os-utility, .os-page-actions, .ld-noprint { display: none !important; }
+  .os-app, .os-main { display: block !important; height: auto !important; overflow: visible !important; }
+  .ld-page { padding: 0 !important; }
+  .os-panel, .ld-item { break-inside: avoid; }
+}

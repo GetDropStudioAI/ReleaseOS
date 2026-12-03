@@ -32,6 +32,7 @@ public static class EmailRegistration
         services.AddSingleton(ExecDigestOptions.From(config));
         services.AddSingleton<ExecDigestBuilder>();
         services.AddSingleton<ExecDigestService>();
+        services.AddSingleton<ReleaseMgmt.Infrastructure.Dashboard.ExecDashboardService>();   // REOS-219: the read-only Leadership page over the same builder
         services.AddHostedService<ExecDigestWorker>();
         return services;
     }

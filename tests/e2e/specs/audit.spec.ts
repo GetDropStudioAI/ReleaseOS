@@ -113,7 +113,8 @@ for (const scheme of ['light', 'dark'] as const) {
       await filters.getByLabel('Event type').selectOption('Holiday')
       await filters.getByRole('searchbox', { name: 'Search event names' }).fill('remove')
       await expect(rowsOf(page).first()).toContainText('Remove holiday')
-      const [download] = await Promise.all([page.waitForEvent('download'), page.getByRole('button', { name: 'Export audit log' }).click()])
+      await page.getByRole('button', { name: 'Export the audit log', exact: true }).click()   // REOS-213: the audit CSV is an entry of the shared Export menu
+      const [download] = await Promise.all([page.waitForEvent('download'), page.getByRole('menuitem', { name: 'Audit log (CSV)', exact: true }).click()])
       expect(download.suggestedFilename()).toMatch(/^audit-\d{8}-\d{6}\.csv$/)
       expect(download.url()).toContain('entity=Holiday')
       expect(download.url()).toContain('action=remove')

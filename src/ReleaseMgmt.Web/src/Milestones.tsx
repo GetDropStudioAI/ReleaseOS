@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from 'react'
-import { Button, Panel, Time } from './ui'
+import { Button, ExportMenu, Panel, Time } from './ui'
 import { getMe, getOwners, type ApiError, type Me, type Owner } from './api'
 import { day, errMsg, tMinus } from './format'
 import { displayZone, serverNow } from './time'
@@ -91,6 +91,7 @@ export function MilestonesSection({ trainId, rows, error, canPlan, onChanged }: 
   return (
     <Panel label="Milestones" title="Milestones" subtitle="Named key dates on the release. Informational: they never block a gate or a move."
       meta={<>{rows && <span><span className="mono">{done} / {rows.length}</span> done</span>}
+          <ExportMenu report="milestones" name="the milestones" query={{ trainId }} />
           {canPlan && <Button aria-expanded={adding !== undefined} onClick={() => { setErr(null); setAdding(adding ? undefined : emptyForm()) }}>{adding ? 'Cancel adding' : 'Add milestone'}</Button>}</>}>
       {adding && (
         <p className="inline-form" role="group" aria-label="New milestone">

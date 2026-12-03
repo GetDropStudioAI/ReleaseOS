@@ -33,6 +33,7 @@ import type { Mode } from '../route'
 import {
   Button, DataTable, DisabledAction, EmptyState, ErrorState, FilterSelect, LoadingState, MetricCard, NoPermissionState, Notice, PageHeading, Panel, ProgressBar,
   PropertyList, StatusChip, TabPanel, Tabs, TwoLine, type Column, type TabItem,
+  ExportMenu,
 } from '../ui'
 import {
   NOT_RECORDED, TAB_LABEL, TABS, goCard, isPassed, gateState, manifestLocked, openDecisions, releaseNotice, releaseProperties, riskChip, stamp, statusChip,
@@ -148,7 +149,7 @@ export function ReleaseDetail(p: ReleaseDetailProps) {
     <div className="os-page rd">
       <PageHeading trail={['Releases', relId || name]} title={relId ? `${relId} ${name}` : name}
         description={<>{t.status} · Target <strong>{day(t.targetReleaseDate)} {t.targetReleaseDate.slice(0, 4)}</strong> · <span className="mono">{tMinus(t.daysToTarget)}</span> business days · release <span className="mono">v{t.version}</span></>}
-        actions={<><Button onClick={() => p.onMode('live')}>Live runbook</Button>{lifecycle}</>} />
+        actions={<><ExportMenu report="release-summary" name="the release summary" query={{ trainId: t.id }} /><Button onClick={() => p.onMode('live')}>Live runbook</Button>{lifecycle}</>} />
       <div className="rd-context" aria-label="Release context" role="group">
         <StatusChip tone={sc.tone}>{sc.word}</StatusChip>
         <StatusChip tone={rc.tone}>{rc.word}</StatusChip>

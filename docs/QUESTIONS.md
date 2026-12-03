@@ -1870,3 +1870,37 @@ Jira's secured webhooks send no signed timestamp, so (like GitHub) replay protec
 - **A real Anthropic call was not made**: the 401, 403, 404, 429 and unreachable paths are proved against a local stand-in server and unit tests; "Works" against the real provider needs a real key (human step).
 - **Export contents.** The tests search the responses, audit rows, the host log and every file under the settings and key folders for the key. The PDF and ZIP exports carry only train-scoped audit rows, and these rows are host-wide, so they cannot appear in one; no export file was searched.
 - **The cross-browser run** was not made (Chromium only).
+
+## REOS-213: reports you can take away (CSV, PDF, standalone HTML), one Export menu
+
+Built without a schema change (`db/schema.sql` and `db/upgrades` untouched). Each entry says what was built; "say if wrong" means it is a judgement call.
+
+### Q-213a: what an export is recorded in
+**Built to:** every export (CSV, PDF and HTML alike) writes one **`ExportJobs` row** (Status `Done`, `Sha256` of the exact bytes handed over, `StoragePath` null: the file is made for the request and not kept, so retention has nothing to delete) and one **`AuditEvents` row** (`ExportJob`/`ReportExport`: report, title, format, section, filters, row count, SHA-256, file name, workspace) **in one transaction** (`ReportExportService`). If that write fails, no file is handed out (500 `ExportNotRecorded`). The schema's `ExportJobs.Kind` allows only the PDF kinds, `Csv`, `Xlsx` and `Ics`, so the row says **`Kind = 'Csv'` for every format** and the real format is in `Parameters.format` and the file name. Those rows are not in the release screen's export-job list (it lists the PDF kinds only). Say if wrong: a later upgrade can add `ReportPdf` and `ReportHtml` kinds (and a stored file, if exports should be re-downloadable).
+
+### Q-213b: PDF and HTML are rendered in the request
+**Built to:** like the portfolio PDF (REOS-121), a report is rendered while the request waits, not queued through the `ExportWorker`: a report is one or a few tables (the release PDFs, with attachments and the audit extract, stay on the queue). A QuestPDF licence that is not set is the existing readable 422 `ExportLicence` (the same text `ExportOptions.TryLicense` gives); the Export menu shows it in words. REOS-212's Runtime settings screen is not built here.
+
+### Q-213c: CSV of a report with several tables
+**Built to:** a CSV is one table. A report with several (Portfolio: releases, gates due, milestones due, freeze windows; Release summary: gates, milestones, risks, dependencies; each Analytics tab: one per metric) takes `?section=<key>`, default the first, and the Export menu lists one CSV entry per table ("CSV: Gates due"). The PDF and the HTML hold every table. Say if wrong: a zip of the CSVs would also work.
+
+### Q-213d: "risks" and "dependencies" of a release
+**Built to:** the product has no risk register and no cross-release dependency list, so the Release summary's **risks are the release's blockers** (severity, product, gate, owner, raised, resolved) and its **dependencies are the release's external links** (Jira and ServiceNow items, with their sync state). The risk tier and the readiness are in the filters block. Say if wrong.
+
+### Q-213e: the Gate board
+**Built to:** no cross-release gate list existed, so there is one: `GET /api/v1/gates?status&class&overdue&trainId` (`GateBoardService`, read-only, any signed-in role) and a **Gate board** page under More in the sidebar. One row per gate of every non-archived release: release, key, gate, class, status, owner (the person, or the team), due day, overdue days. **Overdue days** count whole days from the due day to today in the display zone (`Display:TimeZone`, Q-037b: a gate is due until the end of its due day) and are 0 for a Certified or Waived gate. Opening a row goes to the gate on its release.
+
+### Q-213f: which screen's rows each report holds
+**Built to:** each report calls the same service method as the screen's own endpoint, with the same filters, so its rows are the screen's rows: Portfolio = `/calendar` (the period shown, release type, client segment, and the screen's own status and risk filters); Milestones = `/trains/{id}/milestones` (all releases when no `trainId`); Approvals = `/approvals` (the caller's own queue; `tab=exceptions` for the Exceptions tab; a Viewer's is empty, so their file is the header row); Deployments = `/deployments` (newest 500, then environment, service, state and the search box as the screen filters them); CAB changes = `/cab/changes` (status, type). Analytics tabs run the metric queries with the request's window (`from`, `to`, `now`, `releaseTypeId`, `workspaces`, `groupBy`); each section is byte for byte the CSV of `/analytics/{m}/csv`. The Operations tab is M1 to M15, VP is M17, M16, M18, M21, M23, Director is M22, M17, M3, M9, M20, M19, M24, Change advisory is M25 to M28 (CAB module only).
+**Known gap:** the Portfolio's **Release list** tab has no period (it lists every open release), and the portfolio report is made for a period. Its menu exports the six months either side of today with the filters set, which is not the same rows as the list. Say if wrong: a `scope=open` option that lists open releases whatever their dates would close it.
+
+### Q-213g: the existing exports moved under the menu
+**Built to:** the Analytics screen's Workbook (XLSX) and the VP tab's Portfolio report (PDF), the Portfolio's "Export calendar" (goes to the ICS subscribe panel), the Audit history's "Export audit log" (still asks for confirmation above 10,000 events), the CAB meeting's Minutes (PDF) and each grid's CSV and XLSX in the grid catalogue are entries of the same menu (`ExtraExport`), doing what they did. The per-chart CSV, XLSX and SVG buttons on the Analytics cards stay (they are the chart's own, not a report's). Nothing was removed.
+
+### Q-213h: the standalone HTML file
+**Built to:** one file, inline CSS (the values of `docs/ui/tokens.css`, light and dark by `prefers-color-scheme`, with a print stylesheet), no script, no web font (OS fonts), no image, no link, charts as inline SVG with a title and description, and every chart's numbers also in the table below it. A `Content-Security-Policy` meta tag (`default-src 'none'; style-src 'unsafe-inline'; img-src data:`) makes a browser refuse any request or script. The renderer is `Infrastructure/Exports/Html/HtmlReportRenderer.cs` and takes any `ReportModel`. Status is a word in the cell, never colour alone.
+
+### Not done (REOS-213)
+- The Runtime settings screen for the PDF licence (REOS-212).
+- A stored, re-downloadable copy of a report export, and PDF/A for these reports (the existing `Pdf:PdfA` setting is applied, but not exercised by a test).
+- The Release list tab's exact rows (Q-213f).

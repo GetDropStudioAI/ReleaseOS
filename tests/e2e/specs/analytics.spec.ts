@@ -228,12 +228,14 @@ for (const scheme of ['light', 'dark'] as const) {
 
     test('the Workbook (XLSX) button downloads a real .xlsx with a Parameters sheet and M1..M24, and axe is clean', async ({ page }) => {
       await openAnalytics(page, `analytics-workbook-${scheme}@example.com`)
-      const button = page.getByRole('button', { name: 'Export all metrics as one XLSX workbook' })
+      // REOS-213: the workbook is an entry of the shared Export menu
+      const button = page.getByRole('button', { name: 'Export the Operations analytics', exact: true })
       await expect(button).toBeVisible()
-      await expect(button).toHaveText('Workbook (XLSX)')
-      await scan(page, `analytics with the workbook button (${scheme})`)
+      await scan(page, `analytics with the Export menu (${scheme})`)
+      const workbook = () => page.getByRole('menuitem', { name: 'Workbook (XLSX), all metrics', exact: true })
 
-      const [dl] = await Promise.all([page.waitForEvent('download'), button.click()])
+      await button.click()
+      const [dl] = await Promise.all([page.waitForEvent('download'), workbook().click()])
       expect(dl.suggestedFilename()).toMatch(/^analytics-workbook-\d{4}-\d\d-\d\d_\d{4}-\d\d-\d\d\.xlsx$/)
       const bytes = readFileSync(await dl.path())
       expect(bytes.subarray(0, 2).toString('latin1')).toBe('PK')                    // a zip container
@@ -247,6 +249,7 @@ for (const scheme of ['light', 'dark'] as const) {
       // a failed download says so inline, as an alert, and still passes axe
       await page.route('**/api/v1/analytics/xlsx*', r => r.fulfill({ status: 500, contentType: 'application/json', body: JSON.stringify({ message: 'boom' }) }))
       await button.click()
+      await workbook().click()
       await expect(page.getByRole('alert').filter({ hasText: 'Workbook export failed' })).toBeVisible()
       await scan(page, `analytics with the workbook failure (${scheme})`)
     })
@@ -255,6 +258,7 @@ for (const scheme of ['light', 'dark'] as const) {
 
 test('a Viewer downloads the workbook too', async ({ page }) => {
   await openAnalytics(page, 'analytics-workbook-viewer@example.com', 'Viewer')
-  const [dl] = await Promise.all([page.waitForEvent('download'), page.getByRole('button', { name: 'Export all metrics as one XLSX workbook' }).click()])
+  await page.getByRole('button', { name: 'Export the Operations analytics', exact: true }).click()
+  const [dl] = await Promise.all([page.waitForEvent('download'), page.getByRole('menuitem', { name: 'Workbook (XLSX), all metrics', exact: true }).click()])
   expect(readFileSync(await dl.path()).subarray(0, 2).toString('latin1')).toBe('PK')
 })

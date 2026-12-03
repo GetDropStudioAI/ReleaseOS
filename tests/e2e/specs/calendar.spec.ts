@@ -201,10 +201,11 @@ for (const scheme of ['light', 'dark'] as const) {
       if (await resolve.count()) { await resolve.click(); await expect(page).toHaveURL(/\/trains\//) }
     })
 
-    test('Export calendar goes to the Subscribe panel; Plan release opens the New train drawer', async ({ page }) => {
+    test('Export > Calendar feed goes to the Subscribe panel; Plan release opens the New train drawer', async ({ page }) => {
       await signIn(page, `cal-actions-${scheme}@example.com`)
       await openPortfolio(page)
-      await page.getByRole('button', { name: 'Export calendar' }).click()
+      await page.getByRole('button', { name: 'Export the portfolio', exact: true }).click()   // REOS-213: the calendar feed is an entry of the shared Export menu
+      await page.getByRole('menuitem', { name: /^Calendar feed \(ICS\)/ }).click()
       await expect(page.locator('#subscribe')).toBeFocused()
       await page.getByRole('button', { name: 'Plan release' }).click()
       await expect(page).toHaveURL(/\/$/)
@@ -214,7 +215,7 @@ for (const scheme of ['light', 'dark'] as const) {
     test('a Viewer sees the calendar but has no Plan release', async ({ page }) => {
       await signIn(page, `cal-viewer-${scheme}@example.com`, 'Viewer')
       await openPortfolio(page)
-      await expect(page.getByRole('button', { name: 'Export calendar' })).toBeVisible()
+      await expect(page.getByRole('button', { name: 'Export the portfolio', exact: true })).toBeVisible()
       await expect(page.getByRole('button', { name: 'Plan release' })).toHaveCount(0)
     })
 

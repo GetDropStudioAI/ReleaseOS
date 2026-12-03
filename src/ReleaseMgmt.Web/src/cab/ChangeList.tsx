@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { errMsg } from '../format.ts'
 import type { Me } from '../api.ts'
-import { Button, DataTable, EmptyState, ErrorState, FilterSelect, LoadingState, PageHeading, Panel, ReadOnlyNotice, StatusChip, TimeRange, TwoLine, type Column } from '../ui'
+import { Button, DataTable, EmptyState, ErrorState, ExportMenu, FilterSelect, LoadingState, PageHeading, Panel, ReadOnlyNotice, StatusChip, TimeRange, TwoLine, type Column } from '../ui'
 import { onCabChanged } from '../live.ts'
 import { getRiskRules, listChanges, type ChangeRow, type RiskRules } from './cabApi.ts'
 import { STATUSES, TYPES, canDecide, canPlan, riskTone, riskWord, statusTone, summary } from './cabLogic.ts'
@@ -41,7 +41,7 @@ export function ChangeList({ me, onOpen, onNew, onMeetings }: { me: Me; onOpen: 
   return (
     <div className="os-page">
       <PageHeading trail={['Workspace', 'Change advisory board']} title="Change advisory board" description="Change requests, each with a risk level you can read the reasons for."
-        actions={<span className="mg-actions">{onMeetings && <Button onClick={onMeetings}>CAB meetings</Button>}{plan && <Button variant="primary" onClick={onNew}>New change request</Button>}</span>} />
+        actions={<span className="mg-actions"><ExportMenu report="cab-changes" name="the change requests" query={{ status: status || undefined, type: type || undefined }} />{onMeetings && <Button onClick={onMeetings}>CAB meetings</Button>}{plan && <Button variant="primary" onClick={onNew}>New change request</Button>}</span>} />
       {!plan && <ReadOnlyNotice>{canDecide(me) ? 'You can read change requests and record decisions on them. An RTE or Release Manager raises and edits them.' : 'You can read change requests. An RTE or Release Manager raises and edits them.'}</ReadOnlyNotice>}
       <Panel title="Change requests" subtitle="Newest first" meta={rows ? summary(rows) : undefined}>
         <div className="mg-stack">

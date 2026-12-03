@@ -115,16 +115,18 @@ test('module on: the metrics and their CSV and XLSX exports answer for real chan
     meeting = await ok(api(page, 'POST', `/api/v1/cab/meetings/${meeting.id}/agenda`, { changeRequestId: raised.id, notes: 'Check the rollback' }, meeting.version))
     await openPage(page, `/cab/meetings/${meeting.id}`)
     await expect(page.getByRole('heading', { name: meeting.title, level: 1 })).toBeVisible()
-    const button = page.getByRole('button', { name: `Download the minutes of ${meeting.title} as a PDF` })
+    const button = page.getByRole('button', { name: `Export the minutes of ${meeting.title}`, exact: true })   // REOS-213: the minutes are an entry of the shared Export menu
     await expect(button).toBeVisible()
+    const minutesItem = page.getByRole('menuitem', { name: 'Minutes (PDF)', exact: true })
+    await button.click()
     if (licensed) {
-      const [download] = await Promise.all([page.waitForEvent('download'), button.click()])
+      const [download] = await Promise.all([page.waitForEvent('download'), minutesItem.click()])
       expect(download.suggestedFilename()).toMatch(/^cab-minutes-2034-05-02\.pdf$/)
       const path = await download.path()
       const bytes = (await import('node:fs')).readFileSync(path!)
       expect(bytes.subarray(0, 5).toString('ascii')).toBe('%PDF-')
     } else {
-      await button.click()
+      await minutesItem.click()
       await expect(page.getByRole('alert').filter({ hasText: 'Minutes could not be downloaded' })).toContainText('Pdf:QuestPdfLicense')
     }
     await scan(page, 'the meeting screen with the minutes button')

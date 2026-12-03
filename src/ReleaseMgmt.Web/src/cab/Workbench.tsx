@@ -7,7 +7,7 @@ import { download } from '../analyticsExport.ts'
 import { onCabChanged, onCabPresence } from '../live.ts'
 import { useAction } from '../useAction.ts'
 import { LicenceHint } from '../runtime/LicenceHint'   // REOS-212
-import { Button, ConfirmDialog, ConflictNotice, DisabledAction, EmptyState, ErrorState, LoadingState, Notice, PageHeading, Panel, PropertyList, ReadOnlyNotice, StatusChip, Time, TimeRange } from '../ui'
+import { Button, ConfirmDialog, ConflictNotice, DisabledAction, EmptyState, ErrorState, ExportMenu, LoadingState, Notice, PageHeading, Panel, PropertyList, ReadOnlyNotice, StatusChip, Time, TimeRange } from '../ui'
 import { Field, Problem, SelectInput } from '../mgmt/forms.tsx'
 import { listChanges, type ChangeRow } from './cabApi.ts'
 import { canDecide, decisionTone, isSeparationGuard, riskSentence, riskTone, riskWord, statusTone } from './cabLogic.ts'
@@ -220,7 +220,7 @@ export function Workbench({ me, id, onBack, onOpenChange }: { me: Me; id: string
         description={<>Chair {m.chair.name} · <TimeRange from={m.startsAt} to={m.endsAt} />{m.location ? ` · ${m.location}` : ''}{m.seriesId ? <> · <span data-testid="series-header">{seriesHeader(m)}</span></> : null}</>}
         actions={<span className="mg-actions">
           <Button onClick={onBack}>All meetings</Button>
-          <Button disabled={!!pending} onClick={() => void minutes()} aria-label={`Download the minutes of ${m.title} as a PDF`}>{pending === 'Minutes…' ? 'Minutes…' : 'Minutes (PDF)'}</Button>
+          <ExportMenu name={`the minutes of ${m.title}`} extras={[{ id: 'minutes', label: 'Minutes (PDF)', run: async () => { await minutes() } }]} />
           {run_ && m.status === 'Planned' && <Button variant="primary" disabled={!!pending} onClick={() => void start()}>{pending === 'Starting…' ? pending : 'Start meeting'}</Button>}
           {run_ && m.status === 'InProgress' && <Button variant="primary" disabled={!!pending} onClick={() => setConfirm('complete')}>Complete meeting</Button>}
         </span>} />

@@ -94,8 +94,7 @@ for (const scheme of ['light', 'dark'] as const) {
       // exports: every grid has CSV and XLSX links, and they serve real files
       const links = page.locator('aside[aria-label=Exports] section[aria-label="Grid catalogue"] tbody tr')
       expect(await links.count()).toBeGreaterThanOrEqual(15)
-      await expect(page.locator('aside[aria-label=Exports] a[aria-label="Users as CSV"]')).toHaveAttribute('href', '/api/v1/exports/users.csv')
-      await expect(page.locator('aside[aria-label=Exports] a[aria-label="Users as XLSX"]')).toHaveAttribute('href', '/api/v1/exports/users.xlsx')
+      await expect(page.locator('aside[aria-label=Exports]').getByRole('button', { name: 'Export Users', exact: true })).toBeVisible()   // REOS-213: each grid's CSV and XLSX are entries of its Export menu
       const csvRes = await page.request.get('/api/v1/exports/holidays.csv')
       expect(csvRes.status()).toBe(200)
       expect(csvRes.headers()['content-disposition']).toContain('attachment')
@@ -145,10 +144,12 @@ for (const scheme of ['light', 'dark'] as const) {
       await signIn(page, `importexport-files-${scheme}@example.com`, 'RTE')
       await page.locator('nav[aria-label=Primary] a', { hasText: 'Imports & exports' }).click()
       const catalogue = page.locator('section[aria-label="Grid catalogue"]')
-      const [csvDl] = await Promise.all([page.waitForEvent('download'), catalogue.locator('a[aria-label="Users as CSV"]').click()])
+      await catalogue.getByRole('button', { name: 'Export Users', exact: true }).click()
+      const [csvDl] = await Promise.all([page.waitForEvent('download'), page.getByRole('menuitem', { name: 'CSV', exact: true }).click()])
       expect(csvDl.suggestedFilename()).toMatch(/users.*\.csv$/i)
       expect((await readFile(await csvDl.path())).toString().replace(/^﻿/, '')).toContain('#Version')
-      const [xlsxDl] = await Promise.all([page.waitForEvent('download'), catalogue.locator('a[aria-label="Users as XLSX"]').click()])
+      await catalogue.getByRole('button', { name: 'Export Users', exact: true }).click()
+      const [xlsxDl] = await Promise.all([page.waitForEvent('download'), page.getByRole('menuitem', { name: 'XLSX', exact: true }).click()])
       expect(xlsxDl.suggestedFilename()).toMatch(/users.*\.xlsx$/i)
       expect((await readFile(await xlsxDl.path())).subarray(0, 2).toString()).toBe('PK')
 
@@ -163,8 +164,8 @@ for (const scheme of ['light', 'dark'] as const) {
       await page.locator('nav[aria-label=Primary] a', { hasText: 'Imports & exports' }).click()
       await expect(page.locator('h1')).toHaveText('Imports & exports')
       await expect(page.locator('[role=group][aria-label="Import kind"]')).toHaveCount(0)
-      await expect(page.locator('aside[aria-label=Exports] a[aria-label="Trains as CSV"]')).toBeVisible()
-      await expect(page.locator('aside[aria-label=Exports] a[aria-label="Audit log as CSV"]')).toHaveCount(0)   // AuditRead only
+      await expect(page.locator('aside[aria-label=Exports]').getByRole('button', { name: 'Export Trains', exact: true })).toBeVisible()
+      await expect(page.locator('aside[aria-label=Exports]').getByRole('button', { name: 'Export Audit log', exact: true })).toHaveCount(0)   // AuditRead only
       await scan(page, `imports and exports as a viewer (${scheme})`)
     })
   })

@@ -210,3 +210,14 @@
 .os-zone-note { display: block; color: var(--color-text-secondary); font-size: 0.85em; font-weight: 400; }
 /* RT5: a release's client dates, one line per segment and day (calendar upcoming list, overview activity) */
 .os-clientdates { margin: 0; padding: 0; list-style: none; display: grid; gap: var(--gap-sm); }
+
+/* REOS-213: the shared Export menu (an outlined button that opens a menu; tokens only) */
+.os-export { position: relative; display: inline-flex; }
+.os-export-menu { position: absolute; top: calc(100% + var(--gap-sm)); right: 0; z-index: 20; min-width: 220px; max-height: 360px; overflow-y: auto; display: flex; flex-direction: column; padding: var(--gap-sm);
+  background: var(--color-bg-surface); border: var(--border-width) solid var(--color-border-default); border-radius: var(--radius-lg); }
+.os-export-item { display: block; width: 100%; text-align: left; padding: var(--gap-sm) var(--gap-md); border: 0; border-radius: var(--radius-md); background: transparent; color: var(--color-text-primary);
+  font: var(--type-body) var(--font-sans); cursor: pointer; white-space: nowrap; }
+.os-export-item:hover, .os-export-item:focus-visible { background: var(--color-bg-muted); }
+.os-export-item:focus-visible { outline: 2px solid var(--color-accent-fill); outline-offset: -2px; }
+.os-export-sep { margin: var(--gap-sm) 0; border: 0; border-top: var(--border-width) solid var(--color-border-default); }
+.os-export-error { position: absolute; top: calc(100% + var(--gap-sm)); right: 0; z-index: 20; width: max-content; max-width: min(420px, 90vw); }

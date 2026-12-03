@@ -2,7 +2,17 @@ import { useCallback, useEffect, useState } from 'react'
 import { getStream, type Me, type StreamRow } from '../api'
 import { getGrids, type GridInfo } from '../exchangeApi'
 import { errMsg } from '../format'
-import { DataTable, ErrorState, FilterSelect, LoadingState, Panel, TwoLine, type Column } from '../ui'
+import { download } from '../analyticsExport.ts'
+import { ApiError } from '../api'
+import { DataTable, ErrorState, ExportMenu, FilterSelect, LoadingState, Panel, TwoLine, type Column } from '../ui'
+
+/** Fetches a grid file and saves it under the name the server gave it (the session cookie goes with the request). */
+async function saveGrid(url: string, fallback: string): Promise<void> {
+  const r = await fetch(url)
+  if (!r.ok) throw new ApiError(r.status, await r.json().catch(() => null))
+  const name = /filename\*?=(?:UTF-8'')?"?([^";]+)"?/i.exec(r.headers.get('Content-Disposition') ?? '')?.[1] ?? fallback
+  download(decodeURIComponent(name), await r.blob())
+}
 
 /**
  * The grid catalogue (PROJECT_SCOPE 9, REOS-49, REOS-133): every grid as CSV and XLSX. Plain links, so the browser downloads them with the session cookie.
@@ -28,8 +38,10 @@ export function GridExports({ me }: { me: Me }) {
     { key: 'grid', header: 'Grid', cell: g => <TwoLine primary={g.label} secondary={`${g.description}${g.importKind ? ' · re-imports unchanged' : ''}`} /> },
     { key: 'dl', header: <span className="sr-only">Download</span>, cell: g => (
       <span className="ex-dl">
-        <a className="os-button secondary" href={href(g, 'csv')} download aria-label={`${g.label} as CSV`}>CSV</a>
-        <a className="os-button secondary" href={href(g, 'xlsx')} download aria-label={`${g.label} as XLSX`}>XLSX</a>
+        <ExportMenu name={g.label} extras={[
+          { id: 'csv', label: 'CSV', run: () => saveGrid(href(g, 'csv'), `${g.key}.csv`) },
+          { id: 'xlsx', label: 'XLSX', run: () => saveGrid(href(g, 'xlsx'), `${g.key}.xlsx`) },
+        ]} />
       </span>) },
   ]
 

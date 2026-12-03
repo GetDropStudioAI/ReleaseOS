@@ -63,7 +63,13 @@ async function person(browser: Browser, email: string, role: string) {
   // The live connection is ready when a ServerTime frame has arrived over it (the test host pushes one every second): the socket is open, the group is joined and a push
   // can reach this page. A push sent before that is lost, so a test that sends one from another session waits for this first.
   const live = { ready: false }
-  page.on('websocket', ws => ws.on('framereceived', f => { if (typeof f.payload === 'string' && f.payload.includes('ServerTime')) live.ready = true }))
+  // Only the NEWEST socket counts: a page load opens a new one, and the old socket's frame must not say the new connection has joined its group (seen on Windows CI: openPage after sign-in reloaded the page, the wait passed on the old socket, and the push went to a group the new socket had not joined yet).
+  let current: unknown = null
+  page.on('websocket', ws => {
+    current = ws; live.ready = false
+    ws.on('framereceived', f => { if (current === ws && typeof f.payload === 'string' && f.payload.includes('ServerTime')) live.ready = true })
+    ws.on('close', () => { if (current === ws) live.ready = false })
+  })
   await signIn(page, email, role)
   const me = (await ok(api(page, 'GET', '/api/v1/me'))) as { id: string; name: string }
   return { ctx, page, id: me.id, name: me.name, live }

@@ -23,6 +23,8 @@ public sealed record AnalyticsWindow(DateOnly From, DateOnly To, DateTime Now)
     public DateOnly? LocalDay { get; init; }
     /// <summary>REOS-121: PIR due dates by PIR id as a JSON object (:pir_due). Null = the service works them out from <see cref="PirDueMap"/> (business days in the display zone, as the reminders do); a test may give them.</summary>
     public string? PirDueJson { get; init; }
+    /// <summary>REOS-215: business days overdue by gate id as a JSON object (:gate_bd). Null = the service works them out from <see cref="GateAgeMap"/> (the display-zone day, the workspaces' holidays); a test may give them.</summary>
+    public string? GateBusinessDaysJson { get; init; }
     public string ScopeJson => System.Text.Json.JsonSerializer.Serialize(Scope);
     public string ByText => GroupBy.Count == 0 ? "," : "," + string.Join(',', GroupBy) + ",";
     public string LocalDayText => (LocalDay ?? DateOnly.FromDateTime(Now)).ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
@@ -47,7 +49,7 @@ public sealed record MetricInfo(string Id, string Name, string Title, string Uni
 /// (:from :to :now :ws :type, and for M16..M24 :by :fy :localday :pir_due; nothing is ever concatenated into the SQL). Rounding is done by SQLite's round() inside the statement, as the oracle does;
 /// the client only passes values through. Reads through <see cref="IAnalyticsConnectionFactory"/>, which is read-only.
 /// </summary>
-public sealed class AnalyticsService(IAnalyticsConnectionFactory connections, PirDueMap? pirDue = null)
+public sealed class AnalyticsService(IAnalyticsConnectionFactory connections, PirDueMap? pirDue = null, GateAgeMap? gateAges = null)
 {
     private static MetricColumn C(string n, string u) => new(n, u);
     private const string None = "";
@@ -89,6 +91,17 @@ public sealed class AnalyticsService(IAnalyticsConnectionFactory connections, Pi
         new("M26", "change_approval_time", "Change approval time", "hours", [C("change_type", None), C("decided", "changes"), C("median_h", "hours"), C("p90_h", "hours"), C("max_h", "hours")], Module: ModuleKeys.Cab),
         new("M27", "emergency_share", "Emergency change share", "%", [C("changes", "changes"), C("standard", "changes"), C("normal", "changes"), C("emergency", "changes"), C("emergency_pct", "%")], Module: ModuleKeys.Cab),
         new("M28", "change_failure_by_type", "Change failure rate by type", "%", [C("change_type", None), C("implemented", "changes"), C("measured", "changes"), C("failed", "changes"), C("change_fail_pct", "%")], Module: ModuleKeys.Cab),
+        // REOS-215: gate analytics. Core (no module). M29..M32 read the period; M33..M36 are lists and counts as of now.
+        new("M29", "gate_cycle_breakdown", "Gate cycle time by gate, class, release type and owner team", "hours", [C("dimension", None), C("value", None), C("samples", "gates"), C("median_h", "hours"), C("p90_h", "hours")]),
+        new("M30", "gate_first_pass_rate", "Gate first-pass rate", "%", [C("GateName", None), C("certified", "gates"), C("first_pass", "gates"), C("not_first_pass", "gates"), C("first_pass_pct", "%")]),
+        new("M31", "gate_waiver_rate", "Gate waiver rate", "%", [C("GateName", None), C("decided", "gates"), C("waivers_granted", "waivers"), C("waiver_pct", "%")]),
+        new("M32", "gate_waiver_reasons", "Gate waiver reasons", "waivers", [C("reason", None), C("waivers", "waivers"), C("gates", "gates")]),
+        new("M33", "gate_open_waivers", "Open gate waivers", "waivers", [C("GateId", None), C("TrainId", None), C("Title", None), C("ReleaseKey", None), C("GateName", None), C("GateClass", None), C("requested_at", "UTC"), C("age_days", "days")], Snapshot: true),
+        new("M34", "gate_overdue_ageing", "Overdue gates by business days", "gates", [C("GateId", None), C("TrainId", None), C("Title", None), C("ReleaseKey", None), C("GateName", None), C("GateClass", None), C("Owner", None), C("Status", None), C("due_on", "date"),
+            C("days_overdue", "days"), C("business_days", "days"), C("bucket", "business days")], Snapshot: true),
+        new("M35", "gate_overdue_buckets", "Overdue gates by age bucket", "gates", [C("bucket", "business days"), C("gates", "gates"), C("oldest_business_days", "days")], Snapshot: true),
+        new("M36", "gate_due_soon", "Gates due in the next 7 and 14 days", "gates", [C("GateId", None), C("TrainId", None), C("Title", None), C("ReleaseKey", None), C("GateName", None), C("GateClass", None), C("Owner", None), C("Status", None), C("due_on", "date"),
+            C("days_until", "days"), C("horizon", None)], Snapshot: true),
     ];
 
     /// <summary>The metrics a workspace may see: the core 24, plus the CAB module's when <paramref name="cabEnabled"/>.</summary>
@@ -141,6 +154,16 @@ public sealed class AnalyticsService(IAnalyticsConnectionFactory connections, Pi
     public Task<IReadOnlyList<M27Row>> M27Async(AnalyticsWindow w, CancellationToken ct = default) => Run("emergency_share", w, r => new M27Row(L(r, 0), L(r, 1), L(r, 2), L(r, 3), Dn(r, 4)), ct);
     public Task<IReadOnlyList<M28Row>> M28Async(AnalyticsWindow w, CancellationToken ct = default) => Run("change_failure_by_type", w, r => new M28Row(S(r, 0), L(r, 1), L(r, 2), L(r, 3), Dn(r, 4)), ct);
 
+    // REOS-215: gate analytics
+    public Task<IReadOnlyList<M29Row>> M29Async(AnalyticsWindow w, CancellationToken ct = default) => Run("gate_cycle_breakdown", w, r => new M29Row(S(r, 0), S(r, 1), L(r, 2), Dn(r, 3), Dn(r, 4)), ct);
+    public Task<IReadOnlyList<M30Row>> M30Async(AnalyticsWindow w, CancellationToken ct = default) => Run("gate_first_pass_rate", w, r => new M30Row(S(r, 0), L(r, 1), L(r, 2), L(r, 3), Dn(r, 4)), ct);
+    public Task<IReadOnlyList<M31Row>> M31Async(AnalyticsWindow w, CancellationToken ct = default) => Run("gate_waiver_rate", w, r => new M31Row(S(r, 0), L(r, 1), L(r, 2), Dn(r, 3)), ct);
+    public Task<IReadOnlyList<M32Row>> M32Async(AnalyticsWindow w, CancellationToken ct = default) => Run("gate_waiver_reasons", w, r => new M32Row(S(r, 0), L(r, 1), L(r, 2)), ct);
+    public Task<IReadOnlyList<M33Row>> M33Async(AnalyticsWindow w, CancellationToken ct = default) => Run("gate_open_waivers", w, r => new M33Row(S(r, 0), S(r, 1), S(r, 2), Sn(r, 3), S(r, 4), S(r, 5), S(r, 6), r.GetDouble(7)), ct);
+    public Task<IReadOnlyList<M34Row>> M34Async(AnalyticsWindow w, CancellationToken ct = default) => Run("gate_overdue_ageing", w, r => new M34Row(S(r, 0), S(r, 1), S(r, 2), Sn(r, 3), S(r, 4), S(r, 5), S(r, 6), S(r, 7), S(r, 8), L(r, 9), Ln(r, 10), S(r, 11)), ct);
+    public Task<IReadOnlyList<M35Row>> M35Async(AnalyticsWindow w, CancellationToken ct = default) => Run("gate_overdue_buckets", w, r => new M35Row(S(r, 0), L(r, 1), Ln(r, 2)), ct);
+    public Task<IReadOnlyList<M36Row>> M36Async(AnalyticsWindow w, CancellationToken ct = default) => Run("gate_due_soon", w, r => new M36Row(S(r, 0), S(r, 1), S(r, 2), Sn(r, 3), S(r, 4), S(r, 5), S(r, 6), S(r, 7), S(r, 8), L(r, 9), S(r, 10)), ct);
+
     /// <summary>Runs a metric by catalog id and returns its typed rows as objects (for the generic endpoint).</summary>
     public async Task<IReadOnlyList<object>> RunAsync(string id, AnalyticsWindow w, CancellationToken ct = default)
     {
@@ -154,6 +177,8 @@ public sealed class AnalyticsService(IAnalyticsConnectionFactory connections, Pi
             "M16" => Box(await M16Async(w, ct)), "M17" => Box(await M17Async(w, ct)), "M18" => Box(await M18Async(w, ct)), "M19" => Box(await M19Async(w, ct)),
             "M20" => Box(await M20Async(w, ct)), "M21" => Box(await M21Async(w, ct)), "M22" => Box(await M22Async(w, ct)), "M23" => Box(await M23Async(w, ct)), "M24" => Box(await M24Async(w, ct)),
             "M25" => Box(await M25Async(w, ct)), "M26" => Box(await M26Async(w, ct)), "M27" => Box(await M27Async(w, ct)), "M28" => Box(await M28Async(w, ct)),
+            "M29" => Box(await M29Async(w, ct)), "M30" => Box(await M30Async(w, ct)), "M31" => Box(await M31Async(w, ct)), "M32" => Box(await M32Async(w, ct)),
+            "M33" => Box(await M33Async(w, ct)), "M34" => Box(await M34Async(w, ct)), "M35" => Box(await M35Async(w, ct)), "M36" => Box(await M36Async(w, ct)),
             _ => throw new ArgumentException($"Unknown metric {id}", nameof(id)),
         };
     }
@@ -174,6 +199,7 @@ public sealed class AnalyticsService(IAnalyticsConnectionFactory connections, Pi
         Bind(cmd, sql, ":fy", w.FiscalYearStartMonth);
         Bind(cmd, sql, ":localday", w.LocalDayText);
         if (sql.Contains(":pir_due", StringComparison.Ordinal)) Bind(cmd, sql, ":pir_due", w.PirDueJson ?? (pirDue is null ? "{}" : await pirDue.JsonAsync(conn, w.Scope, ct)));
+        if (sql.Contains(":gate_bd", StringComparison.Ordinal)) Bind(cmd, sql, ":gate_bd", w.GateBusinessDaysJson ?? (gateAges is null ? "{}" : await gateAges.JsonAsync(conn, w.Scope, w.LocalDayText, ct)));
         var rows = new List<T>();
         await using var r = await cmd.ExecuteReaderAsync(ct);
         while (await r.ReadAsync(ct)) rows.Add(map(r));

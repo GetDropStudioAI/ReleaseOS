@@ -1,5 +1,6 @@
 import type { EChartsCoreOption } from 'echarts/core'
 import { aggregateSteps, fmt, lateShare, monthShort, type Rec } from './analyticsFindings.ts'
+import { cycleOption, overdueOption } from './gateAnalyticsLogic.ts'
 
 /** Colours are read from the redesign's CSS custom properties (docs/ui/tokens.css, REOS-132) every time a chart is drawn, so a light/dark switch just redraws and the SVG export carries the same palette. */
 export interface Palette { bg: string; label: string; secondary: string; tertiary: string; grid: string; rule: string; accent: string; ok: string; warn: string; bad: string; sans: string; mono: string }
@@ -184,3 +185,7 @@ BUILDERS.VP_ONTIME = (recs, p) => {
     series: [series('CERT', p.accent), series('Production', p.ok)],
   })
 }
+
+// REOS-215: the two charts of the Gates tab (options live in gateAnalyticsLogic.ts beside their data and findings)
+BUILDERS.GATE_CYCLE = (recs, p) => cycleOption(recs, p) as EChartsCoreOption
+BUILDERS.GATE_OVERDUE = (recs, p) => overdueOption(recs, p) as EChartsCoreOption

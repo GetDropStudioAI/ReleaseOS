@@ -177,7 +177,7 @@ public class AnalyticsTests(AnalyticsFixture fx) : IClassFixture<AnalyticsFixtur
     {
         var names = fx.Expected.GetProperty("metrics").EnumerateObject().Concat(fx.Expected.GetProperty("executive").GetProperty("cases")[0].GetProperty("metrics").EnumerateObject())
             .Select(m => (m.Value.GetProperty("key").GetString()!, m.Name)).ToArray();
-        var core = AnalyticsService.Catalog.Where(m => m.Module is null).ToArray();   // REOS-181: M25..M28 belong to the CAB module and are checked against their own oracle run below
+        var core = AnalyticsService.Catalog.Where(m => m.Module is null && int.Parse(m.Id[1..]) <= 24).ToArray();   // REOS-181: M25..M28 belong to the CAB module and are checked against their own oracle run below; REOS-215: M29..M36 (gates) are checked against the oracle's "gates" cases in GateAnalyticsTests
         Assert.Equal(names, core.Select(m => (m.Id, m.Name)).ToArray());
         Assert.Equal(["M25", "M26", "M27", "M28"], AnalyticsService.Catalog.Where(m => m.Module == "cab").Select(m => m.Id).ToArray());
         foreach (var m in core.Where(m => !m.Grouped))
@@ -190,7 +190,7 @@ public class AnalyticsTests(AnalyticsFixture fx) : IClassFixture<AnalyticsFixtur
     public void Embedded_sql_is_db_analytics_sql()
     {
         var onDisk = AnalyticsSql.Parse(File.ReadAllText(Path.Combine(AnalyticsFixture.Root, "db", "analytics.sql")));
-        Assert.Equal(28, onDisk.Count);   // M1..M15, M16..M24 (REOS-121) and the CAB module's M25..M28 (REOS-181)
+        Assert.Equal(36, onDisk.Count);   // M1..M15, M16..M24 (REOS-121), the CAB module's M25..M28 (REOS-181) and the gate analytics M29..M36 (REOS-215)
         foreach (var (name, sql) in onDisk) Assert.Equal(sql, AnalyticsSql.Get(name));
         Assert.Equal(onDisk.Keys.OrderBy(x => x), AnalyticsSql.Names.OrderBy(x => x));
     }
@@ -263,11 +263,11 @@ public class AnalyticsTests(AnalyticsFixture fx) : IClassFixture<AnalyticsFixtur
     }
 
     [Fact]
-    public async Task The_index_lists_the_twentyfour_metrics()
+    public async Task The_index_lists_the_twentyfour_metrics_and_the_gate_metrics_after_them()
     {
         var client = await As(Roles.Viewer);
         var idx = JsonDocument.Parse(await client.GetStringAsync("/api/v1/analytics")).RootElement;
-        Assert.Equal(Enumerable.Range(1, 24).Select(i => $"M{i}"), idx.EnumerateArray().Select(m => m.GetProperty("id").GetString()));
+        Assert.Equal(Enumerable.Range(1, 24).Concat(Enumerable.Range(29, 8)).Select(i => $"M{i}"), idx.EnumerateArray().Select(m => m.GetProperty("id").GetString()));   // REOS-215: M29..M36, the gate analytics, are core; M25..M28 need the CAB module
         Assert.All(idx.EnumerateArray(), m =>
         {
             Assert.False(string.IsNullOrEmpty(m.GetProperty("title").GetString()));

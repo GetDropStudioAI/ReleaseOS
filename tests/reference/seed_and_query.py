@@ -356,7 +356,8 @@ def expand(q):
 for i in range(1, len(blocks), 3): blocks[i+2] = expand(blocks[i+2])
 CLASSIC = [i for i in range(1, len(blocks), 3) if int(blocks[i].split()[0][1:]) <= 15]   # M1..M15: the metrics of one workspace without grouping, whose results the fixture has always held
 EXEC = [i for i in range(1, len(blocks), 3) if 15 < int(blocks[i].split()[0][1:]) <= 24]   # M16..M24 (REOS-121)
-CAB = [i for i in range(1, len(blocks), 3) if int(blocks[i].split()[0][1:]) > 24]          # M25..M28 (REOS-181): the CAB module's metrics, on change requests; they read only workspaces where the module is on
+CAB = [i for i in range(1, len(blocks), 3) if 24 < int(blocks[i].split()[0][1:]) <= 28]   # M25..M28 (REOS-181): the CAB module's metrics, on change requests; they read only workspaces where the module is on
+GATES = [i for i in range(1, len(blocks), 3) if int(blocks[i].split()[0][1:]) > 28]        # M29..M36 (REOS-215): gate analytics, core and module-free
 expected = {"params": PARAMS, "metrics": {}}
 for i in CLASSIC:
     title, name, q = blocks[i], blocks[i+1], blocks[i+2].strip().rstrip(';')
@@ -518,6 +519,152 @@ for name in [blocks[i+1] for i in EXEC]:
     if not whole[name]["rows"]: problems.append(f"{name}: the portfolio scenario gives it no rows")
 print("\nexecutive metrics:", "every figure agrees with the records it summarises" if not problems else problems)
 if problems: sys.exit(1)
+
+
+# ---- REOS-215: gate analytics M29..M36. Expected values are committed for the seeded history in two scopes; a scenario in a COPY of the database (failed and de-certified gates, open waivers,
+# gates due soon, a weekend) is cross-checked here counted a different way. The business-day count of an overdue gate cannot be written in SQL, so the app passes :gate_bd: the number of
+# business days after the due day up to and including today (weekends only here: the seed has no holidays), at least 1 once the due day has passed.
+def gate_bd_map(conn, wss, localday):
+    ids = ",".join(f"'{w}'" for w in wss)
+    out = {}
+    for gid_, due in conn.execute(f"SELECT g.Id, g.DueOn FROM StageGates g JOIN ReleaseTrains t ON t.Id=g.ReleaseTrainId WHERE t.WorkspaceId IN ({ids}) AND t.ArchivedAt IS NULL AND g.Status NOT IN ('Certified','Waived') AND g.DueOn < ?", (localday,)):
+        d, n, end = dt.date.fromisoformat(due), 0, dt.date.fromisoformat(localday)
+        while d < end:
+            d += dt.timedelta(days=1)
+            if d.weekday() < 5: n += 1
+        out[gid_] = max(1, n)
+    return out
+def run_gates(conn, wss, localday=None, now=None, frm=None, to=None):
+    localday = localday or AS_OF[:10]
+    params = {**BIND, "ws": json.dumps(wss), "localday": localday, "gate_bd": json.dumps(gate_bd_map(conn, wss, localday), sort_keys=True)}
+    if now: params["now"] = now
+    if frm: params["from"] = frm
+    if to: params["to"] = to
+    out = {}
+    for i in GATES:
+        name, q = blocks[i+1], blocks[i+2].strip().rstrip(';')
+        cur = conn.execute(q, {k: v for k, v in params.items() if ':'+k in q})
+        out[name] = {"key": blocks[i].split()[0], "columns": [c[0] for c in cur.description], "rows": [list(r) for r in cur.fetchall()]}
+    return out, params
+expected["gates"] = {"params": {"from": PARAMS["from"], "to": PARAMS["to"], "now": AS_OF, "localDay": AS_OF[:10]}, "cases": []}
+for gname, gwss in [("default workspace", ["default"]), ("all three workspaces", ALL_WS)]:
+    res, gp = run_gates(db, gwss)
+    expected["gates"]["cases"].append({"name": gname, "workspaces": gwss, "gateBusinessDays": json.loads(gp["gate_bd"]), "metrics": res})
+    print(f"\ngate case: {gname}")
+    for name, m in res.items(): print(f"  {m['key']} {name}: {len(m['rows'])} rows", m['rows'][0] if m['rows'] else '')
+
+gate_problems = []
+def gcheck(what, got, want):
+    if got != want: gate_problems.append(f"{what}: metric says {got}, the records say {want}")
+def gate_crosschecks(conn, wss, localday, now, frm, to, label, res):
+    W = "(" + ",".join(f"'{w}'" for w in wss) + ")"
+    q = lambda sql: conn.execute(sql).fetchone()[0] or 0
+    rows = lambda m: res[m]["rows"]
+    # M29: the 'all' row counts the gates certified in the period that were also in progress first; each dimension adds up to it
+    allrow = [r for r in rows("gate_cycle_breakdown") if r[0] == "all"]
+    n_all = allrow[0][2] if allrow else 0
+    for dim in ("gate", "class", "release_type", "owner_team"):
+        gcheck(f"{label} M29 {dim} adds up to all", sum(r[2] for r in rows("gate_cycle_breakdown") if r[0] == dim), n_all)
+    for r in rows("gate_cycle_breakdown"):
+        if r[2] < 3 and (r[3] is not None or r[4] is not None): gate_problems.append(f"{label} M29 {r[0]}/{r[1]}: {r[2]} gates but a figure is shown")
+        if r[2] >= 3 and (r[3] is None or r[4] is None): gate_problems.append(f"{label} M29 {r[0]}/{r[1]}: {r[2]} gates but no figure")
+        if r[2] >= 3 and r[3] > r[4]: gate_problems.append(f"{label} M29 {r[0]}/{r[1]}: median above p90")
+    want_n = q(f"""SELECT count(*) FROM StageGates g JOIN ReleaseTrains t ON t.Id=g.ReleaseTrainId WHERE t.WorkspaceId IN {W}
+        AND EXISTS (SELECT 1 FROM GateTransitions x WHERE x.StageGateId=g.Id AND x.ToStatus='InProgress')
+        AND date((SELECT min(x.OccurredAt) FROM GateTransitions x WHERE x.StageGateId=g.Id AND x.ToStatus='Certified')) BETWEEN '{frm}' AND '{to}'
+        AND (SELECT min(x.OccurredAt) FROM GateTransitions x WHERE x.StageGateId=g.Id AND x.ToStatus='Certified') >= (SELECT min(x.OccurredAt) FROM GateTransitions x WHERE x.StageGateId=g.Id AND x.ToStatus='InProgress')""")
+    gcheck(f"{label} M29 gates timed", n_all, want_n)
+    # median and p90 of 'all' by hand
+    hrs = sorted(r[0] for r in conn.execute(f"""SELECT (julianday(c)-julianday(i))*24 FROM (SELECT g.Id,
+        (SELECT min(x.OccurredAt) FROM GateTransitions x WHERE x.StageGateId=g.Id AND x.ToStatus='Certified') c,
+        (SELECT min(x.OccurredAt) FROM GateTransitions x WHERE x.StageGateId=g.Id AND x.ToStatus='InProgress') i
+        FROM StageGates g JOIN ReleaseTrains t ON t.Id=g.ReleaseTrainId WHERE t.WorkspaceId IN {W}) WHERE c IS NOT NULL AND i IS NOT NULL AND c>=i AND date(c) BETWEEN '{frm}' AND '{to}'"""))
+    if len(hrs) >= 3:
+        gcheck(f"{label} M29 all median", allrow[0][3], round(hrs[(len(hrs) + 1) // 2 - 1], 1))
+        gcheck(f"{label} M29 all p90", allrow[0][4], round(hrs[max(1, int(0.9 * len(hrs) + 0.999)) - 1], 1))
+    # M30
+    fp = [r for r in rows("gate_first_pass_rate") if r[0] == "All gates"]
+    want_c = q(f"SELECT count(*) FROM StageGates g JOIN ReleaseTrains t ON t.Id=g.ReleaseTrainId WHERE t.WorkspaceId IN {W} AND date((SELECT min(x.OccurredAt) FROM GateTransitions x WHERE x.StageGateId=g.Id AND x.ToStatus='Certified')) BETWEEN '{frm}' AND '{to}'")
+    want_f = q(f"""SELECT count(*) FROM StageGates g JOIN ReleaseTrains t ON t.Id=g.ReleaseTrainId WHERE t.WorkspaceId IN {W} AND date((SELECT min(x.OccurredAt) FROM GateTransitions x WHERE x.StageGateId=g.Id AND x.ToStatus='Certified')) BETWEEN '{frm}' AND '{to}'
+        AND (EXISTS (SELECT 1 FROM GateTransitions x WHERE x.StageGateId=g.Id AND x.ToStatus='Failed') OR EXISTS (SELECT 1 FROM GateTransitions x WHERE x.StageGateId=g.Id AND x.FromStatus='Certified'))""")
+    gcheck(f"{label} M30 certified", fp[0][1] if fp else 0, want_c)
+    gcheck(f"{label} M30 not first pass", fp[0][3] if fp else 0, want_f)
+    gcheck(f"{label} M30 names add up", sum(r[1] for r in rows("gate_first_pass_rate") if r[0] != "All gates"), want_c)
+    # M31 and M32
+    wr = [r for r in rows("gate_waiver_rate") if r[0] == "All gates"][0]
+    gcheck(f"{label} M31 granted", wr[2], q(f"SELECT count(*) FROM GateWaivers w JOIN StageGates g ON g.Id=w.StageGateId JOIN ReleaseTrains t ON t.Id=g.ReleaseTrainId WHERE t.WorkspaceId IN {W} AND w.ApprovedAt IS NOT NULL AND date(w.ApprovedAt) BETWEEN '{frm}' AND '{to}'"))
+    gcheck(f"{label} M31 decided", wr[1], q(f"SELECT count(*) FROM StageGates g JOIN ReleaseTrains t ON t.Id=g.ReleaseTrainId WHERE t.WorkspaceId IN {W} AND g.CertifiedAt IS NOT NULL AND date(g.CertifiedAt) BETWEEN '{frm}' AND '{to}'"))
+    gcheck(f"{label} M31 gate names add up", sum(r[2] for r in rows("gate_waiver_rate") if r[0] != "All gates"), wr[2])
+    gcheck(f"{label} M32 reasons add up to the waivers granted", sum(r[1] for r in rows("gate_waiver_reasons")), wr[2])
+    # M33: open waivers
+    gcheck(f"{label} M33 open waivers", len(rows("gate_open_waivers")), q(f"SELECT count(*) FROM GateWaivers w JOIN StageGates g ON g.Id=w.StageGateId JOIN ReleaseTrains t ON t.Id=g.ReleaseTrainId WHERE t.WorkspaceId IN {W} AND t.ArchivedAt IS NULL AND w.ApprovedAt IS NULL AND w.DeclinedAt IS NULL AND g.Status NOT IN ('Certified','Waived')"))
+    # M34 and M35 tie out to the Gate board's overdue rows (open, past due day, release not archived), in the board's order
+    board = [r[0] for r in conn.execute(f"SELECT g.Id FROM StageGates g JOIN ReleaseTrains t ON t.Id=g.ReleaseTrainId WHERE t.WorkspaceId IN {W} AND t.ArchivedAt IS NULL AND g.Status NOT IN ('Certified','Waived') AND g.DueOn < '{localday}' ORDER BY g.DueOn, t.Title, g.SequenceOrder, g.Id")]
+    gcheck(f"{label} M34 rows are the board's overdue gates, in its order", [r[0] for r in rows("gate_overdue_ageing")], board)
+    gcheck(f"{label} M35 buckets add up to the overdue gates", sum(r[1] for r in rows("gate_overdue_buckets")), len(board))
+    for r in rows("gate_overdue_ageing"):
+        if r[10] is None: gate_problems.append(f"{label} M34 {r[0]}: no business-day count")
+    due_ids = [r[0] for r in conn.execute(f"SELECT g.Id FROM StageGates g JOIN ReleaseTrains t ON t.Id=g.ReleaseTrainId WHERE t.WorkspaceId IN {W} AND t.ArchivedAt IS NULL AND g.Status NOT IN ('Certified','Waived') AND g.DueOn >= '{localday}' AND g.DueOn <= date('{localday}','+14 days') ORDER BY g.DueOn, t.Title, g.SequenceOrder, g.Id")]
+    gcheck(f"{label} M36 rows are the open gates due in 14 days", [r[0] for r in rows("gate_due_soon")], due_ids)
+    gcheck(f"{label} M36 next 7 days", sum(1 for r in rows("gate_due_soon") if r[10] == "Next 7 days"), q(f"SELECT count(*) FROM StageGates g JOIN ReleaseTrains t ON t.Id=g.ReleaseTrainId WHERE t.WorkspaceId IN {W} AND t.ArchivedAt IS NULL AND g.Status NOT IN ('Certified','Waived') AND g.DueOn >= '{localday}' AND g.DueOn <= date('{localday}','+7 days')"))
+for c in expected["gates"]["cases"]:
+    gate_crosschecks(db, c["workspaces"], AS_OF[:10], AS_OF, PARAMS["from"], PARAMS["to"], c["name"], c["metrics"])
+    for name in ("gate_cycle_breakdown", "gate_first_pass_rate", "gate_waiver_rate", "gate_overdue_ageing"):
+        if not c["metrics"][name]["rows"]: gate_problems.append(f"{c['name']}: {name} has no rows in the seeded history")
+    if c["name"] == "default workspace" and not any(r[3] is not None for r in c["metrics"]["gate_cycle_breakdown"]["rows"]): gate_problems.append("default workspace: no cycle-time figure shown at all")
+print("\ngate metrics (seeded history):", "every figure agrees with the records it summarises" if not gate_problems else gate_problems)
+if gate_problems: sys.exit(1)
+
+# the scenario copy: a gate failed then passed, a gate de-certified then re-certified, an open waiver, a declined one, gates due in 3 and 12 days, an archived release that must not be listed,
+# and a Saturday as the display-zone day (a gate due Friday is overdue with no business day elapsed: counted as 1)
+gdb = sqlite3.connect(":memory:"); db.backup(gdb); gdb.execute("PRAGMA foreign_keys=ON")
+SAT = "2026-10-03"                                                    # a Saturday
+tr0 = [r[0] for r in gdb.execute("SELECT Id FROM ReleaseTrains t WHERE WorkspaceId='default' AND CurrentStatus='Complete' AND NOT EXISTS (SELECT 1 FROM StageGates g WHERE g.ReleaseTrainId=t.Id AND g.Status NOT IN ('Certified','Waived')) ORDER BY TargetReleaseDate DESC LIMIT 6")]   # a finished release: every earlier gate is certified, so the gates added below can follow in order
+def mk_gate(train, name, cls, seq, due, status_path, owner="rte"):
+    g = "g" + "%031x" % idrng.getrandbits(124)
+    gdb.execute("INSERT INTO StageGates(Id,ReleaseTrainId,GateName,GateClass,SequenceOrder,OffsetDays,DueOn,OwnerUserId,LastChangedByUserId) VALUES(?,?,?,?,?,0,?,?,?)", (g, train, name, cls, seq, due, owner, owner))
+    for st, at in status_path:
+        if st in ("Certified", "Waived"):
+            gdb.execute("UPDATE StageGates SET Status=?,CertifiedByUserId='gov1',CertifiedAt=?,LastChangedByUserId='gov1',LastChangedAt=? WHERE Id=?", (st, at, at, g))
+        else:
+            gdb.execute("UPDATE StageGates SET Status=?,CertifiedByUserId=NULL,CertifiedAt=NULL,LastChangedByUserId=?,LastChangedAt=? WHERE Id=?", (st, owner, at, g))   # leaving Certified clears who and when
+    return g
+gdb.execute("PRAGMA recursive_triggers=OFF")
+base = [r[0] for r in gdb.execute("SELECT max(SequenceOrder) FROM StageGates GROUP BY ReleaseTrainId")]
+nxt = lambda t: (gdb.execute("SELECT coalesce(max(SequenceOrder),0)+1 FROM StageGates WHERE ReleaseTrainId=?", (t,)).fetchone()[0])
+T0 = tr0[0]
+fail_pass = mk_gate(T0, "Scenario Failed Then Passed", "Standard", nxt(T0), "2026-09-20", [("InProgress", "2026-09-10T09:00:00Z"), ("Failed", "2026-09-11T09:00:00Z"), ("InProgress", "2026-09-12T09:00:00Z"), ("Certified", "2026-09-14T09:00:00Z")])
+decert = mk_gate(T0, "Scenario Decertified", "Standard", nxt(T0), "2026-09-20", [("InProgress", "2026-09-10T09:00:00Z"), ("Certified", "2026-09-11T09:00:00Z"), ("InProgress", "2026-09-12T09:00:00Z"), ("Certified", "2026-09-13T09:00:00Z")])
+clean = mk_gate(T0, "Scenario Clean", "Standard", nxt(T0), "2026-09-20", [("InProgress", "2026-09-10T09:00:00Z"), ("Certified", "2026-09-12T09:00:00Z")])
+open_w = mk_gate(T0, "Scenario Open Waiver", "Compliance", nxt(T0), "2026-09-25", [("InProgress", "2026-09-20T09:00:00Z")])
+decl_w = mk_gate(T0, "Scenario Declined Waiver", "Compliance", nxt(T0), "2026-09-25", [("InProgress", "2026-09-20T09:00:00Z")])
+gdb.execute("INSERT INTO GateWaivers(Id,StageGateId,Reason,RequestedByUserId,RequestedAt) VALUES('wv-open',?,'Vendor audit report is late; risk accepted for now','gov1','2026-09-24T10:00:00Z')", (open_w,))
+gdb.execute("INSERT INTO GateWaivers(Id,StageGateId,Reason,RequestedByUserId,RequestedAt,DeclinedByUserId,DeclinedAt,DeclineNote) VALUES('wv-decl',?,'Vendor audit report is late; risk accepted for now','gov1','2026-09-24T11:00:00Z','gov2','2026-09-25T10:00:00Z','Not enough')", (decl_w,))
+soon3 = mk_gate(T0, "Scenario Due In 3 Days", "Standard", nxt(T0), "2026-10-06", [("InProgress", "2026-09-27T09:00:00Z")])
+soon12 = mk_gate(T0, "Scenario Due In 12 Days", "Standard", nxt(T0), "2026-10-15", [])
+fri = mk_gate(T0, "Scenario Due Friday", "Standard", nxt(T0), "2026-10-02", [("InProgress", "2026-09-30T09:00:00Z")])
+arch_t = tr0[1]                                                       # an archived release's overdue gate must not be listed
+arch_g = mk_gate(arch_t, "Scenario Archived", "Standard", nxt(arch_t), "2026-09-01", [("InProgress", "2026-09-02T09:00:00Z")])
+gdb.execute("UPDATE ReleaseTrains SET ArchivedAt=? WHERE Id=?", (AS_OF, arch_t))
+gres, _ = run_gates(gdb, ["default"], localday=SAT, now="2026-10-03T12:00:00Z", frm="2026-01-01", to="2026-12-31")
+scn = {m: gres[m]["rows"] for m in gres}
+gate_crosschecks(gdb, ["default"], SAT, "2026-10-03T12:00:00Z", "2026-01-01", "2026-12-31", "scenario", gres)
+by_id = {r[0]: r for r in scn["gate_overdue_ageing"]}
+gcheck("scenario: a gate due Friday on a Saturday is overdue by 1 business day (none has elapsed)", by_id[fri][10], 1)
+gcheck("scenario: its bucket", by_id[fri][11], "1-2")
+gcheck("scenario: the open waiver is listed once, the declined one not", [r[0] for r in scn["gate_open_waivers"] if r[0] in (open_w, decl_w)], [open_w])
+fpr = {r[0]: r for r in scn["gate_first_pass_rate"]}
+gcheck("scenario: a failed-then-passed gate and a de-certified one are not first pass", fpr["Scenario Failed Then Passed"][3] + fpr["Scenario Decertified"][3], 2)
+gcheck("scenario: a clean gate is first pass", fpr["Scenario Clean"][2], 1)
+gcheck("scenario: one certified gate gives no first-pass rate", fpr["Scenario Clean"][4], None)
+dsr = {r[0]: r for r in scn["gate_due_soon"]}
+gcheck("scenario: 3 days ahead is in the next 7 days", dsr[soon3][10] + "/" + str(dsr[soon3][9]), "Next 7 days/3")
+gcheck("scenario: the Friday gate is not in the due list (it is overdue)", fri in dsr, False)
+gcheck("scenario: an archived release's overdue gate is not listed", arch_g in by_id, False)
+gcheck("scenario: 12 days ahead is in the 8 to 14 day horizon", dsr[soon12][10], "8 to 14 days")
+gcheck("scenario: the reasons of the declined and open waivers are not counted (none approved)", [r for r in scn["gate_waiver_reasons"] if "Vendor audit" in r[0]], [])
+print("gate metrics (scenario):", "every figure agrees with the records it summarises" if not gate_problems else gate_problems)
+if gate_problems: sys.exit(1)
 
 
 # REOS-181: the CAB metrics M25..M28. The seeded history has no change requests, so a scenario goes into a COPY of the database (the fixture seed.db stays as it is; the .NET tests

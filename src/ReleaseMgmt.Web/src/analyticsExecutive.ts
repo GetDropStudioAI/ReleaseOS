@@ -4,11 +4,11 @@
  */
 import { fmt, type Metric, type Rec } from './analyticsFindings.ts'
 
-export type AnalyticsView = 'ops' | 'vp' | 'director' | 'cab'
-export const VIEWS: { id: AnalyticsView; label: string }[] = [{ id: 'ops', label: 'Operations' }, { id: 'vp', label: 'VP' }, { id: 'director', label: 'Director' }]
+export type AnalyticsView = 'ops' | 'vp' | 'director' | 'gates' | 'cab'
+export const VIEWS: { id: AnalyticsView; label: string }[] = [{ id: 'ops', label: 'Operations' }, { id: 'vp', label: 'VP' }, { id: 'director', label: 'Director' }, { id: 'gates', label: 'Gates' }]   // REOS-215: Gates is core data, so it is always offered
 /** REOS-181 (D56): the CAB module's tab. It is offered only when GET /analytics lists M25 (the module is on in this workspace); with the module off it does not exist. */
 export const CAB_VIEW: { id: AnalyticsView; label: string } = { id: 'cab', label: 'Change advisory' }
-export const parseView = (s: string | null | undefined): AnalyticsView => (s === 'vp' || s === 'director' || s === 'cab' ? s : 'ops')
+export const parseView = (s: string | null | undefined): AnalyticsView => (s === 'vp' || s === 'director' || s === 'gates' || s === 'cab' ? s : 'ops')
 
 export interface ScopeWorkspace { id: string; slug: string; name: string; role: string; current: boolean }
 export interface Scope { workspaces: ScopeWorkspace[]; dimensions: string[]; fiscalYearStartMonth: number; quarters: 'calendar' | 'fiscal' }
@@ -17,7 +17,7 @@ export interface Scope { workspaces: ScopeWorkspace[]; dimensions: string[]; fis
 export type WorkspaceChoice = string
 
 /** What a view starts with: Operations reads the current workspace, the executive views read every workspace the person belongs to (D49). */
-export const defaultChoice = (view: AnalyticsView): WorkspaceChoice => (view === 'ops' || view === 'cab' ? '' : 'all')
+export const defaultChoice = (view: AnalyticsView): WorkspaceChoice => (view === 'ops' || view === 'cab' || view === 'gates' ? '' : 'all')
 export const defaultGroup = (view: AnalyticsView): string => (view === 'vp' ? 'workspace,quarter' : view === 'director' ? 'team,type' : '')
 
 /** The grouping choices, as words. A value is the comma-separated `groupBy` the API takes; '' = one row per measure (the portfolio total). */

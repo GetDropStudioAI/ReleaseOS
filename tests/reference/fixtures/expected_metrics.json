@@ -2053,8 +2053,8 @@
    "now": "2026-09-28T12:00:00Z",
    "localDay": "2026-09-28",
    "pirDue": {
-    "6e880cbf9a5d8358cf2cba77030aefb4": "2026-06-19",
-    "04edef7c27439a7d605460609ded40db": "2026-09-11"
+    "0e814cffe559a3a90ff872f4be0c7588": "2026-06-19",
+    "55c61ebe262f149fd08e2d9928a15c03": "2026-09-11"
    }
   },
   "cases": [
@@ -6576,5 +6576,888 @@
     }
    }
   ]
+ },
+ "gates": {
+  "params": {
+   "from": "2026-01-01",
+   "to": "2026-12-31",
+   "now": "2026-09-28T12:00:00Z",
+   "localDay": "2026-09-28"
+  },
+  "cases": [
+   {
+    "name": "default workspace",
+    "workspaces": [
+     "default"
+    ],
+    "gateBusinessDays": {
+     "3b57b44a26b3d56845974f9d8c60797b": 15,
+     "3d6d41d2fbe1392d058b92eb9078b137": 14,
+     "7c6f6c31c3843472002bc6530ebdd8b9": 10,
+     "a6548f5dfdc958d166c75d4298692093": 9
+    },
+    "metrics": {
+     "gate_cycle_breakdown": {
+      "key": "M29",
+      "columns": [
+       "dimension",
+       "value",
+       "samples",
+       "median_h",
+       "p90_h"
+      ],
+      "rows": [
+       [
+        "all",
+        "All gates",
+        89,
+        106.0,
+        154.0
+       ],
+       [
+        "gate",
+        "CAB Approval",
+        20,
+        82.0,
+        130.0
+       ],
+       [
+        "gate",
+        "Code Freeze",
+        24,
+        106.0,
+        154.0
+       ],
+       [
+        "gate",
+        "Compliance Sign-off",
+        21,
+        82.0,
+        130.0
+       ],
+       [
+        "gate",
+        "QA Sign-off",
+        24,
+        130.0,
+        226.0
+       ],
+       [
+        "class",
+        "Compliance",
+        41,
+        82.0,
+        130.0
+       ],
+       [
+        "class",
+        "Standard",
+        48,
+        106.0,
+        178.0
+       ],
+       [
+        "release_type",
+        "CERT",
+        44,
+        106.0,
+        154.0
+       ],
+       [
+        "release_type",
+        "Production",
+        45,
+        106.0,
+        154.0
+       ],
+       [
+        "owner_team",
+        "(person-owned)",
+        89,
+        106.0,
+        154.0
+       ]
+      ]
+     },
+     "gate_first_pass_rate": {
+      "key": "M30",
+      "columns": [
+       "GateName",
+       "certified",
+       "first_pass",
+       "not_first_pass",
+       "first_pass_pct"
+      ],
+      "rows": [
+       [
+        "All gates",
+        89,
+        89,
+        0,
+        100.0
+       ],
+       [
+        "CAB Approval",
+        20,
+        20,
+        0,
+        100.0
+       ],
+       [
+        "Code Freeze",
+        24,
+        24,
+        0,
+        100.0
+       ],
+       [
+        "Compliance Sign-off",
+        21,
+        21,
+        0,
+        100.0
+       ],
+       [
+        "QA Sign-off",
+        24,
+        24,
+        0,
+        100.0
+       ]
+      ]
+     },
+     "gate_waiver_rate": {
+      "key": "M31",
+      "columns": [
+       "GateName",
+       "decided",
+       "waivers_granted",
+       "waiver_pct"
+      ],
+      "rows": [
+       [
+        "All gates",
+        92,
+        3,
+        3.3
+       ],
+       [
+        "CAB Approval",
+        22,
+        2,
+        9.1
+       ],
+       [
+        "Code Freeze",
+        24,
+        0,
+        0.0
+       ],
+       [
+        "Compliance Sign-off",
+        22,
+        1,
+        4.5
+       ],
+       [
+        "QA Sign-off",
+        24,
+        0,
+        0.0
+       ]
+      ]
+     },
+     "gate_waiver_reasons": {
+      "key": "M32",
+      "columns": [
+       "reason",
+       "waivers",
+       "gates"
+      ],
+      "rows": [
+       [
+        "Vendor pen-test report late; risk accepted by CISO",
+        3,
+        3
+       ]
+      ]
+     },
+     "gate_open_waivers": {
+      "key": "M33",
+      "columns": [
+       "GateId",
+       "TrainId",
+       "Title",
+       "ReleaseKey",
+       "GateName",
+       "GateClass",
+       "requested_at",
+       "age_days"
+      ],
+      "rows": []
+     },
+     "gate_overdue_ageing": {
+      "key": "M34",
+      "columns": [
+       "GateId",
+       "TrainId",
+       "Title",
+       "ReleaseKey",
+       "GateName",
+       "GateClass",
+       "Owner",
+       "Status",
+       "due_on",
+       "days_overdue",
+       "business_days",
+       "bucket"
+      ],
+      "rows": [
+       [
+        "3b57b44a26b3d56845974f9d8c60797b",
+        "d7aad652f4d781670f43db2d14f97fc6",
+        "R26.23",
+        "RLS-23",
+        "Compliance Sign-off",
+        "Compliance",
+        "gov1",
+        "InProgress",
+        "2026-09-07",
+        21,
+        15,
+        "11+"
+       ],
+       [
+        "3d6d41d2fbe1392d058b92eb9078b137",
+        "d7aad652f4d781670f43db2d14f97fc6",
+        "R26.23",
+        "RLS-23",
+        "CAB Approval",
+        "Compliance",
+        "gov2",
+        "Pending",
+        "2026-09-08",
+        20,
+        14,
+        "11+"
+       ],
+       [
+        "7c6f6c31c3843472002bc6530ebdd8b9",
+        "13188da3a3d47d84991221fd48b5ebcf",
+        "R26.24",
+        "RLS-24",
+        "Compliance Sign-off",
+        "Compliance",
+        "gov1",
+        "InProgress",
+        "2026-09-14",
+        14,
+        10,
+        "6-10"
+       ],
+       [
+        "a6548f5dfdc958d166c75d4298692093",
+        "13188da3a3d47d84991221fd48b5ebcf",
+        "R26.24",
+        "RLS-24",
+        "CAB Approval",
+        "Compliance",
+        "gov2",
+        "Pending",
+        "2026-09-15",
+        13,
+        9,
+        "6-10"
+       ]
+      ]
+     },
+     "gate_overdue_buckets": {
+      "key": "M35",
+      "columns": [
+       "bucket",
+       "gates",
+       "oldest_business_days"
+      ],
+      "rows": [
+       [
+        "1-2",
+        0,
+        null
+       ],
+       [
+        "3-5",
+        0,
+        null
+       ],
+       [
+        "6-10",
+        2,
+        10
+       ],
+       [
+        "11+",
+        2,
+        15
+       ]
+      ]
+     },
+     "gate_due_soon": {
+      "key": "M36",
+      "columns": [
+       "GateId",
+       "TrainId",
+       "Title",
+       "ReleaseKey",
+       "GateName",
+       "GateClass",
+       "Owner",
+       "Status",
+       "due_on",
+       "days_until",
+       "horizon"
+      ],
+      "rows": []
+     }
+    }
+   },
+   {
+    "name": "all three workspaces",
+    "workspaces": [
+     "default",
+     "ws-cards",
+     "ws-pay"
+    ],
+    "gateBusinessDays": {
+     "3b57b44a26b3d56845974f9d8c60797b": 15,
+     "3d6d41d2fbe1392d058b92eb9078b137": 14,
+     "7c6f6c31c3843472002bc6530ebdd8b9": 10,
+     "a6548f5dfdc958d166c75d4298692093": 9
+    },
+    "metrics": {
+     "gate_cycle_breakdown": {
+      "key": "M29",
+      "columns": [
+       "dimension",
+       "value",
+       "samples",
+       "median_h",
+       "p90_h"
+      ],
+      "rows": [
+       [
+        "all",
+        "All gates",
+        117,
+        82.0,
+        154.0
+       ],
+       [
+        "gate",
+        "CAB Approval",
+        20,
+        82.0,
+        130.0
+       ],
+       [
+        "gate",
+        "Code Freeze",
+        40,
+        76.0,
+        130.0
+       ],
+       [
+        "gate",
+        "Compliance Sign-off",
+        33,
+        82.0,
+        130.0
+       ],
+       [
+        "gate",
+        "QA Sign-off",
+        24,
+        130.0,
+        226.0
+       ],
+       [
+        "class",
+        "Compliance",
+        53,
+        82.0,
+        130.0
+       ],
+       [
+        "class",
+        "Standard",
+        64,
+        82.0,
+        154.0
+       ],
+       [
+        "release_type",
+        "Beta",
+        4,
+        76.0,
+        76.0
+       ],
+       [
+        "release_type",
+        "CERT",
+        51,
+        82.0,
+        154.0
+       ],
+       [
+        "release_type",
+        "PenTest Cert",
+        2,
+        null,
+        null
+       ],
+       [
+        "release_type",
+        "Production",
+        60,
+        82.0,
+        154.0
+       ],
+       [
+        "owner_team",
+        "(person-owned)",
+        117,
+        82.0,
+        154.0
+       ]
+      ]
+     },
+     "gate_first_pass_rate": {
+      "key": "M30",
+      "columns": [
+       "GateName",
+       "certified",
+       "first_pass",
+       "not_first_pass",
+       "first_pass_pct"
+      ],
+      "rows": [
+       [
+        "All gates",
+        117,
+        116,
+        1,
+        99.1
+       ],
+       [
+        "CAB Approval",
+        20,
+        20,
+        0,
+        100.0
+       ],
+       [
+        "Code Freeze",
+        40,
+        40,
+        0,
+        100.0
+       ],
+       [
+        "Compliance Sign-off",
+        33,
+        32,
+        1,
+        97.0
+       ],
+       [
+        "QA Sign-off",
+        24,
+        24,
+        0,
+        100.0
+       ]
+      ]
+     },
+     "gate_waiver_rate": {
+      "key": "M31",
+      "columns": [
+       "GateName",
+       "decided",
+       "waivers_granted",
+       "waiver_pct"
+      ],
+      "rows": [
+       [
+        "All gates",
+        122,
+        5,
+        4.1
+       ],
+       [
+        "CAB Approval",
+        22,
+        2,
+        9.1
+       ],
+       [
+        "Code Freeze",
+        40,
+        0,
+        0.0
+       ],
+       [
+        "Compliance Sign-off",
+        36,
+        3,
+        8.3
+       ],
+       [
+        "QA Sign-off",
+        24,
+        0,
+        0.0
+       ]
+      ]
+     },
+     "gate_waiver_reasons": {
+      "key": "M32",
+      "columns": [
+       "reason",
+       "waivers",
+       "gates"
+      ],
+      "rows": [
+       [
+        "Vendor pen-test report late; risk accepted by CISO",
+        3,
+        3
+       ],
+       [
+        "Vendor pen-test report late; risk accepted by the CISO",
+        2,
+        2
+       ]
+      ]
+     },
+     "gate_open_waivers": {
+      "key": "M33",
+      "columns": [
+       "GateId",
+       "TrainId",
+       "Title",
+       "ReleaseKey",
+       "GateName",
+       "GateClass",
+       "requested_at",
+       "age_days"
+      ],
+      "rows": []
+     },
+     "gate_overdue_ageing": {
+      "key": "M34",
+      "columns": [
+       "GateId",
+       "TrainId",
+       "Title",
+       "ReleaseKey",
+       "GateName",
+       "GateClass",
+       "Owner",
+       "Status",
+       "due_on",
+       "days_overdue",
+       "business_days",
+       "bucket"
+      ],
+      "rows": [
+       [
+        "3b57b44a26b3d56845974f9d8c60797b",
+        "d7aad652f4d781670f43db2d14f97fc6",
+        "R26.23",
+        "RLS-23",
+        "Compliance Sign-off",
+        "Compliance",
+        "gov1",
+        "InProgress",
+        "2026-09-07",
+        21,
+        15,
+        "11+"
+       ],
+       [
+        "3d6d41d2fbe1392d058b92eb9078b137",
+        "d7aad652f4d781670f43db2d14f97fc6",
+        "R26.23",
+        "RLS-23",
+        "CAB Approval",
+        "Compliance",
+        "gov2",
+        "Pending",
+        "2026-09-08",
+        20,
+        14,
+        "11+"
+       ],
+       [
+        "7c6f6c31c3843472002bc6530ebdd8b9",
+        "13188da3a3d47d84991221fd48b5ebcf",
+        "R26.24",
+        "RLS-24",
+        "Compliance Sign-off",
+        "Compliance",
+        "gov1",
+        "InProgress",
+        "2026-09-14",
+        14,
+        10,
+        "6-10"
+       ],
+       [
+        "a6548f5dfdc958d166c75d4298692093",
+        "13188da3a3d47d84991221fd48b5ebcf",
+        "R26.24",
+        "RLS-24",
+        "CAB Approval",
+        "Compliance",
+        "gov2",
+        "Pending",
+        "2026-09-15",
+        13,
+        9,
+        "6-10"
+       ]
+      ]
+     },
+     "gate_overdue_buckets": {
+      "key": "M35",
+      "columns": [
+       "bucket",
+       "gates",
+       "oldest_business_days"
+      ],
+      "rows": [
+       [
+        "1-2",
+        0,
+        null
+       ],
+       [
+        "3-5",
+        0,
+        null
+       ],
+       [
+        "6-10",
+        2,
+        10
+       ],
+       [
+        "11+",
+        2,
+        15
+       ]
+      ]
+     },
+     "gate_due_soon": {
+      "key": "M36",
+      "columns": [
+       "GateId",
+       "TrainId",
+       "Title",
+       "ReleaseKey",
+       "GateName",
+       "GateClass",
+       "Owner",
+       "Status",
+       "due_on",
+       "days_until",
+       "horizon"
+      ],
+      "rows": [
+       [
+        "196fb3d3c95d2b05b517aaea15173bd2",
+        "4376616b9f0ef5b0677c656a2ac1e01f",
+        "P-7",
+        "RLS-7",
+        "Compliance Sign-off",
+        "Compliance",
+        "gov1",
+        "InProgress",
+        "2026-10-05",
+        7,
+        "Next 7 days"
+       ],
+       [
+        "c204d35a1010a4e8207c443c05b8f1bb",
+        "3839478d34438cfa268d9a7649c8a267",
+        "P-8",
+        "RLS-8",
+        "Code Freeze",
+        "Standard",
+        "rte",
+        "Pending",
+        "2026-10-05",
+        7,
+        "Next 7 days"
+       ],
+       [
+        "fc59f328cd6d361b62e68b344768972d",
+        "3839478d34438cfa268d9a7649c8a267",
+        "P-8",
+        "RLS-8",
+        "Compliance Sign-off",
+        "Compliance",
+        "gov1",
+        "Pending",
+        "2026-10-12",
+        14,
+        "8 to 14 days"
+       ]
+      ]
+     }
+    }
+   }
+  ]
+ },
+ "cab": {
+  "params": {
+   "from": "2026-01-01",
+   "to": "2026-12-31",
+   "now": "2026-09-28T12:00:00Z"
+  },
+  "scenario": "twelve changes in a copy of the seeded database; see seed_and_query.py",
+  "metrics": {
+   "change_lead_time": {
+    "key": "M25",
+    "columns": [
+     "change_type",
+     "changes",
+     "median_h",
+     "p90_h",
+     "max_h"
+    ],
+    "rows": [
+     [
+      "Standard",
+      3,
+      30.0,
+      50.0,
+      50.0
+     ],
+     [
+      "Normal",
+      5,
+      120.0,
+      310.0,
+      310.0
+     ],
+     [
+      "Emergency",
+      2,
+      4.0,
+      6.0,
+      6.0
+     ],
+     [
+      "All",
+      10,
+      50.0,
+      200.0,
+      310.0
+     ]
+    ]
+   },
+   "change_approval_time": {
+    "key": "M26",
+    "columns": [
+     "change_type",
+     "decided",
+     "median_h",
+     "p90_h",
+     "max_h"
+    ],
+    "rows": [
+     [
+      "Standard",
+      3,
+      5.0,
+      8.0,
+      8.0
+     ],
+     [
+      "Normal",
+      6,
+      30.0,
+      100.0,
+      100.0
+     ],
+     [
+      "All",
+      9,
+      27.0,
+      100.0,
+      100.0
+     ]
+    ]
+   },
+   "emergency_share": {
+    "key": "M27",
+    "columns": [
+     "changes",
+     "standard",
+     "normal",
+     "emergency",
+     "emergency_pct"
+    ],
+    "rows": [
+     [
+      12,
+      3,
+      7,
+      2,
+      16.7
+     ]
+    ]
+   },
+   "change_failure_by_type": {
+    "key": "M28",
+    "columns": [
+     "change_type",
+     "implemented",
+     "measured",
+     "failed",
+     "change_fail_pct"
+    ],
+    "rows": [
+     [
+      "Standard",
+      3,
+      3,
+      1,
+      33.3
+     ],
+     [
+      "Normal",
+      5,
+      4,
+      2,
+      50.0
+     ],
+     [
+      "Emergency",
+      2,
+      2,
+      1,
+      50.0
+     ],
+     [
+      "All",
+      10,
+      9,
+      4,
+      44.4
+     ]
+    ]
+   }
+  }
  }
 }

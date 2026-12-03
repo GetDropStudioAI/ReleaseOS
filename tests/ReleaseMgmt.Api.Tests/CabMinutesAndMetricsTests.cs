@@ -475,8 +475,8 @@ public class CabMinutesAndMetricsTests
     public async Task With_the_module_off_the_analytics_index_workbook_and_every_cab_metric_route_do_not_exist()
     {
         using var w = await Make(cab: false);
-        Assert.Equal(Enumerable.Range(1, 24).Select(i => $"M{i}"), await Index(w.Rte));   // the analytics tab entries are absent
-        Assert.Equal(25, await WorkbookSheets(w.Rte));                                    // Parameters + the 24 core metrics
+        Assert.Equal(Enumerable.Range(1, 24).Concat(Enumerable.Range(29, 8)).Select(i => $"M{i}"), await Index(w.Rte));   // REOS-215: M29..M36 (gates) are core, so they are listed with the module off too   // the analytics tab entries are absent
+        Assert.Equal(33, await WorkbookSheets(w.Rte));                                    // Parameters + the 24 core metrics and the 8 gate metrics (REOS-215)
         foreach (var m in new[] { "M25", "M26", "M27", "M28", "m25", "change_lead_time", "emergency_share" })
             foreach (var suffix in new[] { "", "/xlsx", "/csv" })
             {
@@ -493,14 +493,14 @@ public class CabMinutesAndMetricsTests
     public async Task Switching_the_module_on_adds_the_four_metrics_everywhere_and_switching_it_off_removes_them_but_keeps_the_data()
     {
         using var w = await Make(); await SeedStandard(w);
-        Assert.Equal(Enumerable.Range(1, 28).Select(i => $"M{i}"), await Index(w.Rte));
-        Assert.Equal(29, await WorkbookSheets(w.Rte));
+        Assert.Equal(Enumerable.Range(1, 36).Select(i => $"M{i}"), await Index(w.Rte));
+        Assert.Equal(37, await WorkbookSheets(w.Rte));
         var entry = (await Ok(await w.Rte.GetAsync("/api/v1/analytics"))).EnumerateArray().Single(m => m.GetProperty("id").GetString() == "M25");
         Assert.Equal("cab", entry.GetProperty("module").GetString());
 
         (await Send(w.Rte, HttpMethod.Post, "/api/v1/modules/cab:disable", new { }, 1)).EnsureSuccessStatusCode();
-        Assert.Equal(Enumerable.Range(1, 24).Select(i => $"M{i}"), await Index(w.Rte));
-        Assert.Equal(25, await WorkbookSheets(w.Rte));
+        Assert.Equal(Enumerable.Range(1, 24).Concat(Enumerable.Range(29, 8)).Select(i => $"M{i}"), await Index(w.Rte));   // REOS-215: M29..M36 (gates) are core, so they are listed with the module off too
+        Assert.Equal(33, await WorkbookSheets(w.Rte));
         Assert.Equal(HttpStatusCode.NotFound, (await w.Rte.GetAsync($"/api/v1/analytics/M28{Q}")).StatusCode);
         Assert.Equal("11", Scalar(w.F, "SELECT COUNT(*) FROM ChangeRequests WHERE ImplementedAt IS NOT NULL"));
     }
@@ -511,7 +511,7 @@ public class CabMinutesAndMetricsTests
         using var w = await Make(); await SeedStandard(w);
         var r = await w.Rte.GetAsync($"/api/v1/analytics/xlsx{Q}");
         using var wb = new XLWorkbook(new MemoryStream(await r.Content.ReadAsByteArrayAsync()));
-        Assert.Equal(["Parameters", .. Enumerable.Range(1, 28).Select(i => $"M{i}")], wb.Worksheets.Select(s => s.Name).ToArray());
+        Assert.Equal(["Parameters", .. Enumerable.Range(1, 36).Select(i => $"M{i}")], wb.Worksheets.Select(s => s.Name).ToArray());
         foreach (var metric in new[] { "M25", "M26", "M27", "M28" })
             Assert.Equal((await Rows(w.Rte, metric)).Length + 1, wb.Worksheet(metric).RangeUsed()!.RowCount());
     }

@@ -280,7 +280,7 @@ public class ExecutiveAnalyticsTests(AnalyticsFixture fx) : IClassFixture<Analyt
         var c = await Member("viewer-index@x.com", "default");
         var idx = await Get(c, "/api/v1/analytics");
         Same(Executive, idx.EnumerateArray().Where(m => m.GetProperty("grouped").GetBoolean()).Select(m => m.GetProperty("id").GetString()).ToArray());
-        Same(["M6", "M9", "M14", "M21"], idx.EnumerateArray().Where(m => m.GetProperty("snapshot").GetBoolean()).Select(m => m.GetProperty("id").GetString()).ToArray());
+        Same(["M6", "M9", "M14", "M21", "M33", "M34", "M35", "M36"], idx.EnumerateArray().Where(m => m.GetProperty("snapshot").GetBoolean()).Select(m => m.GetProperty("id").GetString()).ToArray());
     }
 }
 

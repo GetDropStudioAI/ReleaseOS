@@ -2073,3 +2073,42 @@ No schema change (no `db/schema.sql` edit, no upgrade). Everything below is **Bu
 - Run in Chromium only (no Firefox, WebKit, Edge); the phone-width check is a 390 px Chromium viewport (screenshot + no sideways scroll + axe), not a real device.
 - The PDF export is not exercised by a test (needs a QuestPDF licence on the host); CSV and HTML are.
 - The enrichments from the Gate analytics, milestone slip and data quality stories.
+
+## Q-215: Gate analytics (REOS-215): cycle time, first-pass, waivers, overdue ageing, due soon
+No schema change (no edit to `db/schema.sql`, no upgrade). Eight core metrics, **M29 to M36**, in `db/analytics.sql`, served by the existing `GET /analytics/{metric}` (and `/csv`, `/xlsx`, the all-metrics workbook), so the period, `workspaces=` scope and the Viewer's workspace membership apply exactly as for M1 to M28. A new **Gates** tab on Analytics (`?view=gates`, always offered, no module), the report `analytics-gates` on the shared Export menu (a CSV per metric, PDF, HTML) and two lines in the weekly executive digest's gate block.
+
+### Q-215a: reason codes
+**Built to:** waivers have **no reason code**: `GateWaivers.Reason` is free text of 20 or more characters, and adding a code needs a schema change, which this story forbids. M32 groups the waivers granted in the period by the **reason as written** (trimmed, case folded), so identical wording is one group; the definition says so on screen. Say if wrong: a `ReasonCode` column with a short list (and a picker on the waiver request) is the real fix, in `db/schema.sql` first.
+
+### Q-215b: the cycle clock
+**Built to:** from the gate's **first In progress** to its **first Certified** (`GateTransitions`), for gates first certified in the period. The story says "Pending or In progress": a gate's Pending time is **not recorded** (a gate has no creation timestamp and no transition into Pending), so the clock cannot start earlier. Unlike M3, the period filters the certification, not every transition, so a gate started before the period and certified inside it is counted. A gate that was de-certified and certified again is timed to its first certification. Waived gates are not timed (M3 times them; M29 is "to Certified" as the story says).
+
+### Q-215c: too little data
+**Built to:** a median, 90th percentile or rate built from **fewer than 3 gates is NULL** (the screen shows a dash and says "only 2 gates, at least 3 are needed", or "no gates in this period"), never 0. The threshold is `MIN_GATES = 3` (SQL `n >= 3`, `gateAnalyticsLogic.ts`); say if it should be larger. A count (waivers granted) is a count: 0 is shown as 0, with the rate beside it as a dash.
+
+### Q-215d: first-pass
+**Built to:** of the gates first certified in the period, those with **no transition to Failed and none from Certified** (de-certified) at any time. Different from M4, which reads completed releases and counts a waived gate as not first pass; M30 reads gates and a gate certified at the first try is one.
+
+### Q-215e: owner team
+**Built to:** the team that owns the gate (`OwnerTeamId`); a gate owned by a person is "(person-owned)". The person's own team is not guessed: people can be in several teams.
+
+### Q-215f: overdue and business days
+**Built to:** the Gate board's overdue rows (open: not Certified or Waived; due day before today in the display zone; release not archived), in the board's order. **Business days overdue** = business days after the due day up to and including today, skipping weekends and the workspace's `Holidays` (`BusinessDays.Between`), and **at least 1 once the due day has passed**, so a gate due Friday and read on Saturday is 1 (not 0) and the buckets 1-2, 3-5, 6-10, 11+ always add up to the board's overdue count. A business-day count cannot be written in SQL, so the app passes `:gate_bd` (a JSON object of gate id to days, `GateAgeMap`), as it passes `:pir_due` for M24; the oracle counts weekends only (the seed has no holidays). Say if wrong: a gate overdue only by a weekend could instead be left out (then the buckets would not tie out to the board).
+
+### Q-215g: due soon
+**Built to:** open gates due from today up to 14 days ahead (today in the display zone), soonest first, with the horizon "Next 7 days" or "8 to 14 days"; releases not archived. One list, two horizons, rather than two lists.
+
+### Q-215h: what the period does and does not filter
+**Built to:** M29 to M32 read the period (by certification or approval date); **M33 to M36 are as of now and ignore it** (`snapshot: true`, "As of now" in the workbook's Parameters sheet, as M6, M9, M14 and M21). The history metrics include archived releases (as M3 to M5 do); the lists leave them out (as the Gate board does), so they tie out to it.
+
+### Q-215i: digest
+**Built to:** the weekly digest's gate block gains "Median gate cycle time, 28 days" and "Gates passed first time, 28 days" (M29 and M30, "All gates"), with the dash and its reason when there are fewer than 3 gates; they are in the text and HTML mail. `DigestGates` gained two optional figures (null for a digest built without them).
+
+### Q-215j: charts and tables
+**Built to:** two charts (median and p90 cycle time by gate, in hours, each bar labelled in text; overdue gates by bucket), each titled with its finding, with the table of the same rows beside it; every other metric is a table. Every table is a real table with headers; status is a chip with its word. The report's HTML and PDF carry the first numeric column as a bar chart for M30, M31, M32 and M35 and no chart for the gate lists and M29.
+
+### Q-215k: fixture
+**Built to:** `tests/reference/fixtures/expected_metrics.json` gains a `gates` section (two cases: the default workspace and all three) for the seeded history, replayed by `GateAnalyticsTests` through the service and the endpoint; a scenario in a copy of the database (a gate failed then passed, one de-certified, an open and a declined waiver, gates due in 3 and 12 days, an archived release, a Saturday as the display-zone day) is cross-checked in Python, counted a different way. Regenerating the fixture also rewrote `seed.db` (rows created by triggers take random ids, so the PIR ids in `executive.params.pirDue` changed with it) and added the `cab` section the script already produced and the committed file lacked. No metric value of M1 to M28 changed.
+
+### Q-215l: navigation
+**Built to:** a tab inside Analytics, no new route or sidebar entry; the only shared-file edits are the tab in `analyticsExecutive.ts` / `AnalyticsScreen.tsx` and one prop (`onOpenGate`) passed in `App.tsx` so a gate in a list opens on its release.

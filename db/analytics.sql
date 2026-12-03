@@ -6,6 +6,8 @@
 -- types; M11 reads the workspace's freeze windows, which have no type). Every multi-row query has a deterministic ORDER BY.
 -- M16 to M24 (REOS-121, RT6) also take :by (the grouping, a comma-wrapped list such as ',workspace,quarter,'), :fy (the month a fiscal year starts, 1 = calendar
 -- quarters), :localday (today's date in the display zone, for "overdue") and :pir_due (a JSON object {pir id: due date}, computed by the app from PirDue).
+-- M29 to M36 (REOS-215, gate analytics) also take :localday and :gate_bd (a JSON object {gate id: business days past its due day}, computed by the app from the workspace's
+-- holidays: a business-day count cannot be written in SQL). A figure built from fewer than 3 gates is NULL (the screen shows a dash and says why), never 0.
 -- Medians use the row_number pattern.
 --
 -- Shared text. The API (AnalyticsSql) and the oracle (tests/reference/seed_and_query.py) expand these before running a statement:
@@ -16,6 +18,20 @@
 --   {{quarter:EXPR}}   the quarter label of a date expression: 2026-Q3, or FY2027-Q1 when :fy is not 1 (the fiscal year is named for the year it ends in)
 --   {{keys:EXPR}}      the six group columns (workspace, team, release_type, version, segment, quarter): '' when not in :by, else the value; quarter is of EXPR
 --   {{keycols}}        the six group column names, for GROUP BY / PARTITION BY / ORDER BY
+-- @fragment gate_overdue
+overdue AS (
+  SELECT g.Id AS gate_id, g.ReleaseTrainId AS train_id, t.Title AS title, t.ReleaseKey AS release_key, g.GateName AS gate_name, g.GateClass AS gate_class, g.SequenceOrder AS seq, g.Status AS status,
+         g.DueOn AS due_on, COALESCE(u.DisplayName, tm.Name, '') AS owner,
+         CAST(julianday(:localday) - julianday(g.DueOn) AS INTEGER) AS days_overdue,
+         CAST((SELECT j.value FROM json_each(:gate_bd) j WHERE j.key = g.Id) AS INTEGER) AS bdays
+  FROM StageGates g
+  JOIN ReleaseTrains t ON t.Id = g.ReleaseTrainId
+  LEFT JOIN Users u ON u.Id = g.OwnerUserId
+  LEFT JOIN Teams tm ON tm.Id = g.OwnerTeamId
+  WHERE t.WorkspaceId IN (SELECT value FROM json_each(:ws)) AND (:type IS NULL OR t.ReleaseTypeId = :type)
+    AND t.ArchivedAt IS NULL AND g.Status NOT IN ('Certified', 'Waived') AND g.DueOn < :localday
+)
+-- @end
 -- @fragment rel
 rel AS (
   SELECT t.Id AS train_id, t.WorkspaceId AS ws_id, w.Name AS ws_name,
@@ -446,3 +462,112 @@ SELECT change_type, count(*) AS implemented, sum(measured) AS measured, sum(meas
        round(100.0 * sum(measured * failed) / nullif(sum(measured), 0), 1) AS change_fail_pct
 FROM grp GROUP BY change_type, ord
 ORDER BY ord, CASE change_type WHEN 'Standard' THEN 1 WHEN 'Normal' THEN 2 WHEN 'Emergency' THEN 3 ELSE 4 END;
+
+-- M29 Gate cycle time by gate, class, release type and owner team — first InProgress to first Certified, median and p90 (hours); fewer than 3 gates gives no figure (REOS-215)
+-- name: gate_cycle_breakdown
+WITH spans AS (
+  SELECT g.Id, g.GateName, g.GateClass, COALESCE(ty.Name, '(no type)') AS rtype, COALESCE(tm.Name, '(person-owned)') AS owner_team,
+         (julianday(min(CASE WHEN tr.ToStatus = 'Certified' THEN tr.OccurredAt END))
+        - julianday(min(CASE WHEN tr.ToStatus = 'InProgress' THEN tr.OccurredAt END))) * 24.0 AS hours,
+         min(CASE WHEN tr.ToStatus = 'Certified' THEN tr.OccurredAt END) AS certified_at
+  FROM StageGates g
+  JOIN GateTransitions tr ON tr.StageGateId = g.Id
+  JOIN ReleaseTrains t ON t.Id = g.ReleaseTrainId
+  LEFT JOIN ReleaseTypes ty ON ty.Id = t.ReleaseTypeId
+  LEFT JOIN Teams tm ON tm.Id = g.OwnerTeamId
+  WHERE t.WorkspaceId IN (SELECT value FROM json_each(:ws)) AND (:type IS NULL OR t.ReleaseTypeId = :type)
+  GROUP BY g.Id
+  HAVING hours IS NOT NULL AND hours >= 0 AND date(certified_at) BETWEEN :from AND :to
+), dims AS (
+  SELECT 'all' AS dimension, 'All gates' AS value, hours FROM spans
+  UNION ALL SELECT 'gate', GateName, hours FROM spans
+  UNION ALL SELECT 'class', GateClass, hours FROM spans
+  UNION ALL SELECT 'release_type', rtype, hours FROM spans
+  UNION ALL SELECT 'owner_team', owner_team, hours FROM spans
+), ranked AS (
+  SELECT dimension, value, hours,
+         row_number() OVER (PARTITION BY dimension, value ORDER BY hours) AS rn,
+         count(*)     OVER (PARTITION BY dimension, value)                AS n
+  FROM dims
+)
+SELECT dimension, value, n AS samples,
+       CASE WHEN n >= 3 THEN round(max(CASE WHEN rn = (n + 1) / 2 THEN hours END), 1) END AS median_h,
+       CASE WHEN n >= 3 THEN round(max(CASE WHEN rn = max(1, CAST(0.9 * n + 0.999 AS INTEGER)) THEN hours END), 1) END AS p90_h
+FROM ranked GROUP BY dimension, value
+ORDER BY CASE dimension WHEN 'all' THEN 0 WHEN 'gate' THEN 1 WHEN 'class' THEN 2 WHEN 'release_type' THEN 3 ELSE 4 END, value;
+
+-- M30 Gate first-pass rate — of the gates first certified in the period, those never failed and never de-certified (REOS-215)
+-- name: gate_first_pass_rate
+WITH certified AS (
+  SELECT g.Id, g.GateName,
+         NOT EXISTS (SELECT 1 FROM GateTransitions x WHERE x.StageGateId = g.Id AND (x.ToStatus = 'Failed' OR x.FromStatus = 'Certified')) AS first_pass
+  FROM StageGates g JOIN ReleaseTrains t ON t.Id = g.ReleaseTrainId
+  WHERE t.WorkspaceId IN (SELECT value FROM json_each(:ws)) AND (:type IS NULL OR t.ReleaseTypeId = :type)
+    AND date((SELECT min(x.OccurredAt) FROM GateTransitions x WHERE x.StageGateId = g.Id AND x.ToStatus = 'Certified')) BETWEEN :from AND :to
+), grp AS (
+  SELECT GateName, first_pass FROM certified UNION ALL SELECT 'All gates', first_pass FROM certified
+)
+SELECT GateName, count(*) AS certified, sum(first_pass) AS first_pass, count(*) - sum(first_pass) AS not_first_pass,
+       CASE WHEN count(*) >= 3 THEN round(100.0 * sum(first_pass) / count(*), 1) END AS first_pass_pct
+FROM grp GROUP BY GateName ORDER BY GateName = 'All gates' DESC, GateName;
+
+-- M31 Gate waiver rate — waivers granted in the period per gate name, against the gates certified or waived in it (REOS-215)
+-- name: gate_waiver_rate
+WITH decided AS (
+  SELECT g.GateName FROM StageGates g JOIN ReleaseTrains t ON t.Id = g.ReleaseTrainId
+  WHERE t.WorkspaceId IN (SELECT value FROM json_each(:ws)) AND (:type IS NULL OR t.ReleaseTypeId = :type)
+    AND g.CertifiedAt IS NOT NULL AND date(g.CertifiedAt) BETWEEN :from AND :to
+), granted AS (
+  SELECT g.GateName FROM GateWaivers w JOIN StageGates g ON g.Id = w.StageGateId JOIN ReleaseTrains t ON t.Id = g.ReleaseTrainId
+  WHERE t.WorkspaceId IN (SELECT value FROM json_each(:ws)) AND (:type IS NULL OR t.ReleaseTypeId = :type)
+    AND w.ApprovedAt IS NOT NULL AND date(w.ApprovedAt) BETWEEN :from AND :to
+), names AS (
+  SELECT GateName FROM decided UNION SELECT GateName FROM granted
+), per AS (
+  SELECT n.GateName, (SELECT count(*) FROM decided d WHERE d.GateName = n.GateName) AS decided, (SELECT count(*) FROM granted w WHERE w.GateName = n.GateName) AS waivers, 1 AS ord FROM names n
+  UNION ALL SELECT 'All gates', (SELECT count(*) FROM decided), (SELECT count(*) FROM granted), 0
+)
+SELECT GateName, decided, waivers AS waivers_granted, CASE WHEN decided >= 3 THEN round(100.0 * waivers / decided, 1) END AS waiver_pct
+FROM per WHERE ord = 0 OR waivers > 0 OR decided > 0 ORDER BY ord, GateName;
+
+-- M32 Gate waiver reasons — waivers granted in the period grouped by the reason as written (trimmed, case folded). Waivers carry no reason code in the schema, so identical wording is the grouping (REOS-215)
+-- name: gate_waiver_reasons
+SELECT min(trim(w.Reason)) AS reason, count(*) AS waivers, count(DISTINCT w.StageGateId) AS gates
+FROM GateWaivers w JOIN StageGates g ON g.Id = w.StageGateId JOIN ReleaseTrains t ON t.Id = g.ReleaseTrainId
+WHERE t.WorkspaceId IN (SELECT value FROM json_each(:ws)) AND (:type IS NULL OR t.ReleaseTypeId = :type)
+  AND w.ApprovedAt IS NOT NULL AND date(w.ApprovedAt) BETWEEN :from AND :to
+GROUP BY lower(trim(w.Reason)) ORDER BY waivers DESC, lower(trim(w.Reason));
+
+-- M33 Open gate waivers — requested and not yet decided, as of now, oldest request first, with their age in days (ignores the period; releases not archived) (REOS-215)
+-- name: gate_open_waivers
+SELECT g.Id AS GateId, g.ReleaseTrainId AS TrainId, t.Title, t.ReleaseKey, g.GateName, g.GateClass, w.RequestedAt AS requested_at,
+       round(julianday(:now) - julianday(w.RequestedAt), 1) AS age_days
+FROM GateWaivers w JOIN StageGates g ON g.Id = w.StageGateId JOIN ReleaseTrains t ON t.Id = g.ReleaseTrainId
+WHERE t.WorkspaceId IN (SELECT value FROM json_each(:ws)) AND (:type IS NULL OR t.ReleaseTypeId = :type)
+  AND t.ArchivedAt IS NULL AND w.ApprovedAt IS NULL AND w.DeclinedAt IS NULL AND g.Status NOT IN ('Certified', 'Waived')
+ORDER BY w.RequestedAt, w.Id;
+
+-- M34 Gate overdue ageing — open gates past their due day as of the display-zone day, oldest due day first, with business days overdue and the bucket 1-2, 3-5, 6-10 or 11+ (the Gate board's overdue rows; ignores the period) (REOS-215)
+-- name: gate_overdue_ageing
+WITH {{gate_overdue}}
+SELECT gate_id AS GateId, train_id AS TrainId, title AS Title, release_key AS ReleaseKey, gate_name AS GateName, gate_class AS GateClass, owner AS Owner, status AS Status, due_on AS due_on,
+       days_overdue, bdays AS business_days,
+       CASE WHEN bdays IS NULL THEN '' WHEN bdays <= 2 THEN '1-2' WHEN bdays <= 5 THEN '3-5' WHEN bdays <= 10 THEN '6-10' ELSE '11+' END AS bucket
+FROM overdue ORDER BY due_on, title, seq, gate_id;
+
+-- M35 Gate overdue buckets — the open overdue gates of M34 counted by business days overdue (ignores the period) (REOS-215)
+-- name: gate_overdue_buckets
+WITH {{gate_overdue}}, b(bucket, ord) AS (VALUES ('1-2', 1), ('3-5', 2), ('6-10', 3), ('11+', 4))
+SELECT b.bucket, (SELECT count(*) FROM overdue o WHERE o.bdays IS NOT NULL AND CASE WHEN o.bdays <= 2 THEN '1-2' WHEN o.bdays <= 5 THEN '3-5' WHEN o.bdays <= 10 THEN '6-10' ELSE '11+' END = b.bucket) AS gates,
+       (SELECT max(o.bdays) FROM overdue o WHERE o.bdays IS NOT NULL AND CASE WHEN o.bdays <= 2 THEN '1-2' WHEN o.bdays <= 5 THEN '3-5' WHEN o.bdays <= 10 THEN '6-10' ELSE '11+' END = b.bucket) AS oldest_business_days
+FROM b ORDER BY b.ord;
+
+-- M36 Gates due in the next 7 and 14 days — open gates due from the display-zone day up to 14 days ahead, soonest first, with the horizon they fall in (ignores the period; releases not archived) (REOS-215)
+-- name: gate_due_soon
+SELECT g.Id AS GateId, g.ReleaseTrainId AS TrainId, t.Title, t.ReleaseKey, g.GateName, g.GateClass, COALESCE(u.DisplayName, tm.Name, '') AS Owner, g.Status, g.DueOn AS due_on,
+       CAST(julianday(g.DueOn) - julianday(:localday) AS INTEGER) AS days_until,
+       CASE WHEN julianday(g.DueOn) - julianday(:localday) <= 7 THEN 'Next 7 days' ELSE '8 to 14 days' END AS horizon
+FROM StageGates g JOIN ReleaseTrains t ON t.Id = g.ReleaseTrainId LEFT JOIN Users u ON u.Id = g.OwnerUserId LEFT JOIN Teams tm ON tm.Id = g.OwnerTeamId
+WHERE t.WorkspaceId IN (SELECT value FROM json_each(:ws)) AND (:type IS NULL OR t.ReleaseTypeId = :type)
+  AND t.ArchivedAt IS NULL AND g.Status NOT IN ('Certified', 'Waived') AND g.DueOn >= :localday AND g.DueOn <= date(:localday, '+14 days')
+ORDER BY g.DueOn, t.Title, g.SequenceOrder, g.Id;

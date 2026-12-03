@@ -140,6 +140,7 @@ builder.Services.AddSingleton<AuditQueryService>();   // REOS-38 audit viewer (r
 builder.Services.AddSingleton(AnalyticsOptions.From(config));   // REOS-121 (Q-121a): Analytics:FiscalYearStartMonth; a bad value stops the start naming the key
 builder.Services.AddSingleton(sp => new PirDueMap(sp.GetRequiredService<DisplayClock>(), PirDue.BusinessDaysFrom(config)));   // REOS-121: PIR due dates for M18 and M24, counted as the reminders count them
 builder.Services.AddSingleton<ReleaseMgmt.Api.Auth.AnalyticsScope>();   // REOS-121 (D49): analytics read across the person's own workspaces
+builder.Services.AddSingleton<GateAgeMap>();   // REOS-215: business days overdue for the gate analytics
 builder.Services.AddSingleton<AnalyticsService>();   // REOS-46 analytics M1-M24 (read-only, own connection)
 builder.Services.AddSingleton<CabMinutesBuilder>();   // REOS-181 the CAB minutes PDF (behind RequireModule("cab"))
 builder.Services.AddSingleton<PortfolioReportBuilder>();   // REOS-121 the portfolio PDF

@@ -38,3 +38,14 @@ public sealed record M25Row(string ChangeType, long Changes, double? MedianH, do
 public sealed record M26Row(string ChangeType, long Decided, double? MedianH, double? P90H, double? MaxH);
 public sealed record M27Row(long Changes, long Standard, long Normal, long Emergency, double? EmergencyPct);
 public sealed record M28Row(string ChangeType, long Implemented, long Measured, long Failed, double? ChangeFailPct);
+
+// REOS-215: gate analytics (M29..M36), core and module-free. A figure built from fewer than 3 gates is null (the screen shows a dash and says why), never 0.
+public sealed record M29Row(string Dimension, string Value, long Samples, double? MedianH, double? P90H);
+public sealed record M30Row(string GateName, long Certified, long FirstPass, long NotFirstPass, double? FirstPassPct);
+public sealed record M31Row(string GateName, long Decided, long WaiversGranted, double? WaiverPct);
+public sealed record M32Row(string Reason, long Waivers, long Gates);
+public sealed record M33Row(string GateId, string TrainId, string Title, string? ReleaseKey, string GateName, string GateClass, string RequestedAt, double AgeDays);
+public sealed record M34Row(string GateId, string TrainId, string Title, string? ReleaseKey, string GateName, string GateClass, string Owner, string Status, string DueOn, long DaysOverdue, long? BusinessDays, string Bucket);
+public sealed record M35Row(string Bucket, long Gates, long? OldestBusinessDays);
+public sealed record M36Row(string GateId, string TrainId, string Title, string? ReleaseKey, string GateName, string GateClass, string Owner, string Status, string DueOn, long DaysUntil, string Horizon);
+

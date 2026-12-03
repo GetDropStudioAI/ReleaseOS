@@ -57,7 +57,10 @@ public sealed record DigestDecision(string Title, string Detail, string Release,
 /// <param name="PreviousAt">When the previous digest was sent, or null when there is none to compare with (the first digest).</param>
 public sealed record DigestHeadline(int InFlight, int OnTrack, int AtRisk, int OffTrack, DateTime? PreviousAt, int? PreviousInFlight, int? PreviousOnTrack, int? PreviousAtRisk, int? PreviousOffTrack);
 
-public sealed record DigestGates(int PassedThisWeek, int WaiversGranted, IReadOnlyList<DigestGateLine> DueNextWeek, int DueNextWeekCount, IReadOnlyList<DigestGateLine> Overdue, int OverdueCount);
+/// <param name="MedianCycle">REOS-215: the median gate cycle time in hours over the last 28 days (analytics M29, "All gates"), or a dash with the reason when fewer than 3 gates were certified; null when the digest was built without it.</param>
+/// <param name="FirstPass">REOS-215: the share of gates first certified in those 28 days that were never failed or de-certified (analytics M30, "All gates"); same dash rule.</param>
+public sealed record DigestGates(int PassedThisWeek, int WaiversGranted, IReadOnlyList<DigestGateLine> DueNextWeek, int DueNextWeekCount, IReadOnlyList<DigestGateLine> Overdue, int OverdueCount,
+    DigestFigure? MedianCycle = null, DigestFigure? FirstPass = null);
 public sealed record DigestMilestones(int HitThisWeek, IReadOnlyList<DigestMilestoneLine> Slipped, int SlippedCount, IReadOnlyList<DigestMilestoneLine> DueNextWeek, int DueNextWeekCount);
 /// <summary>The delivery figures use the analytics definitions: M10 (change failure rate: the share of releases that finished with anything but Successful) and M23 (deployments and rollbacks). The trend is the four weeks before this week.</summary>
 public sealed record DigestDelivery(DigestFigure ChangeFailureThisWeek, int ReleasesFinishedThisWeek, DigestFigure ChangeFailureTrend, int ReleasesFinishedTrend,

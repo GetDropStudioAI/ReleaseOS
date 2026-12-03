@@ -36,11 +36,18 @@ async function openDigest(page: Page) {
 async function pretendEmailIsOn(page: Page, over: { enabled?: boolean } = {}) {
   await page.route('**/api/v1/exec-digest', async route => {
     if (route.request().method() !== 'GET') return route.continue()
-    const res = await route.fetch()
-    const j = await res.json()
-    j.status = { ...j.status, emailEnabled: true, publicUrlSet: true, canSend: true, cannotSendBecause: null, activeRecipientCount: 3, recipientCount: 3 }
-    j.settings = { ...j.settings, configured: true, enabled: over.enabled ?? false, version: j.settings.version ?? 1, nextFireAt: over.enabled ? '2026-12-14T14:00:00Z' : null }
-    return route.fulfill({ response: res, json: j })
+    try {
+      const res = await route.fetch()
+      const j = await res.json()
+      j.status = { ...j.status, emailEnabled: true, publicUrlSet: true, canSend: true, cannotSendBecause: null, activeRecipientCount: 3, recipientCount: 3 }
+      j.settings = { ...j.settings, configured: true, enabled: over.enabled ?? false, version: j.settings.version ?? 1, nextFireAt: over.enabled ? '2026-12-14T14:00:00Z' : null }
+      return await route.fulfill({ response: res, json: j })
+    } catch (e) {
+      // A reload or a navigation cancels the request the page had in flight, and Playwright then disposes the response this handler was reading ("Response has been
+      // disposed", seen once in the full regression). There is nobody left to answer; any other error is a real failure and is rethrown.
+      if (/disposed|closed|aborted|cancel/i.test(String(e))) return
+      throw e
+    }
   })
 }
 

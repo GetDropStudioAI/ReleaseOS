@@ -71,7 +71,7 @@ public sealed class NotificationScheduler : BackgroundService
         var fired = 0;
         var rules = new (string Name, Func<CancellationToken, Task<int>> Run)[]
         {
-            ("gates", GateRulesAsync), ("steps", StepRulesAsync), ("conditions", ConditionRulesAsync), ("reviews", ReviewRulesAsync),
+            ("gates", GateRulesAsync), ("steps", StepRulesAsync), ("conditions", ConditionRulesAsync), ("reviews", ReviewRulesAsync), ("milestones", MilestoneRulesAsync),
         };
         foreach (var (name, run) in rules)
         {
@@ -226,6 +226,25 @@ public sealed class NotificationScheduler : BackgroundService
             var why = r.Pir.RequiredReason == PirDue.Aborted ? "the train was aborted" : "a live run was rolled back";
             fired += await FireAsync(new("PirOverdue", "PostImplementationReview", r.Pir.Id, 1,
                 $"The post-implementation review ({why}) was due {MessageStyle.Utc(d)} and is not held yet", await RoleRecipientsAsync(db, Roles.ReleaseManager, ct), null, r.Pir.ReleaseTrainId), ct);
+        }
+        return fired;
+    }
+
+    // ---- milestones whose dependency finishes after they are due (REOS-216) -------------------------------------------------------------------
+    /// <summary>Tells the owner of an open milestone (the person, or the members of the owning team) once per dependency that it now finishes after the milestone is due. A milestone with no owner has only the flag on screen.</summary>
+    private async Task<int> MilestoneRulesAsync(CancellationToken ct)
+    {
+        var late = await new MilestoneSlipService(_dbf, _time, Clock).LateDependenciesAsync(ct);
+        if (late.Count == 0) return 0;
+        await using var db = await _dbf.CreateDbContextAsync(ct);
+        var fired = 0;
+        foreach (var (m, l) in late)
+        {
+            var owner = await OwnerRecipientsAsync(db, m.OwnerUserId, m.OwnerTeamId, ct);
+            if (owner.Count == 0) continue;
+            var by = l.FinishedAlready ? $"was finished {l.FinishesOn}" : $"now finishes {l.FinishesOn}";
+            fired += await FireAsync(new("MilestoneDependencyLate", "MilestoneDependency", l.DependencyId, 0,
+                $"Milestone '{m.Name}' (due {MessageStyle.Utc(DateOnly.Parse(m.DueOn))}) depends on '{l.Name}' of {l.TrainTitle}, which {by} UTC, {l.Days} {(l.Days == 1 ? "day" : "days")} after it", owner, m.OwnerTeamId, m.TrainId), ct);
         }
         return fired;
     }

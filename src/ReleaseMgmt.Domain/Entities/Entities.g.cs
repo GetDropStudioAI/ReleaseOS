@@ -1479,3 +1479,12 @@ public class ExecDigestSends
     public DateTime? FinishedAt { get; set; }
     public int Version { get; set; } = 1;
 }
+
+public class MilestoneDependencies
+{
+    public string Id { get; set; } = Ids.New();
+    public string MilestoneId { get; set; } = "";
+    public string DependsOnMilestoneId { get; set; } = "";
+    public string CreatedByUserId { get; set; } = "";
+    public DateTime CreatedAt { get; set; }
+}

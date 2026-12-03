@@ -13,8 +13,8 @@ public sealed record MilestoneView(string Id, string TrainId, string Name, strin
 /// <summary>New milestone. Owner is optional: a person, a team, or nobody (Q-0841).</summary>
 public sealed record NewMilestone(string? Name, DateOnly? DueOn, string? OwnerUserId, string? OwnerTeamId, string? Note);
 
-/// <summary>Edit. Null leaves a field as it is; <c>Note = ""</c> clears the note; <c>ClearOwner</c> removes the owner; a new owner replaces the old one.</summary>
-public sealed record MilestonePatch(string? Name, DateOnly? DueOn, string? OwnerUserId, string? OwnerTeamId, bool? ClearOwner, string? Note);
+/// <summary>Edit. Null leaves a field as it is; <c>Note = ""</c> clears the note; <c>ClearOwner</c> removes the owner; a new owner replaces the old one. <c>Reason</c> (REOS-216) says why the date moved; it is kept in the audit row of a date move and nowhere else.</summary>
+public sealed record MilestonePatch(string? Name, DateOnly? DueOn, string? OwnerUserId, string? OwnerTeamId, bool? ClearOwner, string? Note, string? Reason = null);
 
 /// <summary>
 /// Train milestones (decision 2026-10-01, Q-0840..Q-0846): named key dates on a train. Informational: never certified, never a guard on a gate or train move.
@@ -88,9 +88,9 @@ public sealed class MilestoneService(IDbContextFactory<ReleaseDbContext> dbf, Ti
         return null;
     }
 
-    private static object Snapshot(TrainMilestones m) => new
+    private static object Snapshot(TrainMilestones m, string? reason = null) => new
     {
-        name = m.Name, dueOn = m.DueOn.ToString("yyyy-MM-dd"), ownerUserId = m.OwnerUserId, ownerTeamId = m.OwnerTeamId, note = m.Note, done = m.IsDone, version = m.Version, offsetDays = m.OffsetDays,
+        name = m.Name, dueOn = m.DueOn.ToString("yyyy-MM-dd"), ownerUserId = m.OwnerUserId, ownerTeamId = m.OwnerTeamId, note = m.Note, done = m.IsDone, version = m.Version, offsetDays = m.OffsetDays, reason,
     };
 
     private void Stamp(TrainMilestones m, Actor actor, DateTime now, bool bump = true)
@@ -130,17 +130,18 @@ public sealed class MilestoneService(IDbContextFactory<ReleaseDbContext> dbf, Ti
                 : p.OwnerUserId is not null || p.OwnerTeamId is not null ? (p.OwnerUserId, p.OwnerTeamId) : (m.OwnerUserId, m.OwnerTeamId);
             var name = p.Name ?? m.Name;
             var note = p.Note is null ? m.Note : MilestoneRules.NormaliseNote(p.Note);
-            var f = MilestoneRules.Validate(name, note, ownerUser, ownerTeam) ?? await OwnerFailure(db, ownerUser, ownerTeam, ct);
+            var f = MilestoneRules.Validate(name, note, ownerUser, ownerTeam) ?? MilestoneSlipRules.ValidateReason(p.Reason) ?? await OwnerFailure(db, ownerUser, ownerTeam, ct);
             if (f is not null) return ServiceResult<TrainMilestones>.Fail(f);
             var before = Snapshot(m);
             var (newName, newDue) = (name.Trim(), p.DueOn ?? m.DueOn);
             if (newName == m.Name && newDue == m.DueOn && ownerUser == m.OwnerUserId && ownerTeam == m.OwnerTeamId && note == m.Note)
                 return ServiceResult<TrainMilestones>.Ok(m);   // nothing to change: no Version bump, no audit row
             // RT7 (Q9): a date set by hand is a fixed date; a milestone that came from a template stops moving with the target.
-            if (newDue != m.DueOn) m.OffsetDays = null;
+            var moved = newDue != m.DueOn;
+            if (moved) m.OffsetDays = null;
             m.Name = newName; m.DueOn = newDue; m.OwnerUserId = ownerUser; m.OwnerTeamId = ownerTeam; m.Note = note;
             Stamp(m, actor, Now);
-            Audit(db, actor, m.ReleaseTrainId, Entity, m.Id, "Update", before, Snapshot(m));
+            Audit(db, actor, m.ReleaseTrainId, Entity, m.Id, "Update", before, Snapshot(m, moved ? MilestoneSlipRules.NormaliseReason(p.Reason) : null));   // the reason is kept only with a date move
             await db.SaveChangesAsync(ct);
             return ServiceResult<TrainMilestones>.Ok(m);
         }, ct);
@@ -172,6 +173,18 @@ public sealed class MilestoneService(IDbContextFactory<ReleaseDbContext> dbf, Ti
             if (m is null) return ServiceResult<object>.NotFound("milestone");
             if (VersionMismatch(expectedVersion, m.Version)) return ServiceResult<object>.Conflict(m);
             Audit(db, actor, m.ReleaseTrainId, Entity, m.Id, "Delete", Snapshot(m), null);
+            // REOS-216: its dependencies go with it (the database would cascade); each one is audited so the trail says what stopped being needed.
+            var deps = await db.Set<MilestoneDependencies>().Where(d => d.MilestoneId == id || d.DependsOnMilestoneId == id).ToListAsync(ct);
+            foreach (var d in deps)
+            {
+                var otherId = d.MilestoneId == id ? d.DependsOnMilestoneId : d.MilestoneId;
+                var other = await db.Set<TrainMilestones>().AsNoTracking().SingleOrDefaultAsync(x => x.Id == otherId, ct);
+                var needer = d.MilestoneId == id ? m : other;
+                Audit(db, actor, needer?.ReleaseTrainId ?? m.ReleaseTrainId, "MilestoneDependency", d.Id, "Remove",
+                    new { milestoneId = d.MilestoneId, dependsOnMilestoneId = d.DependsOnMilestoneId, because = "a milestone it joins was deleted" }, null);
+                if (other is not null && other.ReleaseTrainId != m.ReleaseTrainId) Touch(other.ReleaseTrainId);
+            }
+            db.Set<MilestoneDependencies>().RemoveRange(deps);
             db.Set<TrainMilestones>().Remove(m);
             await db.SaveChangesAsync(ct);
             return ServiceResult<object>.Ok(new { id = m.Id, deleted = true });

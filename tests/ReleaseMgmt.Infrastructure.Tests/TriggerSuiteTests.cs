@@ -1033,4 +1033,33 @@ INSERT INTO TemplateTasks(Id,TemplateId,TemplateGateId,TaskDescription,SequenceO
         Check(db, "INSERT INTO EmailOutbox(Id,ToAddress,Category,Subject,BodyText,BodyHtml,DedupKey,Status,NextAttemptAt,CreatedAt) VALUES('eo3','ceo@example.com','ExecDigest','S','T','<p>H</p>','execdigest:s1:r2','Pending',?,?)", false, "the same digest copy queued twice (the outbox dedup key)", [Now, Now], "UNIQUE");
     }
     // <<< UPGRADE 023 <<<
+
+    // >>> UPGRADE 024 (REOS-216): milestone dependencies, ported from tests/reference/test_schema.py. >>>
+    [Fact]
+    public void Milestone_dependencies_stay_in_one_workspace_never_loop_and_keep_their_two_milestones()
+    {
+        using var db = fx.Fresh();
+        Exec(db, "INSERT INTO Workspaces(Id,Name,Slug,CreatedAt) VALUES('w2','EU','eu',?)", Now);
+        Exec(db, "INSERT INTO ReleaseTrains(Id,Title,TargetReleaseDate,CreatedAt,UpdatedAt) VALUES('t2','R26.11','2026-11-30',?,?)", Now, Now);
+        Exec(db, "INSERT INTO ReleaseTrains(Id,Title,TargetReleaseDate,CreatedAt,UpdatedAt,WorkspaceId) VALUES('tw2','EU release','2026-12-30',?,?,'w2')", Now, Now);
+        Exec(db, "INSERT INTO TrainMilestones(Id,ReleaseTrainId,Name,DueOn) VALUES('ma','t1','Code complete','2026-10-10'),('mb','t1','UAT sign-off','2026-10-20'),('mc','t2','Cert ready','2026-11-10'),('md','t1','Docs','2026-10-25'),('mx','tw2','EU milestone','2026-12-01')");
+        const string MD = "INSERT INTO MilestoneDependencies(Id,MilestoneId,DependsOnMilestoneId,CreatedByUserId,CreatedAt) VALUES(?,?,?,'rte',?)";
+        Check(db, MD, true, "a milestone depends on another of the same release", ["d1", "mb", "ma", Now]);
+        Check(db, MD, true, "a milestone depends on a milestone of another release (same workspace)", ["d2", "mc", "mb", Now]);
+        Check(db, MD, false, "the same dependency twice", ["d3", "mb", "ma", Now], "UNIQUE");
+        Check(db, MD, false, "a milestone that depends on itself", ["d4", "ma", "ma", Now], "cannot depend on itself");
+        Check(db, MD, false, "a two-milestone loop (A needs B, B needs A)", ["d5", "ma", "mb", Now], "cannot depend on itself");
+        Check(db, MD, false, "a longer loop across releases (A needs C, C needs B, B needs A)", ["d6", "ma", "mc", Now], "cannot depend on itself");
+        Check(db, MD, true, "a diamond is not a loop (D needs A)", ["d7", "md", "ma", Now]);
+        Check(db, MD, true, "... and C needs D", ["d8", "mc", "md", Now]);
+        Check(db, MD, false, "a dependency on a milestone of another workspace", ["d9", "ma", "mx", Now], "another workspace");
+        Check(db, MD, false, "a dependency from a milestone of another workspace", ["d10", "mx", "ma", Now], "another workspace");
+        Check(db, "UPDATE MilestoneDependencies SET DependsOnMilestoneId='md' WHERE Id='d1'", false, "a dependency pointed at another milestone", null, "keeps its two milestones");
+        Check(db, "UPDATE MilestoneDependencies SET MilestoneId='md' WHERE Id='d1'", false, "a dependency moved to another milestone", null, "keeps its two milestones");
+        Check(db, "DELETE FROM MilestoneDependencies WHERE Id='d8'", true, "a dependency is removed");
+        Check(db, MD, true, "after removing C needs D, D may need C", ["d12", "md", "mc", Now]);
+        Check(db, "DELETE FROM TrainMilestones WHERE Id='mb'", true, "a milestone is deleted");
+        AssertTrue(Count(db, "SELECT COUNT(*) FROM MilestoneDependencies WHERE MilestoneId='mb' OR DependsOnMilestoneId='mb'") == 0, "its dependencies went with it");
+    }
+    // <<< UPGRADE 024 <<<
 }

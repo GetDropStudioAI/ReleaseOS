@@ -1536,5 +1536,34 @@ check(db23, "INSERT INTO EmailOutbox(Id,ToAddress,Category,Subject,BodyText,Body
 check(db23, "INSERT INTO EmailOutbox(Id,ToAddress,Category,Subject,BodyText,BodyHtml,DedupKey,Status,NextAttemptAt,CreatedAt) VALUES('eo3','ceo@example.com','ExecDigest','S','T','<p>H</p>','execdigest:s1:r2','Pending',?,?)", False, "the same digest copy queued twice (the outbox dedup key)", (NOW, NOW), expect="UNIQUE")
 # <<< UPGRADE 023 <<<
 
+# >>> UPGRADE 024 (REOS-216): milestone slip tracking. Own block so a merge with another session's tests is a paste. >>>
+print("\nMilestone dependencies: same workspace only, no cycles, identity fixed (REOS-216)")
+db24 = db_fresh()
+db24.executescript(f"""
+INSERT INTO Workspaces(Id,Name,Slug,CreatedAt) VALUES('w2','EU','eu','{NOW}');
+INSERT INTO ReleaseTrains(Id,Title,TargetReleaseDate,CreatedAt,UpdatedAt) VALUES('t2','R26.11','2026-11-30','{NOW}','{NOW}');
+INSERT INTO ReleaseTrains(Id,Title,TargetReleaseDate,CreatedAt,UpdatedAt,WorkspaceId) VALUES('tw2','EU release','2026-12-30','{NOW}','{NOW}','w2');
+INSERT INTO TrainMilestones(Id,ReleaseTrainId,Name,DueOn) VALUES('ma','t1','Code complete','2026-10-10'),('mb','t1','UAT sign-off','2026-10-20'),('mc','t2','Cert ready','2026-11-10'),('md','t1','Docs','2026-10-25'),('mx','tw2','EU milestone','2026-12-01');
+""")
+MD = "INSERT INTO MilestoneDependencies(Id,MilestoneId,DependsOnMilestoneId,CreatedByUserId,CreatedAt) VALUES(?,?,?,'rte',?)"
+check(db24, MD, True, "a milestone depends on another of the same release", ('d1', 'mb', 'ma', NOW))
+check(db24, MD, True, "a milestone depends on a milestone of another release (same workspace)", ('d2', 'mc', 'mb', NOW))
+check(db24, MD, False, "the same dependency twice", ('d3', 'mb', 'ma', NOW), expect="UNIQUE")
+check(db24, MD, False, "a milestone that depends on itself", ('d4', 'ma', 'ma', NOW), expect="cannot depend on itself")
+check(db24, MD, False, "a two-milestone loop (A needs B, B needs A)", ('d5', 'ma', 'mb', NOW), expect="cannot depend on itself")
+check(db24, MD, False, "a longer loop across releases (A needs C, C needs B, B needs A)", ('d6', 'ma', 'mc', NOW), expect="cannot depend on itself")
+check(db24, MD, True, "a diamond is not a loop (D needs A, C needs D)", ('d7', 'md', 'ma', NOW))
+check(db24, MD, True, "... and C needs D", ('d8', 'mc', 'md', NOW))
+check(db24, MD, False, "a dependency on a milestone of another workspace", ('d9', 'ma', 'mx', NOW), expect="another workspace")
+check(db24, MD, False, "a dependency from a milestone of another workspace", ('d10', 'mx', 'ma', NOW), expect="another workspace")
+check(db24, MD, False, "a dependency on a milestone that does not exist", ('d11', 'ma', 'nope', NOW), expect="FOREIGN KEY")
+check(db24, "UPDATE MilestoneDependencies SET DependsOnMilestoneId='md' WHERE Id='d1'", False, "a dependency pointed at another milestone", expect="keeps its two milestones")
+check(db24, "UPDATE MilestoneDependencies SET MilestoneId='md' WHERE Id='d1'", False, "a dependency moved to another milestone", expect="keeps its two milestones")
+check(db24, "DELETE FROM MilestoneDependencies WHERE Id='d8'", True, "a dependency is removed")
+check(db24, MD, True, "after removing C needs D, D may need C", ('d12', 'md', 'mc', NOW))
+check(db24, "DELETE FROM TrainMilestones WHERE Id='mb'", True, "a milestone is deleted")
+assert_true(db24.execute("SELECT COUNT(*) FROM MilestoneDependencies WHERE MilestoneId='mb' OR DependsOnMilestoneId='mb'").fetchone()[0] == 0, "its dependencies went with it")
+# <<< UPGRADE 024 <<<
+
 print(f"\n{passed} passed, {failed} failed")
 sys.exit(1 if failed else 0)

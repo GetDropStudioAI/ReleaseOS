@@ -132,14 +132,26 @@ public sealed class ExecDigestBuilder(IDbContextFactory<ReleaseDbContext> dbf, O
         var slipM = slipped.OrderByDescending(m => m.DaysLate).ThenBy(m => m.Milestone, StringComparer.Ordinal).ToList();
         var dueM = dueMilestones.OrderBy(m => m.DueOn).ThenBy(m => m.Milestone, StringComparer.Ordinal).ToList();
 
+        // REOS-215: the gate analytics' two headline figures, over the last 28 UTC days, in the same definitions as the Gates tab (M29 and M30, the "All gates" rows)
+        var (cycle, firstPass) = await GateFiguresAsync(scope, now, ct);
         var headline = new DigestHeadline(inFlight, onTrack, atRisk, offTrack, previous?.At, previous?.InFlight, previous?.OnTrack, previous?.AtRisk, previous?.OffTrack);
         var nothing = inFlight == 0 && passed == 0 && waivers == 0 && hit == 0 && overdueGates.Count == 0 && dueGates.Count == 0 && slipped.Count == 0 && dueMilestones.Count == 0 && decisions.Count == 0
                       && !delivery.ChangeFailureThisWeek.Has && !delivery.DeploymentsThisWeek.Has && !delivery.ChangeFailureTrend.Has && !delivery.DeploymentsWeeklyAverage.Has;
         return new DigestModel(now, weekFrom, zoneId, scope.Names, links.To("/"), headline, shown.Take(maxReleases).ToList(), Math.Max(0, shown.Count - maxReleases),
-            new DigestGates(passed, waivers, dueG.Take(MaxLines).ToList(), dueG.Count, overG.Take(MaxLines).ToList(), overG.Count),
+            new DigestGates(passed, waivers, dueG.Take(MaxLines).ToList(), dueG.Count, overG.Take(MaxLines).ToList(), overG.Count, cycle, firstPass),
             new DigestMilestones(hit, slipM.Take(MaxLines).ToList(), slipM.Count, dueM.Take(MaxLines).ToList(), dueM.Count), delivery,
             decisions.Take(MaxDecisions).ToList(), Math.Max(0, decisions.Count - MaxDecisions),
             nothing ? "No release is in flight and nothing happened in the last seven days, so there is nothing to report." : null);
+    }
+
+    private async Task<(DigestFigure Cycle, DigestFigure FirstPass)> GateFiguresAsync(DigestScope scope, DateTime now, CancellationToken ct)
+    {
+        var utc = DateOnly.FromDateTime(now);
+        var w = new AnalyticsWindow(utc.AddDays(-27), utc, now) { Workspaces = scope.WorkspaceIds, WorkspaceId = scope.WorkspaceIds[0], LocalDay = utc };
+        var cycle = (await analytics.M29Async(w, ct)).FirstOrDefault(r => r.Dimension == "all");
+        var first = (await analytics.M30Async(w, ct)).FirstOrDefault(r => r.GateName == "All gates");
+        static DigestFigure Fig(double? v, long n, string what) => v is { } x ? DigestFigure.Of(x) : DigestFigure.Missing(n == 0 ? $"no gate was {what} in the last 28 days" : $"only {n} {(n == 1 ? "gate was" : "gates were")} {what} in the last 28 days; at least 3 are needed");
+        return (Fig(cycle?.MedianH, cycle?.Samples ?? 0, "certified"), Fig(first?.FirstPassPct, first?.Certified ?? 0, "certified"));
     }
 
     private async Task<DigestDelivery> DeliveryAsync(DigestScope scope, DateTime now, CancellationToken ct)

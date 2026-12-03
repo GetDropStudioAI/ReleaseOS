@@ -241,8 +241,8 @@ for (const scheme of ['light', 'dark'] as const) {
       expect(bytes.subarray(0, 2).toString('latin1')).toBe('PK')                    // a zip container
       const names = bytes.toString('latin1')                                        // zip entry names are stored in the clear
       expect(names).toContain('xl/workbook.xml')
-      expect(names).toContain('xl/worksheets/sheet25.xml')                          // Parameters + 24 metrics (REOS-121)
-      expect(names).not.toContain('xl/worksheets/sheet26.xml')
+      expect(names).toContain('xl/worksheets/sheet33.xml')                          // Parameters + 24 metrics (REOS-121) + the 8 gate metrics (REOS-215)
+      expect(names).not.toContain('xl/worksheets/sheet34.xml')
       await expect(button).toBeEnabled()
       await scan(page, `analytics after the workbook download (${scheme})`)
 

@@ -61,7 +61,7 @@ test('module off: no Change advisory tab on Analytics, the CAB metrics and the m
   await openPage(page, '/analytics?view=cab')   // a stale link falls back to the Operations view
   await expect(page.getByRole('tab', { name: 'Operations' })).toHaveAttribute('aria-selected', 'true')
   const index = (await ok(api(page, 'GET', '/api/v1/analytics'))) as { id: string }[]
-  expect(index.map(m => m.id)).toEqual(Array.from({ length: 24 }, (_, i) => `M${i + 1}`))
+  expect(index.map(m => m.id)).toEqual([...Array.from({ length: 24 }, (_, i) => `M${i + 1}`), ...Array.from({ length: 8 }, (_, i) => `M${i + 29}`)])   // the core 24 and the gate metrics M29..M36 (REOS-215); M25..M28 need the CAB module
   for (const url of ['/api/v1/analytics/M25', '/api/v1/analytics/M28/xlsx', '/api/v1/analytics/M27/csv', '/api/v1/cab/meetings/x/minutes.pdf'])
     expect((await api(page, 'GET', url)).status, url).toBe(404)
   expect((await api(page, 'GET', '/api/v1/analytics/M1')).status).toBe(200)

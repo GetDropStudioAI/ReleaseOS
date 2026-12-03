@@ -200,6 +200,7 @@ test('with email on: Send me a test and Send now each ask first and say who gets
   await clickOpensDialog(page, 'Send now')
   await page.getByRole('dialog').getByRole('button', { name: 'Send to 3' }).click()
   await expect.poll(() => posts).toEqual(['POST /api/v1/exec-digest:send'])
+  await expect(page.getByRole('dialog')).toHaveCount(0)   // the Send now dialog is gone before the next one is opened (on a slow runner the next click landed while it was still closing)
 
   await clickOpensDialog(page, 'Send me a test')
   dialog = page.getByRole('dialog')

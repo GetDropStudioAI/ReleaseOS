@@ -17,6 +17,8 @@ import { useAction } from './useAction'
 const AnalyticsChart = lazy(() => import('./AnalyticsChart'))
 // REOS-121: the VP and Director views are fetched when first opened.
 const AnalyticsExecutive = lazy(() => import('./AnalyticsViews'))
+// REOS-215: the Gates tab
+const AnalyticsGates = lazy(() => import('./AnalyticsGates'))
 
 /**
  * Screen 2, Analytics (REOS-47, mockups/Analytics.html): a period line, six headline figures, then one chart per metric, each titled with the finding computed
@@ -62,7 +64,7 @@ async function loadAll(from: string, to: string, type: string, choice: Workspace
   return out
 }
 
-export default function AnalyticsScreen({ me }: { me: Me }) {
+export default function AnalyticsScreen({ me, onOpenGate }: { me: Me; onOpenGate?: (trainId: string, gateId: string) => void }) {
   const [data, setData] = useState<Loaded | null>(null)
   const [from, setFrom] = useState(''), [to, setTo] = useState('')
   const [busy, setBusy] = useState(false)
@@ -148,11 +150,11 @@ export default function AnalyticsScreen({ me }: { me: Me }) {
   })
 
   // REOS-213: the Export menu carries the period, the as-of instant, the release type, the workspaces and the grouping the screen shows
-  const reportFilters = Object.fromEntries(new URLSearchParams(execQuery({ from, to, now: asOf, choice, groupBy, grouped: view !== 'ops' && view !== 'cab', type })))
+  const reportFilters = Object.fromEntries(new URLSearchParams(execQuery({ from, to, now: asOf, choice, groupBy, grouped: view !== 'ops' && view !== 'cab' && view !== 'gates', type })))
   const asOfText = asOf ? dueText({ dueAt: asOf, dueOn: null }) : null
   const heading = <PageHeading trail={['Workspace', 'Analytics']} title="Analytics"
     description={<>{asOfText ? <>Data as of <span className="mono">{asOfText.utc}</span>{asOfText.local ? <> ({asOfText.local})</> : null}. </> : null}Blockers, scope churn and links are as of now and ignore the period.</>}
-    actions={asOf ? <ExportMenu report={`analytics-${view}`} name={`the ${view === 'ops' ? 'Operations' : view === 'vp' ? 'VP' : view === 'director' ? 'Director' : 'Change advisory'} analytics`} query={reportFilters}
+    actions={asOf ? <ExportMenu report={`analytics-${view}`} name={`the ${view === 'ops' ? 'Operations' : view === 'vp' ? 'VP' : view === 'director' ? 'Director' : view === 'gates' ? 'Gates' : 'Change advisory'} analytics`} query={reportFilters}
       extras={[
         ...(view === 'vp' ? [{ id: 'portfolio-pdf', label: 'Portfolio report (PDF)', run: async () => { await exportPdf() } }] : []),
         { id: 'workbook', label: 'Workbook (XLSX), all metrics', run: async () => { await exportWorkbook() } },
@@ -179,7 +181,7 @@ export default function AnalyticsScreen({ me }: { me: Me }) {
   // the workspaces this view reads: the person's own memberships only (GET /analytics/scope); one workspace means nothing to choose, and the screen says so
   const mine = scope?.workspaces ?? []
   const pickWorkspaces = (v: string) => { setChoice(v); choiceRef.current = v; if (view === 'ops') void run(from, to, true, typeRef.current, v) }
-  const wsOptions = [...(view === 'ops' || view === 'cab' ? [{ value: '', label: 'Current workspace' }] : []), { value: 'all', label: `All my workspaces (${mine.length})` }, ...mine.map(w => ({ value: w.slug, label: w.name }))]
+  const wsOptions = [...(view === 'ops' || view === 'cab' || view === 'gates' ? [{ value: '', label: 'Current workspace' }] : []), { value: 'all', label: `All my workspaces (${mine.length})` }, ...mine.map(w => ({ value: w.slug, label: w.name }))]
   const shown = scope ? chosenWorkspaces(scope, choice) : []
   const controls = <div className="an-scope">
     <Tabs tabs={cabOn ? [...VIEWS, CAB_VIEW] : VIEWS} value={view} onChange={v => changeView(v as AnalyticsView)} label="Analytics view" group="an-view" />
@@ -188,12 +190,19 @@ export default function AnalyticsScreen({ me }: { me: Me }) {
         : !scope ? <span className="an-note">Loading your workspaces…</span>
         : mine.length <= 1 ? <span className="an-note" data-testid="an-scope-single">Workspace: {mine[0]?.name ?? 'none'}. You belong to one workspace, so there is nothing to combine.</span>
         : <span className="an-period-field"><span aria-hidden="true">Workspaces</span><FilterSelect label="Workspaces" value={choice} options={wsOptions} onChange={pickWorkspaces} /></span>}
-      {view !== 'ops' && view !== 'cab' && <span className="an-period-field"><span aria-hidden="true">Group by</span><FilterSelect label="Group by" value={groupBy} options={groupingsFor(view).map(g => ({ value: g.value, label: g.label }))} onChange={setGroupBy} /></span>}
+      {view !== 'ops' && view !== 'cab' && view !== 'gates' && <span className="an-period-field"><span aria-hidden="true">Group by</span><FilterSelect label="Group by" value={groupBy} options={groupingsFor(view).map(g => ({ value: g.value, label: g.label }))} onChange={setGroupBy} /></span>}
     </div>
-    {scope && <p className="an-note" data-testid="an-scope-heading">{scopeHeading(shown, mine.length)}{view !== 'ops' && view !== 'cab' ? <> · {quarterBasis(scope)}</> : null}</p>}
+    {scope && <p className="an-note" data-testid="an-scope-heading">{scopeHeading(shown, mine.length)}{view !== 'ops' && view !== 'cab' && view !== 'gates' ? <> · {quarterBasis(scope)}</> : null}</p>}
   </div>
 
   if (view === 'cab' && cabOn !== true) return <div className="os-page">{heading}<LoadingState what="analytics" /></div>   // until the index says the module is on (a stale ?view=cab falls back to Operations below)
+  if (view === 'gates') return <div className="os-page">{heading}{controls}{period}
+    <TabPanel id={view} group="an-view">
+      <Suspense fallback={<LoadingState what="analytics" />}>
+        <AnalyticsGates choice={choice} from={applied.from} to={applied.to} type={type} onWindow={onWindow} onOpenGate={onOpenGate} />
+      </Suspense>
+    </TabPanel>
+  </div>
   if (view !== 'ops') return <div className="os-page">{heading}{controls}{period}
     <TabPanel id={view} group="an-view">
       <Suspense fallback={<LoadingState what="analytics" />}>

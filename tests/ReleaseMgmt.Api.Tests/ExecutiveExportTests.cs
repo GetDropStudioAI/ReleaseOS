@@ -43,7 +43,7 @@ public class ExecutiveExportTests(AnalyticsFixture fx) : IClassFixture<Analytics
         var res = await c.GetAsync($"/api/v1/analytics/xlsx?{Window}&workspaces=all&groupBy=type,team");
         Assert.Equal(HttpStatusCode.OK, res.StatusCode);
         using var wb = new XLWorkbook(await res.Content.ReadAsStreamAsync());
-        Assert.Equal(["Parameters", .. Enumerable.Range(1, 24).Select(i => $"M{i}")], wb.Worksheets.Select(w => w.Name).ToArray());
+        Assert.Equal(["Parameters", .. Enumerable.Range(1, 24).Concat(Enumerable.Range(29, 8)).Select(i => $"M{i}")], wb.Worksheets.Select(w => w.Name).ToArray());
 
         var p = wb.Worksheet("Parameters");
         string V(string name) => p.RowsUsed().First(r => r.Cell(1).GetString() == name).Cell(2).GetString();

@@ -21,7 +21,11 @@ public static class AnalyticsReport
         new("analytics-vp", "Analytics: VP", ["M17", "M16", "M18", "M21", "M23"]),
         new("analytics-director", "Analytics: Director", ["M22", "M17", "M3", "M9", "M20", "M19", "M24"]),
         new("analytics-cab", "Analytics: Change advisory", ["M25", "M26", "M27", "M28"], ModuleKeys.Cab),
+        new("analytics-gates", "Analytics: Gates", ["M29", "M30", "M31", "M32", "M33", "M34", "M35", "M36"]),   // REOS-215: core, module-free
     ];
+
+    /// <summary>REOS-215: lists of gates (one row per gate, an id in the first column) and the dimension table M29 have no bar chart: the first numeric column of such a row set would be a count against a hex id.</summary>
+    private static readonly HashSet<string> NoChart = ["M29", "M33", "M34", "M36"];
 
     public static AnalyticsTab? Find(string? key) => Tabs.FirstOrDefault(t => string.Equals(t.Key, key, StringComparison.OrdinalIgnoreCase));
 
@@ -47,7 +51,7 @@ public static class AnalyticsReport
         var columns = info.Columns.Select((c, i) => new ReportColumn(Header(c), numeric[i])).ToList();
         ReportChart? chart = null;
         var valueAt = Array.IndexOf(numeric, true);
-        if (valueAt >= 0 && rows.Count is > 0 and <= 40)
+        if (valueAt >= 0 && rows.Count is > 0 and <= 40 && !NoChart.Contains(info.Id))
         {
             var labelAt = Array.IndexOf(numeric, false);
             var labels = cells.Select((c, i) => labelAt >= 0 && c[labelAt].Length > 0 ? c[labelAt] : $"row {i + 1}").ToList();

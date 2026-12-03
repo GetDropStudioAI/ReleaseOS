@@ -52,6 +52,11 @@ public static class ExecDigestTemplate
     private static string Day(DateOnly d) => d.ToString("yyyy-MM-dd", Inv);
     private static string Pct(DigestFigure f) => f.Value is { } v ? v.ToString("0.0", Inv) + "%" : "–";
     private static string Num(DigestFigure f) => f.Value is { } v ? v.ToString("0.##", Inv) : "–";
+    private static string CycleText(DigestFigure? f) => f is null ? "–" : (f.Has ? Num(f) + " hours" : "–" + Why(f));
+    private static string FirstPassText(DigestFigure? f) => f is null ? "–" : (f.Has ? Pct(f) : "–" + Why(f));
+    /// <summary>REOS-215: the two gate-analytics lines of the text mail; absent when the digest carries neither.</summary>
+    private static string GateFigures(DigestGates g) => g.MedianCycle is null && g.FirstPass is null ? ""
+        : $"Median gate cycle time, last 28 days: {CycleText(g.MedianCycle)}\nGates passed first time, last 28 days: {FirstPassText(g.FirstPass)}\n";
     private static string Why(DigestFigure f) => f.Has || f.Why is null ? "" : " (" + f.Why + ")";
 
     private static string FailureWords(DigestDelivery d)
@@ -87,7 +92,8 @@ public static class ExecDigestTemplate
         t.Append("\nGATES\n");
         t.Append("Passed this week: ").Append(m.Gates.PassedThisWeek).Append("\nDue next week: ").Append(m.Gates.DueNextWeekCount).Append(Lines(m.Gates.DueNextWeek, m.Gates.DueNextWeekCount, g => $"{g.Gate} ({g.Release}), due {Day(g.DueOn!.Value)}"))
             .Append("Overdue: ").Append(m.Gates.OverdueCount).Append(Lines(m.Gates.Overdue, m.Gates.OverdueCount, g => $"{g.Gate} ({g.Release}), was due {Day(g.DueOn!.Value)}"))
-            .Append("Waivers granted this week: ").Append(m.Gates.WaiversGranted).Append('\n');
+            .Append("Waivers granted this week: ").Append(m.Gates.WaiversGranted).Append('\n')
+            .Append(GateFigures(m.Gates));
 
         t.Append("\nMILESTONES\n");
         t.Append("Hit this week: ").Append(m.Milestones.HitThisWeek).Append("\nSlipped: ").Append(m.Milestones.SlippedCount).Append(Lines(m.Milestones.Slipped, m.Milestones.SlippedCount, x => $"{x.Milestone} ({x.Release}), {Plural(x.DaysLate ?? 0, "day")} late"))
@@ -145,7 +151,9 @@ public static class ExecDigestTemplate
         if (m.ReleasesNotShown > 0) Row(h, $"<span style=\"color:{Secondary}\">and {m.ReleasesNotShown} more in the portfolio.</span>", "4px 0 0 0");
 
         Heading(h, "Gates");
-        Facts(h, ("Passed this week", m.Gates.PassedThisWeek.ToString(Inv)), ("Waivers granted this week", m.Gates.WaiversGranted.ToString(Inv)));
+        var facts = new List<(string, string)> { ("Passed this week", m.Gates.PassedThisWeek.ToString(Inv)), ("Waivers granted this week", m.Gates.WaiversGranted.ToString(Inv)) };
+        if (m.Gates.MedianCycle is not null || m.Gates.FirstPass is not null) { facts.Add(("Median gate cycle time, 28 days", CycleText(m.Gates.MedianCycle))); facts.Add(("Gates passed first time, 28 days", FirstPassText(m.Gates.FirstPass))); }   // REOS-215
+        Facts(h, [.. facts]);
         ListBlock(h, "Due next week", m.Gates.DueNextWeekCount, m.Gates.DueNextWeek, g => $"{g.Gate} ({g.Release}), due {Day(g.DueOn!.Value)}");
         ListBlock(h, "Overdue", m.Gates.OverdueCount, m.Gates.Overdue, g => $"{g.Gate} ({g.Release}), was due {Day(g.DueOn!.Value)}");
 

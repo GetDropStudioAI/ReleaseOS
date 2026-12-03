@@ -316,6 +316,7 @@ api.MapInboundWebhookAdmin();   // REOS-166
 api.MapJiraWriteback();   // REOS-168: Jira write-back settings, approval queue, OAuth 3LO
 app.MapInboundReceiver();   // REOS-166: anonymous on purpose, the signature is the credential
 api.MapEmail();   // REOS-167
+api.MapExecDigest();   // REOS-214: the executive weekly digest
 ReleaseMgmt.Api.PublicApi.DeploymentsNative.MapPublicApi(app);   // REOS-161 native operations and the OpenAPI document
 
 // Dev-only fake login: POST /auth/dev-login {email, name, role}. Never mapped outside Development; see DevSignIn for when it exists and who may call it.

@@ -60,6 +60,7 @@ public sealed class ApiFactory(string environment = "Development", bool demoData
         // REOS-111 to 114: the background workers (audit sealing and verification, telemetry housekeeping) are driven by their own tests; running them in every host would change rows under tests that compare databases.
         builder.UseSetting("Audit:Seal:Enabled", "false");
         builder.UseSetting("Telemetry:Maintenance:Enabled", "false");
+        builder.UseSetting("Notifications:ExecDigest:Worker:Enabled", "false");   // REOS-214: the digest clock is driven by its own tests with a frozen clock
         builder.UseSetting("Notifications:Email:Worker:Enabled", "false");   // REOS-167: email is off by default; the tests that turn it on drive the processor with a frozen clock
         builder.UseSetting("Notifications:Email:CredentialsDirectory", Path.Combine(_dir, "email-credentials"));
         builder.UseSetting("Webhooks:In:Worker:Enabled", "false");   // REOS-166: the retention worker is driven by its own test

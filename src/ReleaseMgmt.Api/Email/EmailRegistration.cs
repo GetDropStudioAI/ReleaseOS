@@ -28,6 +28,11 @@ public static class EmailRegistration
         services.AddSingleton<EmailDeliveryProcessor>();
         services.AddSingleton<EmailDigestService>();
         services.AddHostedService<EmailDeliveryWorker>();
+        // REOS-214: the executive weekly digest (opt-in per workspace; nothing happens while email is off)
+        services.AddSingleton(ExecDigestOptions.From(config));
+        services.AddSingleton<ExecDigestBuilder>();
+        services.AddSingleton<ExecDigestService>();
+        services.AddHostedService<ExecDigestWorker>();
         return services;
     }
 }

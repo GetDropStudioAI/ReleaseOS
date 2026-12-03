@@ -75,10 +75,19 @@ public sealed class EmailQueue(EmailOptions options, PublicLinks links, DisplayC
     public async Task<EmailOutbox> BuildAsync(ReleaseDbContext db, string? userId, string to, EmailContent content, string? entityType, string? entityId, string? dedupKey, DateTime now, CancellationToken ct)
     {
         var mail = EmailTemplates.Render(content, clock.Zone);
+        return await BuildRawAsync(db, userId, to, content.Category, mail.Subject, mail.Text, mail.Html, entityType, entityId, dedupKey, now, ct);
+    }
+
+    /// <summary>
+    /// REOS-214: queues a message whose body was built elsewhere (the executive digest: a person-sized report is not one of the structure-only templates). Same rules as <see cref="BuildAsync"/>: the suppression list is checked,
+    /// a suppressed address is recorded as Suppressed and never sent, and nothing is saved (the caller's transaction owns that).
+    /// </summary>
+    public async Task<EmailOutbox> BuildRawAsync(ReleaseDbContext db, string? userId, string to, string category, string subject, string text, string html, string? entityType, string? entityId, string? dedupKey, DateTime now, CancellationToken ct)
+    {
         var suppression = await db.Set<EmailSuppressions>().AsNoTracking().Where(s => s.Address == to).Select(s => s.Reason).FirstOrDefaultAsync(ct);   // the column compares without regard to capitals
         var row = new EmailOutbox
         {
-            UserId = userId, ToAddress = to, Category = content.Category, Subject = mail.Subject, BodyText = mail.Text, BodyHtml = mail.Html, EntityType = entityType, EntityId = entityId, DedupKey = dedupKey,
+            UserId = userId, ToAddress = to, Category = category, Subject = subject, BodyText = text, BodyHtml = html, EntityType = entityType, EntityId = entityId, DedupKey = dedupKey,
             CreatedAt = now, WorkspaceId = Memberships.WorkspaceOf(db),
         };
         if (suppression is null) { row.Status = "Pending"; row.NextAttemptAt = now; }

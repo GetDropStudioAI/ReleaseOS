@@ -13,7 +13,7 @@ namespace ReleaseMgmt.Infrastructure.Email;
 public static class EmailCategories
 {
     public const string ApprovalRequested = "ApprovalRequested", DecisionMade = "DecisionMade", EscalationLevel1 = "EscalationLevel1", EscalationLevel2 = "EscalationLevel2", DailyDigest = "DailyDigest", Test = "Test",
-        CabInvitation = "CabInvitation";   // REOS-178: an invitation to, a change of or a cancellation of a CAB meeting; not a choice a person makes (it follows the Email channel being on), with the calendar file attached
+        CabInvitation = "CabInvitation", ExecDigest = "ExecDigest";   // REOS-214: the weekly executive digest, built by ExecDigestService (its body is not a template of this class), one copy per recipient; REOS-178: an invitation to, a change of or a cancellation of a CAB meeting; not a choice a person makes (it follows the Email channel being on), with the calendar file attached
 
     /// <summary>The four kinds a person can set a preference for, in the order screens list them.</summary>
     public static readonly IReadOnlyList<string> Choosable = [ApprovalRequested, DecisionMade, EscalationLevel1, EscalationLevel2];
@@ -41,6 +41,7 @@ public static class EmailCategories
         EscalationLevel2 => "Escalation, level 2",
         DailyDigest => "Daily digest",
         CabInvitation => "CAB meeting invitation",
+        ExecDigest => "Executive weekly digest",
         _ => "Test email",
     };
 

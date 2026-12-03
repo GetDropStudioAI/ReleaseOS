@@ -272,7 +272,7 @@ assert_true(sorted(roots) == sorted(['Teams','Holidays','TrainTemplates','CommTe
             'Notifications','ImportJobs','ExportJobs','IcsTokens','ConnectorState','AuditEvents',
             'ReleaseTypes','ReleaseVersions','Environments','CatalogServices','Clients','ReleaseClientDates','IngestKeys','Deployments','MetricSamples','MetricRollups','ThresholdBreaches','DeploymentControlActions',
             'ApprovalPolicies','Approvals','ApiTokens','IdempotencyKeys','WebhookSubscriptions','WebhookDeliveries','WebhookDeliveryAttempts','ChangeRequests','CabMeetings','CabMeetingSeries',
-            'AiActions','AiAllowancePeriods','AiUsageLedger','AiCreditPacks','EmailOutbox','EmailSuppressions','NotificationPreferences','InboundWebhookEndpoints','InboundWebhookDeliveries','JiraWritebackSettings','JiraWritebacks']), "WorkspaceId on every root table, and only there", str(sorted(roots)))
+            'AiActions','AiAllowancePeriods','AiUsageLedger','AiCreditPacks','EmailOutbox','EmailSuppressions','NotificationPreferences','InboundWebhookEndpoints','InboundWebhookDeliveries','JiraWritebackSettings','JiraWritebacks','ExecDigestSettings','ExecDigestRecipients','ExecDigestSends']), "WorkspaceId on every root table, and only there", str(sorted(roots)))
 moving = [t for t in roots if t != 'AuditEvents' and not db6.execute(f"SELECT 1 FROM sqlite_master WHERE type='trigger' AND name='trg_Ws_{t}_Update'").fetchone()]
 assert_true(moving == [], "every root table but the append-only audit log refuses a change of workspace", str(moving))
 check(db6, "INSERT INTO Workspaces(Id,Name,Slug,CreatedAt) VALUES('w3','X','Payments-EU',?)", False, "workspace slug with capitals", (NOW,), expect="CHECK")
@@ -1460,6 +1460,81 @@ check(db22, WB, True, "queued Approved with no person once approval is switched 
 check(db22, "UPDATE JiraWritebacks SET Status='Failed', LastError='Jira refused the request (HTTP 400)' WHERE Id='w5'", True, "a write-back Jira refused for good")
 check(db22, "INSERT INTO SyncAlerts(Id,SourceSystem,Kind,Fingerprint,ErrorMessage,FirstOccurredAt,LastOccurredAt) VALUES('al22','Jira','RateLimited','fp22','Jira is rate limiting write-back requests',?,?)", True, "a throttled write-back can be raised as an alert", (NOW, NOW))
 # <<< UPGRADE 022 <<<
+# >>> UPGRADE 023 (REOS-214, D61): executive weekly digest. Own block so a merge with another session's tests is a paste. >>>
+print("\nExecutive weekly digest: opt-in settings, recipients and the send log (D61, REOS-214)")
+db23 = db_fresh()
+db23.executescript(f"""
+INSERT INTO Workspaces(Id,Name,Slug,CreatedAt) VALUES('w2','EU','eu','{NOW}');
+INSERT INTO WorkspaceMembers(WorkspaceId,UserId,Role,AddedAt) VALUES('w2','rte','RTE','{NOW}');
+INSERT INTO Workspaces(Id,Name,Slug,CreatedAt) VALUES('w3','APAC','apac','{NOW}');
+INSERT INTO WorkspaceMembers(WorkspaceId,UserId,Role,AddedAt) VALUES('w3','rte','RTE','{NOW}');
+INSERT INTO ExecDigestRecipients(Id,WorkspaceId,UserId,Address,CreatedByUserId,CreatedAt) VALUES('r0','w2',NULL,'board@example.com','rte','{NOW}');   -- w2 has someone to send to, so the CHECKs below are reached
+""")
+EDS = "INSERT INTO ExecDigestSettings(WorkspaceId,Enabled,Scope,WeekDay,SendTime,ZoneId,Subject,SenderUserId,EnabledAt) VALUES(?,?,?,?,?,?,?,?,?)"
+ER = "INSERT INTO ExecDigestRecipients(Id,WorkspaceId,UserId,Address,CreatedByUserId,CreatedAt) VALUES(?,?,?,?,?,?)"
+ES = "INSERT INTO ExecDigestSends(Id,WorkspaceId,PeriodKey,Kind,Status,Scope,SenderUserId,CreatedAt,NextAttemptAt,FinishedAt,BodyHash,BodyText,BodyHtml,Subject,RecipientCount,ScopeWorkspaceIds) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)"
+check(db23, EDS, True, "a settings row, switched OFF", ('default', 0, 'Workspace', 1, '08:00', 'America/Chicago', 'Weekly release status', 'rte', None))
+assert_true(db23.execute("SELECT Enabled, Scope, WeekDay, SendTime FROM ExecDigestSettings").fetchone() == (0, 'Workspace', 1, '08:00'), "the stored values are the ones given: Monday 08:00, off")
+check(db23, EDS, False, "a second settings row for one workspace", ('default', 0, 'Workspace', 1, '08:00', 'UTC', 'X', 'rte', None), expect="UNIQUE")
+check(db23, EDS, False, "switched on without a switch-on time", ('w2', 1, 'Workspace', 1, '08:00', 'UTC', 'X', 'rte', None), expect="CHECK")
+check(db23, EDS, False, "a switch-on time while off", ('w2', 0, 'Workspace', 1, '08:00', 'UTC', 'X', 'rte', NOW), expect="CHECK")
+check(db23, EDS, False, "a scope outside the two", ('w2', 0, 'Everything', 1, '08:00', 'UTC', 'X', 'rte', None), expect="CHECK")
+check(db23, EDS, False, "a weekday of 7", ('w2', 0, 'Workspace', 7, '08:00', 'UTC', 'X', 'rte', None), expect="CHECK")
+check(db23, EDS, False, "a time that is not HH:MM", ('w2', 0, 'Workspace', 1, '8:00', 'UTC', 'X', 'rte', None), expect="CHECK")
+check(db23, EDS, False, "a time of 24:00", ('w2', 0, 'Workspace', 1, '24:00', 'UTC', 'X', 'rte', None), expect="CHECK")
+check(db23, EDS, False, "a minute of 60", ('w2', 0, 'Workspace', 1, '08:60', 'UTC', 'X', 'rte', None), expect="CHECK")
+check(db23, EDS, False, "a blank subject", ('w2', 0, 'Workspace', 1, '08:00', 'UTC', '   ', 'rte', None), expect="CHECK")
+check(db23, EDS, False, "a subject with a line break", ('w2', 0, 'Workspace', 1, '08:00', 'UTC', 'a\nb', 'rte', None), expect="CHECK")
+check(db23, EDS, False, "a sender who is not a member of the workspace", ('w2', 0, 'Workspace', 1, '08:00', 'UTC', 'X', 'rm', None), expect="not a member")
+check(db23, EDS, False, "switched on at creation with nobody to send to", ('w3', 1, 'Workspace', 1, '08:00', 'UTC', 'X', 'rte', NOW), expect="at least one recipient")
+check(db23, "UPDATE ExecDigestSettings SET WorkspaceId='w2' WHERE WorkspaceId='default'", False, "settings moved to another workspace", expect="cannot move to another workspace")
+check(db23, "UPDATE ExecDigestSettings SET SenderUserId='dev' WHERE WorkspaceId='default'", True, "the sender changed to another member")
+check(db23, "UPDATE ExecDigestSettings SET SenderUserId='rte' WHERE WorkspaceId='default'", True, "the sender changed back")
+check(db23, "UPDATE ExecDigestSettings SET SenderUserId='rm' WHERE WorkspaceId='default' AND 0", True, "no row, no change")
+check(db23, "UPDATE ExecDigestSettings SET Enabled=1, EnabledAt=? WHERE WorkspaceId='default'", False, "switched on with nobody to send to", (NOW,), expect="at least one recipient")
+check(db23, ER, True, "a recipient who is a person of the workspace", ('r1', 'default', 'rm', None, 'rte', NOW))
+check(db23, ER, True, "a recipient who is an outside address", ('r2', 'default', None, 'ceo@example.com', 'rte', NOW))
+check(db23, ER, False, "the same person twice", ('r3', 'default', 'rm', None, 'rte', NOW), expect="UNIQUE")
+check(db23, ER, False, "the same address twice, in other capitals", ('r3', 'default', None, 'CEO@example.com', 'rte', NOW), expect="UNIQUE")
+check(db23, ER, False, "both a person and an address", ('r3', 'default', 'dev', 'a@example.com', 'rte', NOW), expect="CHECK")
+check(db23, ER, False, "neither a person nor an address", ('r3', 'default', None, None, 'rte', NOW), expect="CHECK")
+check(db23, ER, False, "an address with a space", ('r3', 'default', None, 'a b@example.com', 'rte', NOW), expect="CHECK")
+check(db23, ER, False, "an address with two in it", ('r3', 'default', None, 'a@example.com,b@example.com', 'rte', NOW), expect="CHECK")
+check(db23, ER, False, "a person who is not a member of the workspace", ('r3', 'w2', 'rm', None, 'rte', NOW), expect="not a member of this workspace")
+check(db23, ER, True, "the same outside address in another workspace", ('r4', 'w2', None, 'ceo@example.com', 'rte', NOW))
+check(db23, "UPDATE ExecDigestRecipients SET Address='other@example.com' WHERE Id='r2'", False, "a recipient's address changed", expect="keeps their person or address")
+check(db23, "UPDATE ExecDigestRecipients SET UserId='dev', Address=NULL WHERE Id='r2'", False, "an address recipient turned into a person", expect="keeps their person or address")
+check(db23, "UPDATE ExecDigestRecipients SET WorkspaceId='w2' WHERE Id='r1'", False, "a recipient moved to another workspace", expect="cannot move to another workspace")
+check(db23, "UPDATE ExecDigestRecipients SET UnsubscribedAt=? WHERE Id='r2'", True, "a recipient unsubscribes", (NOW,))
+check(db23, "UPDATE ExecDigestSettings SET Enabled=1, EnabledAt=? WHERE WorkspaceId='default'", True, "switched on once there is a recipient who has not unsubscribed", (NOW,))
+check(db23, "UPDATE ExecDigestSettings SET Enabled=0, EnabledAt=NULL WHERE WorkspaceId='default'", True, "switched off")
+db23.execute("UPDATE ExecDigestRecipients SET UnsubscribedAt=? WHERE Id='r1'", (NOW,))
+check(db23, "UPDATE ExecDigestSettings SET Enabled=1, EnabledAt=? WHERE WorkspaceId='default'", False, "switched on when every recipient has unsubscribed", (NOW,), expect="at least one recipient")
+H23 = 'c' * 64
+PEND = lambda i, key, kind='Schedule': (i, 'default', key, kind, 'Pending', 'Workspace', 'rte', NOW, NOW, None, None, None, None, None, None, None)
+check(db23, ES, True, "a scheduled send claimed (Pending, with a lease time)", PEND('s1', 'schedule:2026-12-07T14:00:00Z'))
+check(db23, ES, False, "the same period claimed twice in one workspace (the exactly-once claim)", PEND('s2', 'schedule:2026-12-07T14:00:00Z'), expect="UNIQUE")
+check(db23, ES, True, "the same period in another workspace", ('s3', 'w2', 'schedule:2026-12-07T14:00:00Z', 'Schedule', 'Pending', 'Workspace', 'rte', NOW, NOW, None, None, None, None, None, None, None))
+check(db23, ES, False, "a kind outside the three", PEND('s4', 'weird:2026-12-07T14:00:00Z', 'Other'), expect="CHECK")
+check(db23, ES, False, "Pending with no lease time", ('s4', 'default', 'manual:s4', 'Manual', 'Pending', 'Workspace', 'rte', NOW, None, None, None, None, None, None, None, None), expect="CHECK")
+check(db23, ES, False, "Pending but already finished", ('s4', 'default', 'manual:s4', 'Manual', 'Pending', 'Workspace', 'rte', NOW, NOW, NOW, None, None, None, None, None, None), expect="CHECK")
+check(db23, ES, False, "NoData with no finish time", ('s4', 'default', 'manual:s4', 'Manual', 'NoData', 'Workspace', 'rte', NOW, None, None, None, None, None, None, None, None), expect="CHECK")
+check(db23, ES, False, "Queued without its stored copy", ('s4', 'default', 'manual:s4', 'Manual', 'Queued', 'Workspace', 'rte', NOW, None, NOW, None, None, None, None, 3, '["default"]'), expect="CHECK")
+check(db23, ES, False, "a body hash that is not 64 hex", ('s4', 'default', 'manual:s4', 'Manual', 'Queued', 'Workspace', 'rte', NOW, None, NOW, 'zz', 't', 'h', 's', 3, '["default"]'), expect="CHECK")
+check(db23, ES, False, "a scope list that is not JSON", ('s4', 'default', 'manual:s4', 'Manual', 'Queued', 'Workspace', 'rte', NOW, None, NOW, H23, 't', 'h', 's', 3, 'default'), expect="CHECK")
+check(db23, "UPDATE ExecDigestSends SET PeriodKey='schedule:2026-12-14T14:00:00Z' WHERE Id='s1'", False, "a send's period changed", expect="keeps its period")
+check(db23, "UPDATE ExecDigestSends SET Kind='Manual' WHERE Id='s1'", False, "a send's kind changed", expect="keeps its period")
+check(db23, "UPDATE ExecDigestSends SET WorkspaceId='w2' WHERE Id='s1'", False, "a send moved to another workspace", expect="cannot move to another workspace")
+check(db23, "UPDATE ExecDigestSends SET AttemptCount=1, LastError='boom', NextAttemptAt=? WHERE Id='s1'", True, "a failed build is retried later (still Pending)", (NOW,))
+check(db23, "UPDATE ExecDigestSends SET Status='Queued', NextAttemptAt=NULL, FinishedAt=?, BodyHash=?, BodyText='t', BodyHtml='<p>h</p>', Subject='s', RecipientCount=3, ScopeWorkspaceIds='[\"default\"]' WHERE Id='s1'", True, "a built digest is Queued with its copy", (NOW, H23))
+check(db23, "UPDATE ExecDigestSends SET BodyHtml='<p>other</p>' WHERE Id='s1'", False, "the stored copy changed", expect="does not change")
+check(db23, "UPDATE ExecDigestSends SET BodyHash=? WHERE Id='s1'", False, "the stored hash changed", ('d' * 64,), expect="does not change")
+check(db23, "UPDATE ExecDigestSends SET Status='Failed' WHERE Id='s1'", False, "a finished send changing state", expect="does not change state again")
+check(db23, "UPDATE ExecDigestSends SET Status='Failed', NextAttemptAt=NULL, FinishedAt=?, LastError='gave up' WHERE Id='s3'", True, "a send given up on (Failed)", (NOW,))
+check(db23, "INSERT INTO EmailOutbox(Id,ToAddress,Category,Subject,BodyText,BodyHtml,EntityType,EntityId,DedupKey,Status,NextAttemptAt,CreatedAt) VALUES('eo1','ceo@example.com','ExecDigest','S','T','<p>H</p>','ExecDigest','s1','execdigest:s1:r2','Pending',?,?)", True, "a digest copy in the email outbox (UPGRADE 023: the ExecDigest category)", (NOW, NOW))
+check(db23, "INSERT INTO EmailOutbox(Id,ToAddress,Category,Subject,BodyText,BodyHtml,Status,NextAttemptAt,CreatedAt) VALUES('eo2','ceo@example.com','MonthlyDigest','S','T','<p>H</p>','Pending',?,?)", False, "a category outside the list is still refused", (NOW, NOW), expect="CHECK")
+check(db23, "INSERT INTO EmailOutbox(Id,ToAddress,Category,Subject,BodyText,BodyHtml,DedupKey,Status,NextAttemptAt,CreatedAt) VALUES('eo3','ceo@example.com','ExecDigest','S','T','<p>H</p>','execdigest:s1:r2','Pending',?,?)", False, "the same digest copy queued twice (the outbox dedup key)", (NOW, NOW), expect="UNIQUE")
+# <<< UPGRADE 023 <<<
 
 print(f"\n{passed} passed, {failed} failed")
 sys.exit(1 if failed else 0)

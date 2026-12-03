@@ -30,6 +30,8 @@ public static class AiSources
     public const string RiskScore = "risk-score";
     /// <summary>REOS-190: what the read-only tools (<c>IReadToolCatalog</c>) returned for a question, read as the person. Supplied by the query feature, not read by a retrieval source: see <see cref="AiAskRequest.Supplied"/>.</summary>
     public const string QueryTools = "query-tools";
+    /// <summary>REOS-189: the readiness and gate-evidence claims of one release (read through <c>IReadinessSummary</c>, never from the tables).</summary>
+    public const string ReadinessSummary = "readiness-summary";
 }
 
 /// <summary>
@@ -47,6 +49,7 @@ public static class AiReadPolicy
         [AiSources.AuditLog] = AuditReaders, [AiSources.AiActions] = AuditReaders,
         [AiSources.QueryTools] = Roles.All,   // REOS-190: every tool admits exactly the roles its API endpoint admits (a test compares); all are read-for-everyone data
         [AiSources.RiskScore] = Roles.All,   // REOS-187: the score and its factors are shown to everyone who can read the release
+        [AiSources.ReadinessSummary] = Roles.All,   // REOS-189: the same rows every role reads on the release page (asking for the wording is limited to the audit roles by the endpoint)
     };
 
     public static IReadOnlyCollection<string> Sources => BySource.Keys;

@@ -41,6 +41,7 @@ public class AiSafetyApiTests
         "PUT /api/v1/ai/key", "DELETE /api/v1/ai/key", "POST /api/v1/ai/actions/{id}:decide", "POST /api/v1/dev/ai/draft",
         "POST /api/v1/ai/risk/releases/{id}:explain",   // REOS-187: asks for the wording of a score; changes no release
         "POST /api/v1/ai/query/",   // REOS-190: a question over read-only tools; changes nothing
+        "POST /api/v1/ai/summary/releases/{id}:narrate", "POST /api/v1/ai/summary:batch",   // REOS-189: the wording of a readiness summary, one release or the scheduled batch; neither changes a release
     };
 
     [Fact]

@@ -2021,3 +2021,27 @@ The owner said never to wait on a question, so each call below was **built to th
 - The in-app query box (no screen, no Playwright spec, no axe run); the API behind it is built and tested.
 - A client-compatibility check against a real MCP client (the protocol was written to the 2025-06-18 specification and tested with raw JSON-RPC).
 - The full Api suite and the cross-browser jobs were not run locally (CI).
+
+## REOS-189: Readiness and gate-evidence summaries for Governance Officers (2026-12-03)
+No schema change: the AI audit (017) and allowance (018) tables cover every call; the facts page reads existing tables and stores nothing.
+
+### Q-189a: what is the "summary", and what does the model do
+**Built to:** the summary is a deterministic list of numbered **claims** built from stored rows by rules (`ReadinessSummaryService`, `GET /ai/summary/releases/{id}`, any signed-in role, no model call). Six sections: Readiness (the same guards `:advance` runs), Gates, Open risks (unresolved blockers), Waivers (pending, approved, declined), Evidence (every gate attachment, and a Compliance gate that passed or failed with none), Exceptions (gates passed by waiver, unresolved known issues). Each claim carries a state (Met / Open / Needs attention) and the row it came from with a link. The model only puts the claims into words (`POST /ai/summary/releases/{id}:narrate`), so the list, not the model, is what "matches the readiness data exactly". Say if wrong.
+
+### Q-189b: what counts as a failure ("Needs attention", never omitted)
+**Built to:** each unmet readiness blocker; a gate that is Failed or Pending/InProgress past its due date; an unresolved Critical or High blocker; a declined waiver; a Compliance gate that is Certified or Failed with no evidence; an open Critical or High known issue. Medium and Low blockers, pending waivers and gates waived are listed as Open, not as failures. Say if wrong.
+
+### Q-189c: how "no omission of failures" is enforced
+**Built to:** the AI wording must cite its claims as `[C4]`, must cite **every** Needs-attention claim and may cite only claims that exist (`ReadinessNarrativeCheck`). Wording that breaks either rule is **withheld** (still audited, shown as "held back" with the reason) and the list stays the summary with every failure on it. A held-back wording is never cached. Tests: `AiReadinessSummaryApiTests` (omit and invent), `ReadinessNarrativeCheckTests`.
+
+### Q-189d: scheduled summaries, batch and caching
+**Built to:** `POST /ai/summary:batch` (RTE, Release Manager, Governance Officer) summarises every open release in **one** `CompleteBatchAsync` call with a cached system prompt (one nonce per run so the prompt is identical across the run), audited like every AI call with no requester (the system) and metered at the batch price. Wording is cached per release keyed by the facts' input hash: an unchanged release is answered from the cache (no call, no allowance, same audit row), and a changed input always asks again; `:narrate` uses the same cache. The cache is in memory, so it is empty after a restart (one repeat call per release, then cached again). The batch path reads through `IReadinessSummary` for the system and does not go through the per-person role check in `AiSafeAssistant`; it applies the same fencing and output sanitising itself.
+
+### Q-189e: feature key, role and module
+**Built to:** reuses the existing `gate-summary` feature (small model, already in the routing table). All routes are behind `RequireModule("ai")` (off means 404). The facts are readable by any role (the same rows every role already reads); asking for wording or running the batch needs the audit roles, like `risk:explain`. The panel sits under the risk panel on the release page and is absent while the module is off; with no key the wording area says so in words.
+
+### Not done (REOS-189)
+- **No scheduler fires the batch.** `POST /ai/summary:batch` exists and is tested, but nothing calls it on a timetable (when, for whom and where results are delivered is a product decision; the exec digest is the obvious carrier). Say which cadence you want.
+- **The cached wording is not persisted** (see Q-189d) and the batch result is returned to the caller, not stored or shown on the release page.
+- **No PDF or e-mail export** of the one-page summary.
+- **Not run:** the full `dotnet test` suite and the cross-browser Playwright lanes (Chromium only, here).

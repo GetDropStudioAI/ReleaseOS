@@ -36,11 +36,11 @@ async function openDigest(page: Page) {
 async function pretendEmailIsOn(page: Page, over: { enabled?: boolean } = {}) {
   await page.route('**/api/v1/exec-digest', async route => {
     if (route.request().method() !== 'GET') return route.continue()
-    const res = await route.fetch()
-    const j = await res.json()
+    let res, j
+    try { res = await route.fetch(); j = await res.json() } catch { return route.continue().catch(() => { /* the page moved on while the answer was being read */ }) }
     j.status = { ...j.status, emailEnabled: true, publicUrlSet: true, canSend: true, cannotSendBecause: null, activeRecipientCount: 3, recipientCount: 3 }
     j.settings = { ...j.settings, configured: true, enabled: over.enabled ?? false, version: j.settings.version ?? 1, nextFireAt: over.enabled ? '2026-12-14T14:00:00Z' : null }
-    return route.fulfill({ response: res, json: j })
+    return route.fulfill({ response: res, json: j }).catch(() => { /* the page moved on */ })
   })
 }
 

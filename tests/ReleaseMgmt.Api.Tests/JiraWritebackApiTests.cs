@@ -43,7 +43,8 @@ public class JiraWritebackApiTests
 
     private static async Task<(ApiFactory F, HttpClient Rte)> Start()
     {
-        var f = new ApiFactory();
+        // The background poller and watchdog are parked: this test seeds a Jira connector row, and a real poll (5 s after start) would rewrite the links it is checking.
+        var f = new ApiFactory(settings: new Dictionary<string, string> { ["Sync:StartDelaySeconds"] = "3600", ["Sync:WatchdogSeconds"] = "3600" });
         var rte = await As(f, Roles.RTE, "rte@x.com");
         SeedTrain(f, UserId(f, "rte@x.com"), UserId(f, "rte@x.com"));
         Sql(f, "INSERT INTO ExternalLinks(Id,ReleaseTrainId,EntityType,EntityId,SourceSystem,ExternalKey) VALUES('l1','t1','Train','t1','Jira','PAY-12')");

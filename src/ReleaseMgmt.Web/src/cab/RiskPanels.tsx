@@ -1,5 +1,7 @@
-import { DataTable, EmptyState, Panel, StatusChip, type Column } from '../ui'
-import type { Risk, RiskRule, RiskRules } from './cabApi.ts'
+import { useCallback, useEffect, useState } from 'react'
+import { errMsg } from '../format.ts'
+import { DataTable, EmptyState, ErrorState, LoadingState, Panel, StatusChip, type Column } from '../ui'
+import { getRiskRules, type Risk, type RiskRule, type RiskRules } from './cabApi.ts'
 import { riskSentence, riskTone, riskWord } from './cabLogic.ts'
 import './cab.css'
 
@@ -37,7 +39,12 @@ export function RiskPanel({ risk, level, legacy }: { risk: Risk | null; level: s
 }
 
 /** The rule set before any change exists: what each rule looks at and what it adds, with the thresholds in force. Shown under the list. */
-export function RiskRulesPanel({ rules }: { rules: RiskRules | null }) {
+export function RiskRulesPanel() {
+  // REOS-182: the panel reads its own rules, so a failure says why and offers Retry (it used to show "could not be loaded" with no cause and no way back, and showed it while still loading)
+  const [rules, setRules] = useState<RiskRules | null>(null)
+  const [error, setError] = useState<string | null>(null)
+  const load = useCallback(() => { setError(null); getRiskRules().then(setRules).catch(e => setError(errMsg(e))) }, [])
+  useEffect(() => { load() }, [load])
   const columns: Column<RiskRule>[] = [
     { key: 'rule', header: 'Rule', cell: r => r.label },
     { key: 'points', header: 'Adds to the score', cell: r => r.points },
@@ -45,7 +52,7 @@ export function RiskRulesPanel({ rules }: { rules: RiskRules | null }) {
   ]
   return (
     <Panel title="How risk is worked out" subtitle="The same rules are applied to every change; there is no hidden model">
-      {!rules ? <p className="mg-note">The rules could not be loaded.</p> : (
+      {error && !rules ? <ErrorState what="The risk rules" message={error} onRetry={load} /> : !rules ? <LoadingState what="the risk rules" /> : (
         <div className="mg-stack">
           <DataTable caption="Risk rules" columns={columns} rows={rules.rules} rowKey={r => r.rule} />
           <p className="mg-note">{rules.levelRule} The score is the sum of the rules that applied. The margins are settings: freeze margin {rules.thresholds.nearFreezeHours} hours, large scope {rules.thresholds.largeScopeProducts} products, prior failure look-back {rules.thresholds.priorFailureLookbackDays} days.</p>

@@ -375,16 +375,20 @@ test('C. end to end: enable the module, raise a change, schedule a CAB, invite a
     steps.push('meeting completed through the confirmation dialog')
 
     // 6. the minutes PDF
-    const button = rte.page.getByRole('button', { name: new RegExp(`Download the minutes of .* as a PDF`) })
+    // REOS-213: the minutes PDF is the item "Minutes (PDF)" of the shared Export menu (the standalone download button was folded into it)
+    const chooseMinutes = async () => {
+      await rte.page.getByRole('button', { name: /^Export the minutes of/ }).click()
+      await rte.page.getByRole('menuitem', { name: 'Minutes (PDF)' }).click()
+    }
     if (licensed) {
-      const [download] = await Promise.all([rte.page.waitForEvent('download'), button.click()])
+      const [download] = await Promise.all([rte.page.waitForEvent('download'), chooseMinutes()])
       expect(download.suggestedFilename()).toMatch(/^cab-minutes-.*\.pdf$/)
       const bytes = (await import('node:fs')).readFileSync((await download.path())!)
       expect(bytes.subarray(0, 5).toString('ascii')).toBe('%PDF-')
       expect(bytes.length).toBeGreaterThan(2000)
       steps.push(`minutes PDF downloaded: ${download.suggestedFilename()}, ${bytes.length} bytes, %PDF header`)
     } else {
-      await button.click()
+      await chooseMinutes()
       await expect(rte.page.getByRole('alert').filter({ hasText: 'Minutes could not be downloaded' })).toContainText('Pdf:QuestPdfLicense')
       steps.push('minutes PDF: the licence is not set in this run; the screen says so in words (rerun with Pdf__QuestPdfLicense=Evaluation)')
     }

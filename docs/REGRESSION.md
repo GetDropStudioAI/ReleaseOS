@@ -98,3 +98,7 @@ Notes:
 - Load and DR numbers are from a 4-core shared container, not the pilot host.
 
 **Closed 2026-09-30:** REOS-39 to 53 moved In Review to Done together. REOS-54 stays In Review: the pilot run and Governance Officer acceptance of its evidence pack are human-led.
+
+## The verdict line must not lie (2026-12-03)
+
+`tools/regress.sh` once printed `REGRESSION GREEN` over three failed Playwright shards: the shards ran inside a `( cd tests/e2e && ... )` subshell, and `FAILED=1` set in a subshell is lost when it exits (the same for the web steps). The steps now run with `pushd`/`popd`, never in a subshell, so a failed step always fails the script. Do not wrap `step` calls in `( ... )` or pipes. A GREEN printed before this fix covers the Domain, Infrastructure, Api, oracle and build steps; check the per-step `exit` lines for the Playwright shards of any older run.

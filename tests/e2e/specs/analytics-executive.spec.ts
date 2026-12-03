@@ -86,7 +86,9 @@ test('the VP view names only the person\'s own workspaces, groups the rows, and 
 
   // the portfolio report is requested for the chosen workspaces and arrives as a PDF
   const pdf = page.waitForResponse(r => r.url().includes('/api/v1/analytics/portfolio.pdf'))
-  await page.getByRole('button', { name: 'Download the portfolio report as a PDF' }).click()
+  // REOS-213: the portfolio report moved under the shared Export menu, where it is the item "Portfolio report (PDF)"
+  await page.getByRole('button', { name: 'Export the VP analytics' }).click()
+  await page.getByRole('menuitem', { name: 'Portfolio report (PDF)' }).click()
   const res = await pdf
   expect(new URL(res.url()).searchParams.get('workspaces')).toBe('all')
   expect(res.status()).toBe(200)

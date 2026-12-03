@@ -130,7 +130,15 @@ export function ScrollRegion({ label, children }: { label: string; children: Rea
     measure()
     const ro = new ResizeObserver(measure)
     ro.observe(el); if (el.firstElementChild) ro.observe(el.firstElementChild)
-    return () => ro.disconnect()
+    // A table can start to overflow without its box or its first child changing size (rows that arrive late, a font that loads, a sub-pixel of rounding), and a scan that runs
+    // in that moment found a scrolling region with no tab stop (axe scrollable-region-focusable, seen twice in a dozen runs of the keyboard tour). So also measure when the content
+    // changes, when fonts are ready and on the next two frames.
+    const mo = new MutationObserver(measure)
+    mo.observe(el, { childList: true, subtree: true, characterData: true })
+    let alive = true
+    void document.fonts?.ready.then(() => { if (alive) measure() })
+    const f1 = requestAnimationFrame(() => { measure(); requestAnimationFrame(measure) })
+    return () => { alive = false; ro.disconnect(); mo.disconnect(); cancelAnimationFrame(f1) }
   })
   return <div ref={wrap} className="os-table-wrap" {...(scrolls ? { tabIndex: 0, role: 'region', 'aria-label': `${label} (scrollable)` } : {})}>{children}</div>
 }

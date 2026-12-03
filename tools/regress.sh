@@ -45,11 +45,18 @@ step upgrades python3 tests/reference/test_upgrades.py
 step seed python3 tests/reference/seed_and_query.py
 step start python3 tests/tools/test_start.py
 step workflows python3 tests/tools/test_workflows.py
-( cd src/ReleaseMgmt.Web && step webinstall npm ci && step webbuild npm run build )
+# No ( ... ) subshell around steps: FAILED=1 set inside one is lost and the script would print GREEN over a red step (it did, for the Playwright shards).
+pushd src/ReleaseMgmt.Web > /dev/null
+step webinstall npm ci
+step webbuild npm run build
+popd > /dev/null
 rm -rf src/ReleaseMgmt.Api/logs
 if [ $FAST -eq 0 ]; then
   # The full Playwright suite (about 37 minutes) as 6 shards of the same spec set, each recorded; every spec runs exactly once.
-  ( cd tests/e2e && { [ -d node_modules ] || npm ci > "$L/e2einstall.log" 2>&1; } && for k in 1 2 3 4 5 6; do step "e2e-$k" npx playwright test --trace off --shard=$k/6; tail -4 "$L/e2e-$k.log" | grep -E "passed|failed" ; done )
+  pushd tests/e2e > /dev/null
+  [ -d node_modules ] || npm ci > "$L/e2einstall.log" 2>&1 || FAILED=1
+  for k in 1 2 3 4 5 6; do step "e2e-$k" npx playwright test --trace off --shard=$k/6; tail -4 "$L/e2e-$k.log" | grep -E "passed|failed" ; done
+  popd > /dev/null
 fi
 [ $FAILED -eq 0 ] && echo "REGRESSION GREEN" || echo "REGRESSION FAILED (see $L)"
 echo DONE

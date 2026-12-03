@@ -45,6 +45,7 @@ const VIEWS: { link: RegExp; ready: (p: Page) => Promise<void>; name: string }[]
   { name: 'integrations', link: /^Integrations$/, ready: h1('Integrations') },   // REOS-165: API tokens and Webhooks are its tabs; /api-tokens and /webhooks have their own specs
   { name: 'ai-inventory', link: /^AI inventory$/, ready: h1('AI inventory') },
   { name: 'work', link: /^My work$/, ready: h1('My work') },
+  { name: 'gates', link: /^Gate board$/, ready: h1('Gate board') },   // REOS-213: the cross-release gate board
   { name: 'analytics', link: /^Analytics$/, ready: h1('Analytics') },
   { name: 'importexport', link: /^Imports & exports$/, ready: h1('Imports & exports') },
 ]

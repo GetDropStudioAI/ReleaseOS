@@ -41,7 +41,7 @@ export const NAV: NavGroup[] = [
       { view: 'ai-inventory', label: 'AI inventory', need: 'audit' },   // REOS-184 (D58): core, not behind the AI module: a reviewer reads what AI did even after it is switched off
     ],
   },
-  { id: 'more', label: 'More', items: [{ view: 'work', label: 'My work' }, { view: 'leadership', label: 'Leadership' }, { view: 'gates', label: 'Gate board' }, { view: 'analytics', label: 'Analytics' }, { view: 'importexport', label: 'Imports & exports' }] },
+  { id: 'more', label: 'More', items: [{ view: 'work', label: 'My work' }, { view: 'leadership', label: 'Leadership' }, { view: 'gates', label: 'Gate board' }, { view: 'milestones', label: 'Milestones' }, { view: 'analytics', label: 'Analytics' }, { view: 'importexport', label: 'Imports & exports' }] },
 ]
 
 /** Pages reached outside the sidebar lists, with the names the breadcrumb, the document title and Jump to use. */

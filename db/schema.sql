@@ -8,7 +8,7 @@
 -- Conventions: ids are UUIDv7 TEXT; timestamps are UTC ISO-8601 TEXT 'YYYY-MM-DDTHH:MM:SSZ';
 -- dates are 'YYYY-MM-DD'; booleans are INTEGER 0/1 with CHECK; every user-editable table has Version.
 -- Version-exempt: append-only/immutable tables (AuditEvents, GateTransitions, Baselines, GoNoGoDecisions,
--- CommDispatches, FreezeOverrides, MetricSnapshots, TeamMembers, TrainEnvironments, DeploymentEvents, MetricSamples, MetricRollups, ApprovalPolicyRequirements)
+-- CommDispatches, FreezeOverrides, MetricSnapshots, TeamMembers, TrainEnvironments, DeploymentEvents, MetricSamples, MetricRollups, ApprovalPolicyRequirements, MilestoneDependencies)
 -- and system-owned rows with last-write-wins
 -- by design (UserSessionState per tab, ParsePreviews, IcsTokens, SessionRevocations, AuditChainHeads).
 -- Trigger ORDER matters: SQLite fires same-event triggers newest-first. Apply them in file order.
@@ -1624,6 +1624,20 @@ CREATE TABLE ExecDigestSends (                            -- the send log: one r
 );
 -- <<< UPGRADE 023 TABLES <<<
 
+-- >>> UPGRADE 024 (REOS-216): milestone slip tracking. TABLES. Delimited so a merge with another session's block is a paste. >>>
+-- One new table. Slip itself is NOT stored: it is read from the audit trail (the milestone's "Add" row holds the original date, every later move is an audit row), so the plan
+-- is never overwritten (CLAUDE.md rule 7) and there is nothing to drift. A dependency row is insert-and-delete only (to change one, remove it and add another), so it has no Version.
+CREATE TABLE MilestoneDependencies (                      -- "MilestoneId needs DependsOnMilestoneId": the needed milestone is the predecessor. Same release or another release of the same workspace
+    Id TEXT PRIMARY KEY,
+    MilestoneId TEXT NOT NULL REFERENCES TrainMilestones(Id) ON DELETE CASCADE,           -- the milestone that needs the other one
+    DependsOnMilestoneId TEXT NOT NULL REFERENCES TrainMilestones(Id) ON DELETE CASCADE,  -- the milestone that must finish first
+    CreatedByUserId TEXT NOT NULL REFERENCES Users(Id),
+    CreatedAt TEXT NOT NULL,
+    CHECK (MilestoneId <> DependsOnMilestoneId),
+    UNIQUE (MilestoneId, DependsOnMilestoneId)
+);
+-- <<< UPGRADE 024 TABLES <<<
+
 -- =====================================================================
 -- 10. Enforcement triggers
 -- =====================================================================
@@ -3035,6 +3049,28 @@ CREATE TRIGGER trg_ExecDigest_FinishedIsFinal BEFORE UPDATE OF Status ON ExecDig
 BEGIN SELECT RAISE(ABORT, 'A finished digest send does not change state again'); END;
 -- <<< UPGRADE 023 TRIGGERS <<<
 
+-- >>> UPGRADE 024 (REOS-216): milestone slip tracking. TRIGGERS, in file order (SQLite fires same-event triggers newest-first, so the rule written last is the one reported first). >>>
+-- The rules the service checks first and the triggers back up for any other writer (DbRule 422):
+--   1  Both milestones are in the same workspace (a dependency never crosses workspaces)    2  A milestone cannot depend on itself, directly or through other milestones (no cycles)
+--   3  A dependency keeps its two milestones: remove it and add another
+CREATE TRIGGER trg_Ws_MilestoneDependencies_Insert BEFORE INSERT ON MilestoneDependencies
+BEGIN
+    SELECT RAISE(ABORT, 'A milestone cannot depend on a milestone of another workspace')
+     WHERE EXISTS (SELECT 1 FROM TrainMilestones a JOIN ReleaseTrains ta ON ta.Id = a.ReleaseTrainId, TrainMilestones b JOIN ReleaseTrains tb ON tb.Id = b.ReleaseTrainId
+                    WHERE a.Id = NEW.MilestoneId AND b.Id = NEW.DependsOnMilestoneId AND ta.WorkspaceId IS NOT tb.WorkspaceId);
+END;
+-- Written after the workspace rule, so a cycle is reported first. Walks up from the milestone being depended on: if that chain reaches the milestone that needs it, adding the row would close a loop.
+CREATE TRIGGER trg_MilestoneDep_NoCycle BEFORE INSERT ON MilestoneDependencies
+BEGIN
+    SELECT RAISE(ABORT, 'A milestone cannot depend on itself, directly or through other milestones')
+     WHERE EXISTS (WITH RECURSIVE up(id) AS (SELECT NEW.DependsOnMilestoneId UNION SELECT d.DependsOnMilestoneId FROM MilestoneDependencies d JOIN up ON d.MilestoneId = up.id)
+                   SELECT 1 FROM up WHERE id = NEW.MilestoneId);
+END;
+CREATE TRIGGER trg_MilestoneDep_IdentityIsFixed BEFORE UPDATE ON MilestoneDependencies
+WHEN NEW.MilestoneId IS NOT OLD.MilestoneId OR NEW.DependsOnMilestoneId IS NOT OLD.DependsOnMilestoneId
+BEGIN SELECT RAISE(ABORT, 'A dependency keeps its two milestones; remove it and add another'); END;
+-- <<< UPGRADE 024 TRIGGERS <<<
+
 -- =====================================================================
 -- 11. Indexes
 -- =====================================================================
@@ -3124,3 +3160,7 @@ CREATE INDEX IX_JiraWritebacks_Train ON JiraWritebacks(ReleaseTrainId);
 CREATE INDEX IX_ExecDigestSends_Due ON ExecDigestSends(NextAttemptAt) WHERE Status = 'Pending';
 CREATE INDEX IX_ExecDigestSends_Workspace ON ExecDigestSends(WorkspaceId, CreatedAt);
 -- <<< UPGRADE 023 INDEXES <<<
+
+-- >>> UPGRADE 024 (REOS-216): milestone slip tracking. INDEXES. (MilestoneId is covered by the UNIQUE pair.) >>>
+CREATE INDEX IX_MilestoneDependencies_DependsOn ON MilestoneDependencies(DependsOnMilestoneId);
+-- <<< UPGRADE 024 INDEXES <<<

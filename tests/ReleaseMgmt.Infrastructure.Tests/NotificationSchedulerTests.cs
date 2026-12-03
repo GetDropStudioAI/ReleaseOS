@@ -117,6 +117,42 @@ public sealed class NotificationSchedulerTests(TriggerSuiteFixture fx) : IClassF
         Assert.Equal(0, await f.Scheduler().ScanAsync());   // a close-code PIR has no due date
     }
 
+    // ---- a milestone whose dependency now finishes after it is due (REOS-216) -----------------------------------------------------------
+    [Fact]
+    public async Task A_late_milestone_dependency_tells_the_owner_once_per_dependency_the_team_members_for_a_team_and_nobody_for_no_owner_or_a_done_milestone()
+    {
+        var e = NewEnv("2026-10-20T14:00:00Z", withGate: false);
+        e.Sql(@"INSERT INTO Teams(Id,Handle,Name) VALUES('tm1','ops','Ops');
+                INSERT INTO TeamMembers(TeamId,UserId) VALUES('tm1','rm'),('tm1','gov1');
+                INSERT INTO TrainMilestones(Id,ReleaseTrainId,Name,DueOn,OwnerUserId) VALUES('need','t1','Code complete','2026-10-26',NULL);
+                INSERT INTO TrainMilestones(Id,ReleaseTrainId,Name,DueOn,OwnerUserId) VALUES('by-person','t1','UAT sign-off','2026-10-22','rte');
+                INSERT INTO TrainMilestones(Id,ReleaseTrainId,Name,DueOn,OwnerTeamId) VALUES('by-team','t1','Cert ready','2026-10-23','tm1');
+                INSERT INTO TrainMilestones(Id,ReleaseTrainId,Name,DueOn) VALUES('no-owner','t1','Docs','2026-10-21');
+                INSERT INTO TrainMilestones(Id,ReleaseTrainId,Name,DueOn,OwnerUserId,IsDone,DoneAt,DoneByUserId) VALUES('finished','t1','Smoke','2026-10-21','rte',1,'2026-10-20T10:00:00Z','rte');
+                INSERT INTO MilestoneDependencies(Id,MilestoneId,DependsOnMilestoneId,CreatedByUserId,CreatedAt) VALUES
+                  ('d-person','by-person','need','rte','2026-10-20T00:00:00Z'),('d-team','by-team','need','rte','2026-10-20T00:00:00Z'),
+                  ('d-none','no-owner','need','rte','2026-10-20T00:00:00Z'),('d-done','finished','need','rte','2026-10-20T00:00:00Z')");
+        var s = e.Scheduler();
+        Assert.Equal(3, await s.ScanAsync());   // rte (person), rm and gov1 (team); no owner and a done milestone tell nobody
+        Assert.Equal(["rte"], e.Who("MilestoneDependencyLate", "d-person", 0));
+        Assert.Equal(["gov1", "rm"], e.Who("MilestoneDependencyLate", "d-team", 0));
+        Assert.Empty(e.Who("MilestoneDependencyLate", "d-none", 0));
+        Assert.Empty(e.Who("MilestoneDependencyLate", "d-done", 0));
+        var msg = (string)e.Query("SELECT Message FROM Notifications WHERE EntityId='d-person'")[0][0]!;
+        Assert.Contains("Milestone 'UAT sign-off' (due 2026-10-22 UTC) depends on 'Code complete'", msg);
+        Assert.Contains("now finishes 2026-10-26 UTC, 4 days after it", msg);
+        Assert.Equal(0, await s.ScanAsync());   // once per dependency
+
+        // a dependency that was fine and then moves past the milestone raises the notice at the next scan, and one that is fixed raises nothing more
+        e.Sql("UPDATE TrainMilestones SET DueOn='2026-10-21' WHERE Id='need'");
+        Assert.Equal(0, await s.ScanAsync());
+        e.Sql("INSERT INTO TrainMilestones(Id,ReleaseTrainId,Name,DueOn,OwnerUserId) VALUES('fresh','t1','Later','2026-10-30','dev'); INSERT INTO MilestoneDependencies(Id,MilestoneId,DependsOnMilestoneId,CreatedByUserId,CreatedAt) VALUES('d-fresh','fresh','need','rte','2026-10-20T00:00:00Z')");
+        Assert.Equal(0, await s.ScanAsync());   // 'need' now finishes before 'fresh' is due
+        e.Sql("UPDATE TrainMilestones SET DueOn='2026-11-05' WHERE Id='need'");
+        Assert.Equal(1, await s.ScanAsync());
+        Assert.Equal(["dev"], e.Who("MilestoneDependencyLate", "d-fresh", 0));
+    }
+
     // ---- one message style (REOS-139) ------------------------------------------------------------------------------------------------
     [Fact]
     public async Task A_notice_names_the_workspace_the_key_and_the_title_with_utc_times_and_no_link_while_the_base_url_is_unset()

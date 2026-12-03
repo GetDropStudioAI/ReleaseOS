@@ -33,7 +33,7 @@ public sealed record ReportBuild(ReportModel? Model, int Status = 200, string? G
 /// writes. A module's report is not in <see cref="Catalog"/> while its module is off, and <see cref="BuildAsync"/> answers 404 for it. The analytics tabs are built by <see cref="AnalyticsReport"/>
 /// (they need the request's window and workspace scope, which the API resolves).
 /// </summary>
-public sealed class ReportService(IDbContextFactory<ReleaseDbContext> dbf, TimeProvider time, CalendarService calendar, GateBoardService gateBoard, MilestoneService milestones,
+public sealed class ReportService(IDbContextFactory<ReleaseDbContext> dbf, TimeProvider time, CalendarService calendar, GateBoardService gateBoard, MilestoneService milestones, MilestoneSlipService slip,
     ApprovalQueueService approvals, DeploymentService deployments, ChangeRequestService changes, IModuleGate modules, DataQualityService dataQuality)
 {
     public const string Portfolio = "portfolio", ReleaseSummary = "release-summary", Gates = "gates", Milestones = "milestones", Approvals = "approvals", Deployments = "deployments", CabChanges = "cab-changes", DataQuality = "data-quality";
@@ -233,30 +233,38 @@ public sealed class ReportService(IDbContextFactory<ReleaseDbContext> dbf, TimeP
 
     private async Task<ReportBuild> MilestonesAsync(ReportRequest r, string ws, string by, DateTime now, CancellationToken ct)
     {
-        var id = r.Get("trainId");
+        // REOS-216: the same rows as the Milestones screen (MilestoneSlipService), with the same filters; the milestone's own T-minus and note come from MilestoneService.
+        var f = new SlipFilter(r.Get("trainId"), r.Get("owner"), r.Get("team"), r.Get("status"), r.Get("sort"));
+        if (MilestoneSlipService.Validate(f) is { } bad) return ReportBuild.Bad(bad);
         var filters = new List<ReportFilter>();
-        List<(string Title, MilestoneView M)> rows = [];
-        if (id is not null)
+        if (f.TrainId is not null)
         {
-            var list = await milestones.ListAsync(id, ct);
-            if (list is null) return ReportBuild.NotFound("release not found");
             await using var db = await dbf.CreateDbContextAsync(ct);
-            var title = await db.Set<ReleaseTrains>().AsNoTracking().Where(t => t.Id == id).Select(t => t.Title).SingleAsync(ct);
+            var title = await db.Set<ReleaseTrains>().AsNoTracking().Where(t => t.Id == f.TrainId).Select(t => t.Title).SingleOrDefaultAsync(ct);
+            if (title is null) return ReportBuild.NotFound("release not found");
             filters.Add(new("Release", title));
-            rows = [.. list.Select(m => (title, m))];
         }
-        else
+        var rows = await slip.ListAsync(f, ct);
+        if (f.OwnerUserId is not null) filters.Add(new("Owner", rows.FirstOrDefault(x => x.OwnerUserId == f.OwnerUserId)?.Owner ?? f.OwnerUserId));
+        if (f.TeamId is not null) filters.Add(new("Team", f.TeamId));
+        if (f.Status is not null) filters.Add(new("Status", f.Status));
+        filters.Add(new("Order", f.Sort == "slip" ? "most slipped first" : "by due date"));
+        var views = new Dictionary<string, MilestoneView>();
+        foreach (var t in rows.Select(x => x.TrainId).Distinct(StringComparer.Ordinal))
+            foreach (var m in await milestones.ListAsync(t, ct) ?? []) views[m.Id] = m;
+        string[] Cells(SlipRow x)
         {
-            List<(string Id, string Title)> trains;
-            await using (var db = await dbf.CreateDbContextAsync(ct))
-                trains = (await db.Set<ReleaseTrains>().AsNoTracking().Where(t => t.ArchivedAt == null).Select(t => new { t.Id, t.Title }).ToListAsync(ct)).Select(t => (t.Id, t.Title)).ToList();
-            foreach (var t in trains.OrderBy(t => t.Title, StringComparer.Ordinal).ThenBy(t => t.Id, StringComparer.Ordinal))
-                foreach (var m in await milestones.ListAsync(t.Id, ct) ?? []) rows.Add((t.Title, m));
+            var v = views.GetValueOrDefault(x.Id);
+            var late = string.Join("; ", x.Late.Select(l => $"{l.Name} ({l.TrainTitle}) finishes {l.FinishesOn}, {l.Days} days after"));
+            return [x.TrainTitle, x.Name, x.DueOn, (v?.TMinus ?? 0).ToString(Inv), x.Owner ?? "", Bool(x.Done), Iso(x.DoneAt), v?.Note ?? "",
+                x.OriginalDueOn, x.SlipDays.ToString(Inv), x.Status, late];
         }
-        var ordered = rows.OrderBy(x => x.M.DueOn, StringComparer.Ordinal).ThenBy(x => x.M.Name, StringComparer.Ordinal).ThenBy(x => x.M.Id, StringComparer.Ordinal).ToList();
-        var s = new ReportSection("milestones", "Milestones", Cols("Release", "Milestone", "Due (UTC day)", "T-minus (business days)", "Owner", "Done", "Done at (UTC)", "Note"),
-            [.. ordered.Select(x => new[] { x.Title, x.M.Name, x.M.DueOn, x.M.TMinus.ToString(Inv), x.M.OwnerName ?? "", Bool(x.M.Done), Iso(x.M.DoneAt), x.M.Note ?? "" })],
-            [T("Milestones", ordered.Count), T("Done", ordered.Count(x => x.M.Done))]);
+        var s = new ReportSection("milestones", "Milestones",
+            [.. Cols("Release", "Milestone", "Due (UTC day)", "T-minus (business days)", "Owner", "Done", "Done at (UTC)", "Note", "Original due (UTC day)", "Slip (days)", "Status", "Late dependencies")],
+            [.. rows.Select(Cells)],
+            [T("Milestones", rows.Count), T("Done", rows.Count(x => x.Done)), T("Slipped", rows.Count(x => x.SlipDays > 0)), T("Late", rows.Count(x => x.Status == MilestoneStatuses.Late)),
+             T("At risk", rows.Count(x => x.Status == MilestoneStatuses.AtRisk)), T("Slip days (sum of the slipped)", rows.Where(x => x.SlipDays > 0).Sum(x => x.SlipDays))],
+            CountChart("Milestones by status", "Number of milestones in each status", rows.Select(x => x.Status), "milestones"));
         return Ok(Core[3], ws, by, now, filters, s);
     }
 

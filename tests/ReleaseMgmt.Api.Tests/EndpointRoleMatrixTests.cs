@@ -284,6 +284,11 @@ public class EndpointRoleMatrixTests
         POST /api/v1/milestones/{id}:done                        OwnedNotViewer
         POST /api/v1/milestones/{id}:undone                      OwnedNotViewer
         DELETE /api/v1/milestones/{id}                           Plan
+        GET /api/v1/milestones                                   Read
+        GET /api/v1/milestones/{id}/slip                         Read
+        GET /api/v1/trains/{id}/milestone-path                   Read
+        POST /api/v1/milestones/{id}/dependencies                Plan
+        DELETE /api/v1/milestone-dependencies/{id}               Plan
         GET /api/v1/trains/{id}/release                          Read
         PATCH /api/v1/trains/{id}/release                        Plan
         PATCH /api/v1/workspace                                  Admin

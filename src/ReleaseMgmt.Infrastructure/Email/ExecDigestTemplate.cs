@@ -58,6 +58,15 @@ public static class ExecDigestTemplate
     private static string GateFigures(DigestGates g) => g.MedianCycle is null && g.FirstPass is null ? ""
         : $"Median gate cycle time, last 28 days: {CycleText(g.MedianCycle)}\nGates passed first time, last 28 days: {FirstPassText(g.FirstPass)}\n";
     private static string Why(DigestFigure f) => f.Has || f.Why is null ? "" : " (" + f.Why + ")";
+    /// <summary>REOS-216: a slipped milestone says by how many days it moved and from when; one that only ran past its date keeps the old wording.</summary>
+    public static string SlippedWords(DigestMilestoneLine x)
+    {
+        var late = x.DaysLate is > 0 ? $"{Plural(x.DaysLate.Value, "day")} late" : null;
+        if (x.SlipDays is not > 0) return $"{x.Milestone} ({x.Release}), {late ?? $"{Plural(0, "day")} late"}";
+        var moved = $"slipped {Plural(x.SlipDays.Value, "day")} (was due {Day(x.WasDueOn ?? x.DueOn)}{(late is null ? $", now due {Day(x.DueOn)}" : "")})";
+        return $"{x.Milestone} ({x.Release}), {moved}{(late is null ? "" : $", {late}")}";
+    }
+
 
     private static string FailureWords(DigestDelivery d)
     {
@@ -96,7 +105,7 @@ public static class ExecDigestTemplate
             .Append(GateFigures(m.Gates));
 
         t.Append("\nMILESTONES\n");
-        t.Append("Hit this week: ").Append(m.Milestones.HitThisWeek).Append("\nSlipped: ").Append(m.Milestones.SlippedCount).Append(Lines(m.Milestones.Slipped, m.Milestones.SlippedCount, x => $"{x.Milestone} ({x.Release}), {Plural(x.DaysLate ?? 0, "day")} late"))
+        t.Append("Hit this week: ").Append(m.Milestones.HitThisWeek).Append("\nSlipped: ").Append(m.Milestones.SlippedCount).Append(Lines(m.Milestones.Slipped, m.Milestones.SlippedCount, x => SlippedWords(x)))
             .Append("Due next week: ").Append(m.Milestones.DueNextWeekCount).Append(Lines(m.Milestones.DueNextWeek, m.Milestones.DueNextWeekCount, x => $"{x.Milestone} ({x.Release}), due {Day(x.DueOn)}"));
 
         t.Append("\nDELIVERY HEALTH\n");
@@ -160,7 +169,7 @@ public static class ExecDigestTemplate
 
         Heading(h, "Milestones");
         Facts(h, ("Hit this week", m.Milestones.HitThisWeek.ToString(Inv)));
-        ListBlock(h, "Slipped", m.Milestones.SlippedCount, m.Milestones.Slipped, x => $"{x.Milestone} ({x.Release}), {Plural(x.DaysLate ?? 0, "day")} late");
+        ListBlock(h, "Slipped", m.Milestones.SlippedCount, m.Milestones.Slipped, x => SlippedWords(x));
         ListBlock(h, "Due next week", m.Milestones.DueNextWeekCount, m.Milestones.DueNextWeek, x => $"{x.Milestone} ({x.Release}), due {Day(x.DueOn)}");
 
         Heading(h, "Delivery health");

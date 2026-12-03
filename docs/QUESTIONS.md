@@ -2152,3 +2152,45 @@ Built to: one report `data-quality` in the shared catalogue with four tables (Fi
 - No scheduled push to leaders other than the digest line; no per-person "assigned to me" view of findings.
 - The PDF export was not rendered in tests here (it needs a QuestPDF licence tier chosen; CSV and HTML are asserted, PDF shares the model).
 - Cross-browser (Firefox, WebKit, Edge) runs were not made; Chrome only.
+## Q-216 (2026-12-03): Milestone slip tracking (REOS-216): what was built and the calls made while building
+Every item is "Built to ..., say if wrong". Nothing here blocked the work.
+
+### Q-216a: where "the original date" comes from
+**Built to:** the date in the milestone's own audit **"Add" row** (written when it is added by a person or made from a template), not `Baselines`. The story says "original date from the baseline", but `Baselines.SnapshotJson` holds products, gates and steps and **no milestones**, and a baseline exists only once a Freeze gate certifies (D15, D25), so most milestones would have had no original at all. The audit row is immutable history (CLAUDE.md rule 7: the plan is never overwritten), exists from the first moment, and is what the cross-check test reads. A milestone with no Add row (a hand-made database) takes the date before its first recorded move, or its current date. Say if wrong: the alternative is to add milestones to the baseline snapshot (a trigger change to `trg_Gate_CertifyCapturesBaseline`, and nothing for milestones added before a freeze).
+
+### Q-216b: what "slip" is
+**Built to:** current due date minus the original date, in **calendar days**, positive = later ("Slipped 7 days"), negative = "3 days earlier", 0 = "On plan". The story's wording is "baseline date minus current date"; it is the same figure with the sign turned so "more slip" is a bigger number. The cross-check test (`MilestoneSlipApiTests`) reads the Add row with SQL and compares it to the screen, and the days of the individual moves add up to the slip.
+
+### Q-216c: the five status words
+**Built to:** **Done** = done on or before its due date; **Done late** = done after its due date (the **current** date, not the original: a milestone replanned to the 10th and finished on the 9th is Done, and its slip still shows); **Late** = not done and the due date is before today; **At risk** = not done and due within **5 business days** (today is day 0; weekends and the `Holidays` table do not count; the day is the display zone's, as on the Gate board) **or** a dependency finishes after it is due; **On track** = everything else. Late outranks At risk. Shown on the page as words with five different shapes (● ▲ ■ ✓ ◆) and the rule printed above the table. Say if wrong: "Done late" could instead be measured against the original date.
+
+### Q-216d: when a dependency is "late"
+**Built to:** a dependency is late when it **finishes after the milestone that needs it is due**. It finishes on the day it was marked done (display zone), or on its due date if it is not done. Finishing on the due day is not late. A milestone that is already done has no late dependency (it did not wait).
+
+### Q-216e: the critical path
+**Built to:** of all chains of dependencies that end at one of the release's milestones (a chain may start in another release), the one with the **most milestones**; a tie goes to the chain spanning more calendar days (first milestone's due date to the last's), then to the smaller ids in order, so the answer is the same every time and can be re-worked from the stored rows. A release with no chain has none (one milestone is not a path). The story says "the longest chain to the release target": there are no task durations to weigh, so length is the count of milestones. The path may end at a milestone that is not the release's last; the page says how many days before the release target it ends. Say if wrong: the alternative is a duration-weighted path, which needs a duration on each milestone.
+
+### Q-216f: the reason for a move is optional
+**Built to:** `PATCH /milestones/{id}` takes an optional `reason` (at most 500 characters), kept **in the audit row of a date move and nowhere else** (a rename with a reason ignores it); the release page's milestone editor has a "Reason for a date change" field. A move with no reason shows "No reason recorded"; a move that came from the release target moving shows "Moved with the release". Not required: it would refuse every existing client and spec, and the story says "each move with who, when and the reason" without saying the reason is mandatory. Say if wrong: a required reason is a one-line service rule.
+
+### Q-216g: the table, and why it has no Version or WorkspaceId
+**Built to:** upgrade 024, one table, `MilestoneDependencies (Id, MilestoneId, DependsOnMilestoneId, CreatedByUserId, CreatedAt)`, UNIQUE per pair, CHECK against self, ON DELETE CASCADE from both milestones, 3 triggers (workspace, loop, identity fixed) and 1 index. A row is added or removed, never edited (the trigger refuses an edit), so it is **version-exempt** like the other append-or-delete tables (named in the `schema.sql` header); every write is still one audit row (`MilestoneDependency` Add or Remove, filed under the milestone that needs the other). It has **no `WorkspaceId`** because `TrainMilestones` has none: the workspace is the milestone's release's, and the trigger compares the two releases' workspaces. The loop trigger is a recursive query that walks up from the milestone being depended on. The story's "own triggers and audit" is met; the trigger count is 3, not 4, for that reason.
+
+### Q-216h: who may do what
+**Built to:** everyone signed in reads the list, a milestone's slip history and the critical path; **RTE and Release Manager** (the Plan policy, as for editing a milestone) add and remove dependencies. A Viewer sees the history and a line saying who can change dependencies. No module gates it (milestones are core). Removing a dependency asks first (a `ConfirmDialog` starting on Cancel). Deleting a milestone removes its dependencies and audits each one.
+
+### Q-216i: the late-dependency notice
+**Built to:** a rule in the existing reminder scheduler (`NotificationScheduler`, every `Notifications:ScanSeconds`): one in-app notice per dependency that is late, to the milestone's owner (the person, or every active member of the owning team), once, with the usual deep link to the Milestones page. A milestone with **no owner has only the flag on screen** (nobody to tell). It does not repeat when the same dependency is fixed and becomes late again (the notice row is the record, as for gates). Team webhooks and email follow the existing notification rules.
+
+### Q-216j: the page and its place in the sidebar
+**Built to:** `/milestones`, "Milestones", in the **More** group after Gate board (the story asked for minimal nav changes). Tabs with count badges per status, filters for release, owner or team and an order (by due date, or most slipped first), four metric cards, the rule, the critical path of the release in the filter (or of the open row), and a side panel with the history and dependencies. Archived releases are not listed, but their milestones still count as ends of a dependency.
+
+### Q-216k: report and digest
+**Built to:** the existing `milestones` report (the Export menu on this page and on the release page's Milestones panel) keeps its first eight columns and adds **Original due, Slip (days), Status, Late dependencies**, with the page's filters (`trainId`, `owner`, `team`, `status`, `sort`). The weekly digest's milestone block now lists a milestone that **moved later** as slipped even before it is overdue ("slipped 5 days (was due 2026-12-01, now due 2026-12-06)"); one that is only overdue keeps its old wording; "Due next week" is unchanged.
+
+### Not done (REOS-216)
+- **A person has not used it yet.** The five words, the 5 business day window and the critical path rule are readings of the story: Q-216c and Q-216e are the two to check.
+- **Baseline-based slip** (Q-216a): milestones are not in the baseline snapshot.
+- **Slip history of a deleted milestone** is gone with it (only the delete's audit row keeps what it was); dependencies of a deleted release go with the release.
+- **Dependencies are not on the calendar, in the ICS feeds, or in the public API.**
+- **Cross-browser and macOS/Windows runs** were not made here (Chromium on Linux only); the cross-browser workflow runs them on `main`.

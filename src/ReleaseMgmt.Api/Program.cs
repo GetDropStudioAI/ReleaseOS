@@ -136,6 +136,7 @@ builder.Services.AddSingleton<GateBoardService>(); builder.Services.AddSingleton
 builder.Services.AddDataQuality(config);   // REOS-218: the Data quality panel's rules, mutes file and service
 builder.Services.AddSingleton<ApprovalQueueService>();  // REOS-94 the approval queue behind the shell's Approvals badge
 builder.Services.AddSingleton<MilestoneService>();   // train milestones (Q-0840..)
+builder.Services.AddSingleton<MilestoneSlipService>(); builder.Services.AddSingleton<MilestoneDependencyService>();   // REOS-216: slip, dependencies, the Milestones screen
 // REOS-35 evidence attachments: stored outside wwwroot (Attachments:Directory), capped at Attachments:MaxBytes (never above the 50 MB schema CHECK)
 builder.Services.AddSingleton(new AttachmentOptions(config["Attachments:Directory"] ?? AttachmentOptions.DefaultDirectory, config.GetValue("Attachments:MaxBytes", AttachmentOptions.HardMaxBytes)));
 builder.Services.AddSingleton<AttachmentService>();

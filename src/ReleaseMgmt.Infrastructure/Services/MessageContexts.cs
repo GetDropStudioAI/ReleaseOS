@@ -25,6 +25,7 @@ public static class MessageContexts
             "StageGate" => links.To($"/trains/{e}/gates/{Uri.EscapeDataString(entityId)}"),
             "RunbookRun" => links.To($"/orchestration/{e}/live"),
             "Approval" => links.To("/approvals"),
+            "MilestoneDependency" => links.To("/milestones"),   // REOS-216
             _ => links.To($"/trains/{e}"),
         };
         return new MessageSubject(workspace, t?.ReleaseKey, t?.Title, link);
@@ -33,6 +34,7 @@ public static class MessageContexts
     private static async Task<string?> TrainOfAsync(ReleaseDbContext db, string entityType, string entityId, CancellationToken ct) => entityType switch
     {
         "ReleaseTrain" => entityId,
+        "MilestoneDependency" => await (from d in db.Set<MilestoneDependencies>().AsNoTracking() join m in db.Set<TrainMilestones>().AsNoTracking() on d.MilestoneId equals m.Id where d.Id == entityId select m.ReleaseTrainId).SingleOrDefaultAsync(ct),   // REOS-216
         "StageGate" => await db.Set<StageGates>().AsNoTracking().Where(x => x.Id == entityId).Select(x => x.ReleaseTrainId).SingleOrDefaultAsync(ct),
         "RunbookRun" => await db.Set<RunbookRuns>().AsNoTracking().Where(x => x.Id == entityId).Select(x => x.ReleaseTrainId).SingleOrDefaultAsync(ct),
         "StepExecution" => await (from e in db.Set<StepExecutions>().AsNoTracking() join r in db.Set<RunbookRuns>().AsNoTracking() on e.RunId equals r.Id where e.Id == entityId select r.ReleaseTrainId).SingleOrDefaultAsync(ct),

@@ -51,7 +51,8 @@ public sealed record DigestFigure(double? Value, string? Why)
 
 public sealed record DigestRelease(string Key, string Name, string Workspace, DateOnly Target, string Status, string Health, string Reason, string Owner, string? Link, bool Overdue);
 public sealed record DigestGateLine(string Gate, string Release, DateOnly? DueOn);
-public sealed record DigestMilestoneLine(string Milestone, string Release, DateOnly DueOn, int? DaysLate);
+/// <summary><c>SlipDays</c> (REOS-216) is the days the due date has moved later since the milestone was added, read from the audit trail; <c>WasDueOn</c> is that original date. Both are null when it never moved.</summary>
+public sealed record DigestMilestoneLine(string Milestone, string Release, DateOnly DueOn, int? DaysLate, int? SlipDays = null, DateOnly? WasDueOn = null);
 public sealed record DigestDecision(string Title, string Detail, string Release, string DueAtUtc, string? ActionBy);
 
 /// <param name="PreviousAt">When the previous digest was sent, or null when there is none to compare with (the first digest).</param>

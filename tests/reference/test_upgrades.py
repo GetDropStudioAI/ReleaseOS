@@ -641,6 +641,40 @@ for sql, want, label in [
 untouched23 = {k: v for k, v in shape(t23).items() if k in before23 and k[1] != "EmailOutbox" and v[0] != "EmailOutbox"}
 check(untouched23 == {k: v for k, v in before23.items() if k in untouched23}, "023: no other existing table, index or trigger changes")
 # <<< UPGRADE 023 <<<
+# >>> UPGRADE 024 (REOS-216): MilestoneDependencies is new and EMPTY (no milestone depends on another), its three triggers and index are live, no existing table, index or trigger changes >>>
+t24 = baseline_db()
+for s in SCRIPTS:
+    if s.name[:3] >= "024":
+        break
+    t24.executescript(s.read_text())
+t24.executescript("""
+INSERT INTO ReleaseTrains (Id, Title, TargetReleaseDate, CreatedAt, UpdatedAt) VALUES ('r3', 'R26.12', '2026-12-30', '2026-12-01T00:00:00Z', '2026-12-01T00:00:00Z');
+INSERT INTO TrainMilestones (Id, ReleaseTrainId, Name, DueOn) VALUES ('m1', 'r1', 'Code complete', '2026-10-10'), ('m2', 'r1', 'UAT sign-off', '2026-10-20'), ('m3', 'r3', 'Cert ready', '2026-12-10');
+""")
+before24 = shape(t24)
+rows24 = {t: t24.execute(f"SELECT COUNT(*) FROM {t}").fetchone()[0] for t in ("Users", "ReleaseTrains", "TrainMilestones", "AuditEvents", "EmailOutbox")}
+for s in SCRIPTS:
+    if s.name.startswith("024_"):
+        t24.executescript(s.read_text())
+check(t24.execute("SELECT COUNT(*) FROM MilestoneDependencies").fetchone() == (0,), "024: the dependency table starts empty (no milestone depends on another)")
+check({t: t24.execute(f"SELECT COUNT(*) FROM {t}").fetchone()[0] for t in rows24} == rows24, "024: existing rows are untouched, milestones included")
+check(t24.execute("SELECT COUNT(*) FROM sqlite_master WHERE type='trigger' AND (name LIKE 'trg_Ws_MilestoneDependencies%' OR name LIKE 'trg_MilestoneDep_%')").fetchone() == (3,), "024: the three dependency triggers exist")
+check(t24.execute("SELECT COUNT(*) FROM sqlite_master WHERE type='index' AND tbl_name='MilestoneDependencies' AND name NOT LIKE 'sqlite_%'").fetchone() == (1,), "024: and the one index")
+t24.execute("PRAGMA foreign_keys=ON")
+MD24 = "INSERT INTO MilestoneDependencies (Id, MilestoneId, DependsOnMilestoneId, CreatedByUserId, CreatedAt) VALUES (?, ?, ?, 'u1', '2026-12-03T00:00:00Z')"
+for params, want, label in [
+    (("d1", "m2", "m1"), None, "024: a milestone can depend on another of its release"),
+    (("d2", "m3", "m2"), None, "024: and on a milestone of another release of the same workspace"),
+    (("d3", "m1", "m3"), "cannot depend on itself", "024: a loop across releases is refused"),
+    (("d4", "m1", "m1"), "cannot depend on itself", "024: a milestone cannot depend on itself"),
+]:
+    try:
+        t24.execute(MD24, params); check(want is None, label)
+    except sqlite3.IntegrityError as e:
+        check(want is not None and want in str(e), label)
+untouched24 = {k: v for k, v in shape(t24).items() if k in before24}
+check(untouched24 == before24, "024: no other existing table, index or trigger changes")
+# <<< UPGRADE 024 <<<
 again = baseline_db()
 for s in SCRIPTS:
     again.executescript(s.read_text())

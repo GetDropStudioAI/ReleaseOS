@@ -84,4 +84,12 @@ public class ExecDigestTemplateTests
         var r = ExecDigestTemplate.Render(Model(nothing: "There is nothing to report."), "Weekly status", Chicago, Unsub);
         Assert.Contains("NOTHING TO REPORT: There is nothing to report.", r.Text); Assert.Contains("Nothing to report.", r.Html);
     }
+
+    [Fact]
+    public void A_slipped_milestone_says_by_how_many_days_it_moved_and_from_when_one_only_overdue_keeps_the_old_words()
+    {
+        Assert.Equal("UAT (Cards), 4 days late", ExecDigestTemplate.SlippedWords(new("UAT", "Cards", new DateOnly(2026, 12, 3), 4)));
+        Assert.Equal("UAT (Cards), slipped 5 days (was due 2026-12-01, now due 2026-12-06)", ExecDigestTemplate.SlippedWords(new("UAT", "Cards", new DateOnly(2026, 12, 6), null, 5, new DateOnly(2026, 12, 1))));
+        Assert.Equal("UAT (Cards), slipped 1 day (was due 2026-12-01), 2 days late", ExecDigestTemplate.SlippedWords(new("UAT", "Cards", new DateOnly(2026, 12, 2), 2, 1, new DateOnly(2026, 12, 1))));
+    }
 }

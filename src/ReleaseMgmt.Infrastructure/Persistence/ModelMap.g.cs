@@ -108,6 +108,7 @@ public static class ModelMap
         b.Entity<ExecDigestSettings>(e => { e.ToTable("ExecDigestSettings"); e.HasKey(e => e.WorkspaceId);  });
         b.Entity<ExecDigestRecipients>(e => { e.ToTable("ExecDigestRecipients"); e.HasKey(e => e.Id);  });
         b.Entity<ExecDigestSends>(e => { e.ToTable("ExecDigestSends"); e.HasKey(e => e.Id);  });
+        b.Entity<MilestoneDependencies>(e => { e.ToTable("MilestoneDependencies"); e.HasKey(e => e.Id);  });
 
         // Foreign keys (from REFERENCES): let EF order dependent inserts and deletes
         b.Entity<WorkspaceMembers>().HasOne<Workspaces>().WithMany().HasForeignKey(e => e.WorkspaceId).HasPrincipalKey(p => p.Id).OnDelete(DeleteBehavior.NoAction);
@@ -371,5 +372,8 @@ public static class ModelMap
         b.Entity<ExecDigestSends>().HasOne<Workspaces>().WithMany().HasForeignKey(e => e.WorkspaceId).HasPrincipalKey(p => p.Id).OnDelete(DeleteBehavior.NoAction);
         b.Entity<ExecDigestSends>().HasOne<Users>().WithMany().HasForeignKey(e => e.SenderUserId).HasPrincipalKey(p => p.Id).OnDelete(DeleteBehavior.NoAction);
         b.Entity<ExecDigestSends>().HasOne<Users>().WithMany().HasForeignKey(e => e.RequestedByUserId).HasPrincipalKey(p => p.Id).OnDelete(DeleteBehavior.NoAction);
+        b.Entity<MilestoneDependencies>().HasOne<TrainMilestones>().WithMany().HasForeignKey(e => e.MilestoneId).HasPrincipalKey(p => p.Id).OnDelete(DeleteBehavior.NoAction);
+        b.Entity<MilestoneDependencies>().HasOne<TrainMilestones>().WithMany().HasForeignKey(e => e.DependsOnMilestoneId).HasPrincipalKey(p => p.Id).OnDelete(DeleteBehavior.NoAction);
+        b.Entity<MilestoneDependencies>().HasOne<Users>().WithMany().HasForeignKey(e => e.CreatedByUserId).HasPrincipalKey(p => p.Id).OnDelete(DeleteBehavior.NoAction);
     }
 }

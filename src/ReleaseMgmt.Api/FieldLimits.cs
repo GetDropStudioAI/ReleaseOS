@@ -141,7 +141,8 @@ public static class FieldLimits
         [typeof(TemplateMilestoneInput)] = new() { ["Name"] = TemplateService.MaxMilestoneName, ["OwnerTeamId"] = Id },
         // REOS-84: train milestones (the service's own limits, which the schema's CHECKs also hold)
         [typeof(MilestoneEndpoints.AddMilestoneBody)] = new() { ["Name"] = MilestoneRules.MaxName, ["OwnerUserId"] = Id, ["OwnerTeamId"] = Id, ["Note"] = MilestoneRules.MaxNote },
-        [typeof(MilestoneEndpoints.PatchMilestoneBody)] = new() { ["Name"] = MilestoneRules.MaxName, ["OwnerUserId"] = Id, ["OwnerTeamId"] = Id, ["Note"] = MilestoneRules.MaxNote },
+        [typeof(MilestoneEndpoints.PatchMilestoneBody)] = new() { ["Name"] = MilestoneRules.MaxName, ["OwnerUserId"] = Id, ["OwnerTeamId"] = Id, ["Note"] = MilestoneRules.MaxNote, ["Reason"] = MilestoneSlipRules.MaxReason },
+        [typeof(MilestoneEndpoints.AddDependencyBody)] = new() { ["DependsOnMilestoneId"] = Id },   // REOS-216
         // REOS-83: add a user ahead of first sign-in (email as Users.Email, import limit)
         [typeof(WorkspaceAdminEndpoints.NewWorkspace)] = new() { ["Name"] = WorkspaceService.MaxNameLength, ["Slug"] = WorkspaceMembersService.MaxSlugLength, ["Region"] = WorkspaceService.MaxRegionLength },   // REOS-106
         [typeof(WorkspaceAdminEndpoints.NewMember)] = new() { ["Email"] = UserCreationService.MaxEmailLength, ["DisplayName"] = UserCreationService.MaxNameLength, ["Role"] = Code },

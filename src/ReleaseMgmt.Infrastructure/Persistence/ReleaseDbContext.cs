@@ -113,6 +113,7 @@ public class ReleaseDbContext(DbContextOptions options) : AppDbContext(options)
         b.Entity<CommSchedule>().HasQueryFilter(e => WorkspaceId == null || Set<ReleaseTrains>().Any(t => t.Id == e.ReleaseTrainId && t.WorkspaceId == WorkspaceId));
         b.Entity<ParsePreviews>().HasQueryFilter(e => WorkspaceId == null || Set<ReleaseTrains>().Any(t => t.Id == e.ReleaseTrainId && t.WorkspaceId == WorkspaceId));
         b.Entity<TrainMilestones>().HasQueryFilter(e => WorkspaceId == null || Set<ReleaseTrains>().Any(t => t.Id == e.ReleaseTrainId && t.WorkspaceId == WorkspaceId));
+        b.Entity<MilestoneDependencies>().HasQueryFilter(e => WorkspaceId == null || Set<TrainMilestones>().Any(m => m.Id == e.MilestoneId && Set<ReleaseTrains>().Any(t => t.Id == m.ReleaseTrainId && t.WorkspaceId == WorkspaceId)));   // REOS-216: visible through the milestone that needs the other
         b.Entity<TrainEnvironments>().HasQueryFilter(e => WorkspaceId == null || Set<ReleaseTrains>().Any(t => t.Id == e.ReleaseTrainId && t.WorkspaceId == WorkspaceId));
         b.Entity<DeploymentEvents>().HasQueryFilter(e => WorkspaceId == null || Set<Deployments>().Any(d => d.Id == e.DeploymentId && d.WorkspaceId == WorkspaceId));
         b.Entity<ApprovalPolicyRequirements>().HasQueryFilter(e => WorkspaceId == null || Set<ApprovalPolicies>().Any(p => p.Id == e.PolicyId && p.WorkspaceId == WorkspaceId));
@@ -165,6 +166,7 @@ public class ReleaseDbContext(DbContextOptions options) : AppDbContext(options)
         ["DefaultTemplateId"] = typeof(TrainTemplates), ["ControlWebhookDestinationId"] = typeof(WebhookDestinations), ["DeploymentId"] = typeof(Deployments), ["IngestKeyId"] = typeof(IngestKeys), ["ApiTokenId"] = typeof(ApiTokens),
         ["PolicyId"] = typeof(ApprovalPolicies), ["ApprovalId"] = typeof(Approvals), ["BreachId"] = typeof(ThresholdBreaches),
         ["SupersedesTemplateId"] = typeof(TrainTemplates), ["TemplateGateId"] = typeof(TemplateGates),   // REOS-122 (RT7)
+        ["MilestoneId"] = typeof(TrainMilestones), ["DependsOnMilestoneId"] = typeof(TrainMilestones),   // REOS-216
     };
 
     /// <summary>
@@ -217,6 +219,7 @@ public class ReleaseDbContext(DbContextOptions options) : AppDbContext(options)
         {
             nameof(ReleaseTrains) => Set<ReleaseTrains>().Where(x => list.Contains(x.Id)).Select(x => x.Id),
             nameof(StageGates) => Set<StageGates>().Where(x => list.Contains(x.Id)).Select(x => x.Id),
+            nameof(TrainMilestones) => Set<TrainMilestones>().Where(x => list.Contains(x.Id)).Select(x => x.Id),
             nameof(BundledProducts) => Set<BundledProducts>().Where(x => list.Contains(x.Id)).Select(x => x.Id),
             nameof(Teams) => Set<Teams>().Where(x => list.Contains(x.Id)).Select(x => x.Id),
             nameof(TrainTemplates) => Set<TrainTemplates>().Where(x => list.Contains(x.Id)).Select(x => x.Id),

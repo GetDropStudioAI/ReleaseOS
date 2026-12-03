@@ -35,15 +35,15 @@ export function useMilestones(trainId: string, refreshKey: number) {
   return { rows, error }
 }
 
-interface Form { name: string; dueOn: string; owner: string; note: string }   // owner = '' (nobody) or "user:<id>" / "team:<id>"
+interface Form { name: string; dueOn: string; owner: string; note: string; reason?: string }   // reason (REOS-216): only asked when an existing milestone's date is edited   // owner = '' (nobody) or "user:<id>" / "team:<id>"
 const emptyForm = (): Form => ({ name: '', dueOn: '', owner: '', note: '' })
 const toInput = (f: Form): MilestoneInput => ({
-  name: f.name.trim(), dueOn: f.dueOn, note: f.note,
+  name: f.name.trim(), dueOn: f.dueOn, note: f.note, reason: f.reason,
   ownerUserId: f.owner.startsWith('user:') ? f.owner.slice(5) : null, ownerTeamId: f.owner.startsWith('team:') ? f.owner.slice(5) : null,
 })
 const fromRow = (m: Milestone): Form => ({ name: m.name, dueOn: m.dueOn, note: m.note ?? '', owner: m.ownerUserId ? `user:${m.ownerUserId}` : m.ownerTeamId ? `team:${m.ownerTeamId}` : '' })
 
-function Fields({ form, owners, onChange, idPrefix }: { form: Form; owners: Owner[]; onChange: (f: Form) => void; idPrefix: string }) {
+function Fields({ form, owners, onChange, idPrefix, askReason }: { form: Form; owners: Owner[]; onChange: (f: Form) => void; idPrefix: string; askReason?: boolean }) {
   return (<>
     <label>Milestone <input className="line wide" value={form.name} maxLength={200} onChange={e => onChange({ ...form, name: e.target.value })} placeholder="Code complete" aria-describedby={`${idPrefix}-help`} /></label>{' '}
     <label>Date <input className="line" type="date" value={form.dueOn} onChange={e => onChange({ ...form, dueOn: e.target.value })} /></label>{' '}
@@ -52,6 +52,7 @@ function Fields({ form, owners, onChange, idPrefix }: { form: Form; owners: Owne
       {owners.map(o => <option key={`${o.kind}:${o.id}`} value={`${o.kind}:${o.id}`}>{o.kind === 'team' ? `${o.name} (team)` : o.name}</option>)}
     </select></label>{' '}
     <label>Note <input className="line" value={form.note} maxLength={2000} onChange={e => onChange({ ...form, note: e.target.value })} placeholder="Optional" /></label>
+    {askReason && <>{' '}<label>Reason for a date change <input className="line" value={form.reason ?? ''} maxLength={500} onChange={e => onChange({ ...form, reason: e.target.value })} placeholder="Optional, kept in the slip history" /></label></>}
     <span id={`${idPrefix}-help`} className="sr-only">A named key date on this train. It never blocks a gate or the train.</span>
   </>)
 }
@@ -110,7 +111,7 @@ export function MilestonesSection({ trainId, rows, error, canPlan, onChanged }: 
                 <tr key={m.id} className="selected">
                   <td colSpan={6}>
                     <span className="inline-form" role="group" aria-label={`Edit ${m.name}`}>
-                      <Fields form={editing.form} owners={owners} onChange={f => setEditing({ id: m.id, form: f })} idPrefix={`ms-${m.id}`} />{' '}
+                      <Fields form={editing.form} owners={owners} onChange={f => setEditing({ id: m.id, form: f })} idPrefix={`ms-${m.id}`} askReason />{' '}
                       <button type="button" className="text" disabled={busy} onClick={() => save(m)}>Save</button>{' '}
                       <button type="button" className="text" onClick={() => setEditing(undefined)}>Cancel</button>
                     </span>

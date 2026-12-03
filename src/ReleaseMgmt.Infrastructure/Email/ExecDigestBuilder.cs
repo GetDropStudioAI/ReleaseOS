@@ -109,13 +109,20 @@ public sealed class ExecDigestBuilder(IDbContextFactory<ReleaseDbContext> dbf, O
 
             // Milestones
             var ms = await db.Set<TrainMilestones>().AsNoTracking().ToListAsync(ct);
+            // REOS-216: slip is the current date minus the original one in the audit trail (the same rule as the Milestones screen); a milestone that moved later counts as slipped even before it is overdue
+            var trail = (await db.Set<AuditEvents>().AsNoTracking().Where(a => a.EntityType == "Milestone" && (a.Action == "Add" || a.Action == "Update" || a.Action == "MovedWithTarget"))
+                .Select(a => new { a.Id, a.OccurredAt, a.ActorUserId, a.EntityId, a.Action, a.BeforeJson, a.AfterJson }).ToListAsync(ct))
+                .GroupBy(a => a.EntityId).ToDictionary(g => g.Key, g => g.Select(a => new MilestoneAuditRow(a.Id, a.OccurredAt, a.ActorUserId, a.Action, a.BeforeJson, a.AfterJson)).ToList());
             foreach (var m in ms.Where(m => title.ContainsKey(m.ReleaseTrainId)))
             {
                 if (m.IsDone) { if (m.DoneAt is { } d && d > weekFrom && d <= now) hit++; continue; }
                 var t = trains.First(x => x.Id == m.ReleaseTrainId);
                 if (!Open.Contains(t.CurrentStatus)) continue;
-                if (m.DueOn < today) slipped.Add(new DigestMilestoneLine(m.Name, t.Title, m.DueOn, today.DayNumber - m.DueOn.DayNumber));
-                else if (m.DueOn <= today.AddDays(6)) dueMilestones.Add(new DigestMilestoneLine(m.Name, t.Title, m.DueOn, null));
+                var original = MilestoneSlipRules.TimelineOf(trail.GetValueOrDefault(m.Id) ?? [], m.DueOn).Original;
+                var slip = MilestoneSlipRules.SlipDays(original, m.DueOn);
+                if (m.DueOn < today || slip > 0)
+                    slipped.Add(new DigestMilestoneLine(m.Name, t.Title, m.DueOn, m.DueOn < today ? today.DayNumber - m.DueOn.DayNumber : null, slip > 0 ? slip : null, slip > 0 ? original : null));
+                if (m.DueOn >= today && m.DueOn <= today.AddDays(6)) dueMilestones.Add(new DigestMilestoneLine(m.Name, t.Title, m.DueOn, null));
             }
 
             // Decisions needed: the overview's approvals
@@ -129,7 +136,7 @@ public sealed class ExecDigestBuilder(IDbContextFactory<ReleaseDbContext> dbf, O
         decisions = [.. decisions.OrderBy(d => d.DueAtUtc, StringComparer.Ordinal).ThenBy(d => d.Title, StringComparer.Ordinal).ThenBy(d => d.Release, StringComparer.Ordinal)];
         var dueG = dueGates.OrderBy(g => g.DueOn).ThenBy(g => g.Gate, StringComparer.Ordinal).ToList();
         var overG = overdueGates.OrderBy(g => g.DueOn).ThenBy(g => g.Gate, StringComparer.Ordinal).ToList();
-        var slipM = slipped.OrderByDescending(m => m.DaysLate).ThenBy(m => m.Milestone, StringComparer.Ordinal).ToList();
+        var slipM = slipped.OrderByDescending(m => m.SlipDays ?? 0).ThenByDescending(m => m.DaysLate ?? 0).ThenBy(m => m.Milestone, StringComparer.Ordinal).ToList();
         var dueM = dueMilestones.OrderBy(m => m.DueOn).ThenBy(m => m.Milestone, StringComparer.Ordinal).ToList();
 
         var headline = new DigestHeadline(inFlight, onTrack, atRisk, offTrack, previous?.At, previous?.InFlight, previous?.OnTrack, previous?.AtRisk, previous?.OffTrack);

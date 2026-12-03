@@ -17,7 +17,8 @@ namespace ReleaseMgmt.Api.Endpoints;
 public static class MilestoneEndpoints
 {
     public sealed record AddMilestoneBody(string? Name, DateOnly? DueOn, string? OwnerUserId, string? OwnerTeamId, string? Note);
-    public sealed record PatchMilestoneBody(string? Name, DateOnly? DueOn, string? OwnerUserId, string? OwnerTeamId, bool? ClearOwner, string? Note);
+    public sealed record PatchMilestoneBody(string? Name, DateOnly? DueOn, string? OwnerUserId, string? OwnerTeamId, bool? ClearOwner, string? Note, string? Reason = null);
+    public sealed record AddDependencyBody(string? DependsOnMilestoneId);
 
     private static Actor ActorOf(ClaimsPrincipal u) => new(u.FindFirstValue("uid") ?? throw new InvalidOperationException("Signed-in user has no uid claim"));
 
@@ -28,11 +29,25 @@ public static class MilestoneEndpoints
         api.MapPost("/trains/{id}/milestones", (string id, AddMilestoneBody b, ClaimsPrincipal u, MilestoneService s, CancellationToken ct) =>
             s.AddAsync(id, new(b.Name, b.DueOn, b.OwnerUserId, b.OwnerTeamId, b.Note), ActorOf(u), ct).ToHttpAsync()).RequireAuthorization(Policies.Plan);
         api.MapPatch("/milestones/{id}", (string id, PatchMilestoneBody b, ClaimsPrincipal u, HttpRequest r, MilestoneService s, CancellationToken ct) =>
-            s.UpdateAsync(id, new(b.Name, b.DueOn, b.OwnerUserId, b.OwnerTeamId, b.ClearOwner, b.Note), ActorOf(u), r.IfMatch(), ct).ToHttpAsync()).RequireAuthorization(Policies.Plan);
+            s.UpdateAsync(id, new(b.Name, b.DueOn, b.OwnerUserId, b.OwnerTeamId, b.ClearOwner, b.Note, b.Reason), ActorOf(u), r.IfMatch(), ct).ToHttpAsync()).RequireAuthorization(Policies.Plan);
         api.MapPost("/milestones/{id}:done", async (string id, ClaimsPrincipal u, HttpRequest r, MilestoneService s, IDbContextFactory<ReleaseDbContext> dbf, CancellationToken ct) =>
             await Denial(id, u, dbf, ct) ?? await s.MarkDoneAsync(id, ActorOf(u), r.IfMatch(), ct).ToHttpAsync()).RequireAuthorization(Policies.Read);
         api.MapPost("/milestones/{id}:undone", async (string id, ClaimsPrincipal u, HttpRequest r, MilestoneService s, IDbContextFactory<ReleaseDbContext> dbf, CancellationToken ct) =>
             await Denial(id, u, dbf, ct) ?? await s.MarkUndoneAsync(id, ActorOf(u), r.IfMatch(), ct).ToHttpAsync()).RequireAuthorization(Policies.Read);
+        // REOS-216: the Milestones screen (every release, filterable, sortable by slip), one milestone's slip history and dependencies, a release's critical path; dependencies are added and removed by planners
+        api.MapGet("/milestones", async (string? trainId, string? owner, string? team, string? status, string? sort, MilestoneSlipService s, CancellationToken ct) =>
+        {
+            var f = new SlipFilter(trainId, owner, team, status, sort);
+            return MilestoneSlipService.Validate(f) is { } bad ? AnalyticsEndpoints.Bad(bad) : Results.Ok(new { rule = MilestoneStatuses.Rule, rows = await s.ListAsync(f, ct) });
+        }).RequireAuthorization(Policies.Read);
+        api.MapGet("/milestones/{id}/slip", async (string id, MilestoneSlipService s, CancellationToken ct) =>
+            await s.DetailAsync(id, ct) is { } d ? Results.Ok(d) : Results.NotFound(new { message = "milestone not found" })).RequireAuthorization(Policies.Read);
+        api.MapGet("/trains/{id}/milestone-path", async (string id, MilestoneSlipService s, CancellationToken ct) =>
+            await s.PathAsync(id, ct) is { } p ? Results.Ok(p) : Results.NotFound(new { message = "train not found" })).RequireAuthorization(Policies.Read);
+        api.MapPost("/milestones/{id}/dependencies", (string id, AddDependencyBody b, ClaimsPrincipal u, MilestoneDependencyService s, CancellationToken ct) =>
+            s.AddAsync(id, b.DependsOnMilestoneId, ActorOf(u), ct).ToHttpAsync()).RequireAuthorization(Policies.Plan);
+        api.MapDelete("/milestone-dependencies/{id}", (string id, ClaimsPrincipal u, MilestoneDependencyService s, CancellationToken ct) =>
+            s.RemoveAsync(id, ActorOf(u), ct).ToHttpAsync()).RequireAuthorization(Policies.Plan);
         api.MapDelete("/milestones/{id}", (string id, ClaimsPrincipal u, HttpRequest r, MilestoneService s, CancellationToken ct) =>
             s.DeleteAsync(id, ActorOf(u), r.IfMatch(), ct).ToHttpAsync()).RequireAuthorization(Policies.Plan);
     }

@@ -110,6 +110,8 @@ public class WorkspaceIsolationTests
         INSERT INTO PostImplementationReviews(Id,ReleaseTrainId,RequiredReason,Summary) VALUES('pira','ta','Manual','{Marker} summary');
         INSERT INTO PirActions(Id,PirId,Text,OwnerUserId,DueOn) VALUES('paa','pira','{Marker} Action','{rteId}','2026-12-10');
         INSERT INTO TrainMilestones(Id,ReleaseTrainId,Name,DueOn,OwnerUserId) VALUES('ma','ta','{Marker} Milestone','2026-11-20','{rteId}');
+        INSERT INTO TrainMilestones(Id,ReleaseTrainId,Name,DueOn,OwnerUserId) VALUES('mb','ta','{Marker} Milestone 2','2026-11-25','{rteId}');
+        INSERT INTO MilestoneDependencies(Id,MilestoneId,DependsOnMilestoneId,CreatedByUserId,CreatedAt) VALUES('mda','mb','ma','{rteId}','{t}');
         INSERT INTO FreezeWindows(Id,Name,StartsAt,EndsAt,CreatedByUserId) VALUES('fa','{Marker} Freeze','2026-12-20T00:00:00Z','2027-01-02T00:00:00Z','{govId}');
         INSERT INTO ExternalLinks(Id,ReleaseTrainId,EntityType,EntityId,SourceSystem,ExternalKey) VALUES('lka','ta','Train','ta','Jira','ZQALPHA-1');
         INSERT INTO SyncAlerts(Id,ReleaseTrainId,SourceSystem,Kind,Fingerprint,ErrorMessage,FirstOccurredAt,LastOccurredAt) VALUES('sya','ta','Jira','NotFound','fp-alpha','{Marker} alert','{t}','{t}');
@@ -132,7 +134,7 @@ public class WorkspaceIsolationTests
         return new()
         {
             ["trains"] = "ta", ["gates"] = "ga", ["tasks"] = "ka", ["steps"] = "sa", ["products"] = "pa", ["runs"] = "ra", ["conditions"] = "ca", ["gonogo"] = "da",
-            ["pir-actions"] = "paa", ["milestones"] = "ma", ["attachments"] = "aa", ["comm-library"] = "la", ["comm-templates"] = "cta", ["comm-schedule"] = "csa",
+            ["pir-actions"] = "paa", ["milestones"] = "ma", ["milestone-dependencies"] = "mda", ["attachments"] = "aa", ["comm-library"] = "la", ["comm-templates"] = "cta", ["comm-schedule"] = "csa",
             ["dispatches"] = "dsa", ["export-jobs"] = "xa", ["freezes"] = "fa", ["links"] = "lka", ["notifications"] = "na", ["alerts"] = "sya", ["webhook-allowlist"] = "wha",
             ["teams"] = "tma", ["templates"] = "tpa", ["users"] = "ua", ["userId"] = "ua", ["waivers"] = "wva", ["ics-tokens"] = "ica", ["imports"] = "ija",
             ["release-types"] = "rta", ["versions"] = "vera", ["clients"] = "cla", ["client"] = "cla", ["environments"] = "enva", ["services"] = "svca", ["deployments"] = "depa", ["ingest-keys"] = "ika", ["api-tokens"] = "ata", ["webhooks"] = "wsa", ["inbound-webhooks"] = "iea", ["deliveries"] = "wda", ["approval-requests"] = "apa", ["approval-policies"] = "pola",
@@ -168,6 +170,7 @@ public class WorkspaceIsolationTests
         foreach (var child in new[] { "ChangeRecords", "AffectedCIs", "DeploymentWindows", "BundledProducts", "StageGates", "Attachments", "RunbookSteps", "RunbookRuns", "Blockers",
                      "KnownIssues", "GoNoGoDecisions", "PostImplementationReviews", "FreezeOverrides", "Baselines", "ExternalLinks", "CommTemplates", "CommSchedule", "TrainMilestones", "TrainEnvironments" })
             queries.Add($"SELECT * FROM {child} WHERE ReleaseTrainId IN {trains}");
+        queries.Add($"SELECT * FROM MilestoneDependencies WHERE MilestoneId IN (SELECT Id FROM TrainMilestones WHERE ReleaseTrainId IN {trains})");   // REOS-216
         queries.Add("SELECT * FROM CabAgendaItems WHERE MeetingId IN (SELECT Id FROM CabMeetings WHERE WorkspaceId='default')");
         queries.Add("SELECT * FROM CabAttendees WHERE MeetingId IN (SELECT Id FROM CabMeetings WHERE WorkspaceId='default')");
         queries.Add("SELECT * FROM CabDecisions WHERE ChangeRequestId IN (SELECT Id FROM ChangeRequests WHERE WorkspaceId='default')");

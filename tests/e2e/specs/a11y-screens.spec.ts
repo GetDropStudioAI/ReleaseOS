@@ -46,6 +46,7 @@ const VIEWS: { link: RegExp; ready: (p: Page) => Promise<void>; name: string }[]
   { name: 'ai-inventory', link: /^AI inventory$/, ready: h1('AI inventory') },
   { name: 'work', link: /^My work$/, ready: h1('My work') },
   { name: 'gates', link: /^Gate board$/, ready: h1('Gate board') },   // REOS-213: the cross-release gate board
+  { name: 'milestones', link: /^Milestones$/, ready: h1('Milestones') },   // REOS-216: slip, dependencies and the portfolio roll-up
   { name: 'analytics', link: /^Analytics$/, ready: h1('Analytics') },
   { name: 'importexport', link: /^Imports & exports$/, ready: h1('Imports & exports') },
 ]

@@ -105,6 +105,9 @@ public static class ModelMap
         b.Entity<InboundWebhookDeliveries>(e => { e.ToTable("InboundWebhookDeliveries"); e.HasKey(e => e.Id);  });
         b.Entity<JiraWritebackSettings>(e => { e.ToTable("JiraWritebackSettings"); e.HasKey(e => e.WorkspaceId);  });
         b.Entity<JiraWritebacks>(e => { e.ToTable("JiraWritebacks"); e.HasKey(e => e.Id);  });
+        b.Entity<ExecDigestSettings>(e => { e.ToTable("ExecDigestSettings"); e.HasKey(e => e.WorkspaceId);  });
+        b.Entity<ExecDigestRecipients>(e => { e.ToTable("ExecDigestRecipients"); e.HasKey(e => e.Id);  });
+        b.Entity<ExecDigestSends>(e => { e.ToTable("ExecDigestSends"); e.HasKey(e => e.Id);  });
 
         // Foreign keys (from REFERENCES): let EF order dependent inserts and deletes
         b.Entity<WorkspaceMembers>().HasOne<Workspaces>().WithMany().HasForeignKey(e => e.WorkspaceId).HasPrincipalKey(p => p.Id).OnDelete(DeleteBehavior.NoAction);
@@ -359,5 +362,14 @@ public static class ModelMap
         b.Entity<JiraWritebacks>().HasOne<ReleaseTrains>().WithMany().HasForeignKey(e => e.ReleaseTrainId).HasPrincipalKey(p => p.Id).OnDelete(DeleteBehavior.NoAction);
         b.Entity<JiraWritebacks>().HasOne<Users>().WithMany().HasForeignKey(e => e.ApprovedByUserId).HasPrincipalKey(p => p.Id).OnDelete(DeleteBehavior.NoAction);
         b.Entity<JiraWritebacks>().HasOne<Users>().WithMany().HasForeignKey(e => e.LastChangedByUserId).HasPrincipalKey(p => p.Id).OnDelete(DeleteBehavior.NoAction);
+        b.Entity<ExecDigestSettings>().HasOne<Workspaces>().WithMany().HasForeignKey(e => e.WorkspaceId).HasPrincipalKey(p => p.Id).OnDelete(DeleteBehavior.NoAction);
+        b.Entity<ExecDigestSettings>().HasOne<Users>().WithMany().HasForeignKey(e => e.SenderUserId).HasPrincipalKey(p => p.Id).OnDelete(DeleteBehavior.NoAction);
+        b.Entity<ExecDigestSettings>().HasOne<Users>().WithMany().HasForeignKey(e => e.LastChangedByUserId).HasPrincipalKey(p => p.Id).OnDelete(DeleteBehavior.NoAction);
+        b.Entity<ExecDigestRecipients>().HasOne<Workspaces>().WithMany().HasForeignKey(e => e.WorkspaceId).HasPrincipalKey(p => p.Id).OnDelete(DeleteBehavior.NoAction);
+        b.Entity<ExecDigestRecipients>().HasOne<Users>().WithMany().HasForeignKey(e => e.UserId).HasPrincipalKey(p => p.Id).OnDelete(DeleteBehavior.NoAction);
+        b.Entity<ExecDigestRecipients>().HasOne<Users>().WithMany().HasForeignKey(e => e.CreatedByUserId).HasPrincipalKey(p => p.Id).OnDelete(DeleteBehavior.NoAction);
+        b.Entity<ExecDigestSends>().HasOne<Workspaces>().WithMany().HasForeignKey(e => e.WorkspaceId).HasPrincipalKey(p => p.Id).OnDelete(DeleteBehavior.NoAction);
+        b.Entity<ExecDigestSends>().HasOne<Users>().WithMany().HasForeignKey(e => e.SenderUserId).HasPrincipalKey(p => p.Id).OnDelete(DeleteBehavior.NoAction);
+        b.Entity<ExecDigestSends>().HasOne<Users>().WithMany().HasForeignKey(e => e.RequestedByUserId).HasPrincipalKey(p => p.Id).OnDelete(DeleteBehavior.NoAction);
     }
 }

@@ -37,6 +37,28 @@ A message holds **structure only**: the workspace, the release key, the kind of 
 
 An invitation to a CAB meeting, a change of it and its cancellation are one more kind of mail (`CabInvitation`). They follow the Email channel being on (there is no per-person choice for them), carry the meeting's time in UTC with the local time beside it and **no title**, and come with an iCalendar file (`METHOD:REQUEST`, or `METHOD:CANCEL`) built when the message is sent, so it is always the meeting as it is then. The file's UID is the one the calendar and the ICS feeds use, so the event shows once. A recurring series is one mail whose file holds every planned meeting. Answers are given in ReleaseOS, not by replying. See Q-178a.
 
+### The executive weekly digest (REOS-214)
+
+A short, readable report of where the releases stand, mailed once a week to the executive and leadership team. It is **opt-in per workspace** and off by default: configure it under **Integrations > Executive digest** (RTE and Release Manager). It needs the Email channel on **and** `App:PublicBaseUrl` set (the portfolio link and every recipient's unsubscribe link are absolute addresses); the screen says in words when either is missing and offers no send.
+
+| Key | Default | Meaning |
+|---|---|---|
+| `Notifications:ExecDigest:MaxAttempts` | `3` | Builds of one digest before it is given up on (and alerted). |
+| `Notifications:ExecDigest:RetryMinutes` | `5` | The wait before a retry; it doubles each time. |
+| `Notifications:ExecDigest:LeaseMinutes` | `10` | How long a host that claimed a digest keeps it; after that any host may take it over. |
+| `Notifications:ExecDigest:CatchUpHours` | `12` | A scheduled digest not started within this long of its time is recorded as missed (and alerted), never sent late. |
+| `Notifications:ExecDigest:PollSeconds` | `30` | How often the clock looks. |
+| `Notifications:ExecDigest:Worker:Enabled` | `true` | `false` for tests that drive it with a frozen clock. |
+
+* **Content** (one screen, plain words, all times UTC): releases in flight with On track, At risk and Off track and the change since the last digest; per release due in the next 30 days its name, target date, status, health (a word and a shape, never colour alone), the one reason in a sentence and its owner; gates (passed this week, due next week, overdue, waivers granted); milestones (hit, slipped by days, due next week); delivery health (change failure rate, rollbacks and deployments against the four weeks before); decisions needed; a link to the live portfolio. **Health is the release risk score (REOS-187) in three words**, never a new score; every figure comes from an existing definition (the overview's attention list, analytics M10 and M23) and one that cannot be computed is a dash with the reason, never zero. Questions and calls: Q-214.
+* **Who may read what.** The digest reads only what its sender can read: this workspace, or every workspace the sender belongs to when it is built. The sender is the person who last saved or switched on the settings (for the schedule), or the person who asks for a preview, a test or a send now.
+* **The schedule** is a day and a time in a chosen zone (default Monday 08:00, the host's display zone). It fires **exactly once** across a restart or two hosts: a claim row with a unique key per period decides who builds it, a lease lets another host take over from one that died, and every recipient's message has a dedup key. Switching the digest on does not send the time that has already passed.
+* **Delivery** is the email feature's own: each recipient's copy is an ordinary outbox row (category `ExecDigest`), so retries with backoff, hard bounces, the suppression list and the per-address alerts apply. A digest that cannot be *built* is retried (3 attempts, doubling waits) and then given up on; every failure raises one `Notifications/DeliveryFailed` alert (and its live push) that resolves on the next success.
+* **Preview equals what is sent.** The preview, the stored copy and every message come from the same render. A recipient's copy differs only where its own unsubscribe address is; the SHA-256 in the preview, the log and the audit row is of the stored copy (which carries a placeholder address there).
+* **Unsubscribe.** Every copy has a signed link (Data Protection; nothing secret in the database). Opening it asks; pressing Unsubscribe does it, so a mail scanner that opens links unsubscribes nobody. The recipient row is kept (so an administrator does not add them again by mistake: the API says so).
+* **Audit and copy.** Every send writes an audit row (who asked, the scope, the workspaces read, every recipient and the body's SHA-256) in the same transaction as the log row, and the copy is kept on the send (Integrations > Executive digest > Send log > Show copy).
+* **Nothing to report** (no release in flight and nothing happened this week) is recorded as such and not mailed to the team; a test to yourself is still sent so you can see it.
+
 ## Delivery, retries, bounces
 
 * The sender picks up queued mail every few seconds and sends it, retrying a temporary failure with growing waits and giving up after the last attempt (`DeadLetter`).

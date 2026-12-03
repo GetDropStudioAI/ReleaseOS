@@ -413,17 +413,29 @@ public class EndpointRoleMatrixTests
         POST /api/v1/webhooks/deliveries/{id}:replay             Admin
         DELETE /api/v1/email/credential                          Admin
         DELETE /api/v1/email/suppressions/{id}                   Admin
+        DELETE /api/v1/exec-digest/recipients/{id}               Admin
         GET /api/v1/email/messages                               Admin
         GET /api/v1/email/messages/{id}                          Admin
         GET /api/v1/email/status                                 Admin
         GET /api/v1/email/suppressions                           Admin
+        GET /api/v1/exec-digest                                  Admin
+        GET /api/v1/exec-digest/preview                          Admin
+        GET /api/v1/exec-digest/sends                            Admin
+        GET /api/v1/exec-digest/sends/{id}                       Admin
+        GET /api/v1/exec-digest/unsubscribe                      Anonymous
         GET /api/v1/me/notification-preferences                  Read
         POST /api/v1/email/events                                Anonymous
         POST /api/inbound/v1/{endpointId}                        Anonymous
         POST /api/v1/email/events-secret:rotate                  Admin
         POST /api/v1/email/suppressions                          Admin
         POST /api/v1/email/test                                  Admin
+        POST /api/v1/exec-digest/recipients                      Admin
+        POST /api/v1/exec-digest/unsubscribe                     Anonymous
+        POST /api/v1/exec-digest:send                            Admin
+        POST /api/v1/exec-digest:test                            Admin
         PUT /api/v1/email/credential                             Admin
+        PUT /api/v1/exec-digest                                  Admin
+        PUT /api/v1/exec-digest/enabled                          Admin
         PUT /api/v1/me/notification-preferences                  Read
         GET /api/v1/ingest-keys                                  Admin
         POST /api/v1/ingest-keys                                 Admin

@@ -1,0 +1,11 @@
+/* Executive digest (REOS-214). Layout from mgmt.css and ui.css; tokens only (docs/ui/tokens.css). */
+.xd-page { display: flex; flex-direction: column; gap: var(--gap-lg); }
+.xd-metrics { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: var(--gap-md); }
+.xd-form { display: grid; grid-template-columns: repeat(auto-fit, minmax(14rem, 1fr)); gap: var(--gap-md); align-items: end; }
+.xd-form .wide { grid-column: 1 / -1; }
+.xd-inline { display: flex; flex-wrap: wrap; align-items: end; gap: var(--gap-md); }
+.xd-inline .mg-field { flex: 1 1 14rem; }
+.xd-frame { width: 100%; height: 38rem; border: var(--border-width) solid var(--color-border-subtle); border-radius: var(--radius-md); background: var(--color-bg-surface); }
+.xd-meta { display: flex; flex-wrap: wrap; gap: var(--gap-md); align-items: center; color: var(--color-text-secondary); font-size: var(--type-small); }
+.xd-hash { font-family: var(--font-mono); font-size: var(--type-mono-small); word-break: break-all; }
+.xd-actions { display: flex; flex-wrap: wrap; gap: var(--gap-md); align-items: flex-start; }

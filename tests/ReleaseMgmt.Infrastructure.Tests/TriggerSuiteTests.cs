@@ -354,7 +354,7 @@ public class TriggerSuiteTests(TriggerSuiteFixture fx) : IClassFixture<TriggerSu
         string[] expectedRoots = ["Teams", "Holidays", "TrainTemplates", "CommTemplateLibrary", "ReleaseTrains", "FreezeWindows", "SyncAlerts", "WebhookDestinations",
             "Notifications", "ImportJobs", "ExportJobs", "IcsTokens", "ConnectorState", "AuditEvents",
             "ReleaseTypes", "ReleaseVersions", "Environments", "Clients", "ReleaseClientDates", "CatalogServices", "IngestKeys", "Deployments", "MetricSamples", "MetricRollups", "ThresholdBreaches", "DeploymentControlActions",
-            "ApprovalPolicies", "Approvals", "ApiTokens", "IdempotencyKeys", "WebhookSubscriptions", "WebhookDeliveries", "WebhookDeliveryAttempts", "ChangeRequests", "CabMeetings", "CabMeetingSeries", "AiActions", "EmailOutbox", "EmailSuppressions", "NotificationPreferences", "AiAllowancePeriods", "AiUsageLedger", "AiCreditPacks", "InboundWebhookEndpoints", "InboundWebhookDeliveries", "JiraWritebackSettings", "JiraWritebacks"];
+            "ApprovalPolicies", "Approvals", "ApiTokens", "IdempotencyKeys", "WebhookSubscriptions", "WebhookDeliveries", "WebhookDeliveryAttempts", "ChangeRequests", "CabMeetings", "CabMeetingSeries", "AiActions", "EmailOutbox", "EmailSuppressions", "NotificationPreferences", "AiAllowancePeriods", "AiUsageLedger", "AiCreditPacks", "InboundWebhookEndpoints", "InboundWebhookDeliveries", "JiraWritebackSettings", "JiraWritebacks", "ExecDigestSettings", "ExecDigestRecipients", "ExecDigestSends"];
         AssertTrue(roots.SequenceEqual(expectedRoots.Order()), "WorkspaceId on every root table, and only there", string.Join(",", roots));
         var moving = roots.Where(t => t != "AuditEvents" && Count(db6, "SELECT count(*) FROM sqlite_master WHERE type='trigger' AND name=?", $"trg_Ws_{t}_Update") == 0).ToList();
         AssertTrue(moving.Count == 0, "every root table but the append-only audit log refuses a change of workspace", string.Join(",", moving));
@@ -974,4 +974,63 @@ INSERT INTO TemplateTasks(Id,TemplateId,TemplateGateId,TaskDescription,SequenceO
         Check(db, "DELETE FROM ReleaseTrains WHERE Id='tw2'", true, "deleting a release removes its write-backs");
     }
     // <<< UPGRADE 022 <<<
+
+    // >>> UPGRADE 023 (REOS-214, D61): the executive weekly digest, ported from tests/reference/test_schema.py. >>>
+    [Fact]
+    public void Executive_digest_settings_recipients_and_the_send_log_with_the_rules_that_keep_it_off_until_asked()
+    {
+        using var db = fx.Fresh();
+        Exec(db, "INSERT INTO Workspaces(Id,Name,Slug,CreatedAt) VALUES('w2','EU','eu',?),('w3','APAC','apac',?)", Now, Now);
+        Exec(db, "INSERT INTO WorkspaceMembers(WorkspaceId,UserId,Role,AddedAt) VALUES('w2','rte','RTE',?),('w3','rte','RTE',?)", Now, Now);
+        Exec(db, "INSERT INTO ExecDigestRecipients(Id,WorkspaceId,UserId,Address,CreatedByUserId,CreatedAt) VALUES('r0','w2',NULL,'board@example.com','rte',?)", Now);   // w2 has someone to send to, so the CHECKs below are reached
+        const string EDS = "INSERT INTO ExecDigestSettings(WorkspaceId,Enabled,Scope,WeekDay,SendTime,ZoneId,Subject,SenderUserId,EnabledAt) VALUES(?,?,?,?,?,?,?,?,?)";
+        const string ER = "INSERT INTO ExecDigestRecipients(Id,WorkspaceId,UserId,Address,CreatedByUserId,CreatedAt) VALUES(?,?,?,?,?,?)";
+        const string ES = "INSERT INTO ExecDigestSends(Id,WorkspaceId,PeriodKey,Kind,Status,Scope,SenderUserId,CreatedAt,NextAttemptAt,FinishedAt,BodyHash,BodyText,BodyHtml,Subject,RecipientCount,ScopeWorkspaceIds) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)";
+        Check(db, EDS, true, "a settings row, switched off", ["default", 0, "Workspace", 1, "08:00", "America/Chicago", "Weekly release status", "rte", null]);
+        AssertTrue(Rows(db, "SELECT Enabled, Scope, WeekDay, SendTime FROM ExecDigestSettings").Single().SequenceEqual(new object?[] { 0L, "Workspace", 1L, "08:00" }), "the stored values: off, Monday 08:00");
+        Check(db, EDS, false, "a second settings row for one workspace", ["default", 0, "Workspace", 1, "08:00", "UTC", "X", "rte", null], "UNIQUE");
+        Check(db, EDS, false, "switched on without a switch-on time", ["w2", 1, "Workspace", 1, "08:00", "UTC", "X", "rte", null], "CHECK");
+        Check(db, EDS, false, "a switch-on time while off", ["w2", 0, "Workspace", 1, "08:00", "UTC", "X", "rte", Now], "CHECK");
+        Check(db, EDS, false, "a scope outside the two", ["w2", 0, "Everything", 1, "08:00", "UTC", "X", "rte", null], "CHECK");
+        Check(db, EDS, false, "a weekday of 7", ["w2", 0, "Workspace", 7, "08:00", "UTC", "X", "rte", null], "CHECK");
+        Check(db, EDS, false, "a time that is not HH:MM", ["w2", 0, "Workspace", 1, "8:00", "UTC", "X", "rte", null], "CHECK");
+        Check(db, EDS, false, "a time of 24:00", ["w2", 0, "Workspace", 1, "24:00", "UTC", "X", "rte", null], "CHECK");
+        Check(db, EDS, false, "a blank subject", ["w2", 0, "Workspace", 1, "08:00", "UTC", "   ", "rte", null], "CHECK");
+        Check(db, EDS, false, "a sender who is not a member of the workspace", ["w2", 0, "Workspace", 1, "08:00", "UTC", "X", "rm", null], "not a member");
+        Check(db, EDS, false, "switched on at creation with nobody to send to", ["w3", 1, "Workspace", 1, "08:00", "UTC", "X", "rte", Now], "at least one recipient");
+        Check(db, "UPDATE ExecDigestSettings SET WorkspaceId='w2' WHERE WorkspaceId='default'", false, "settings moved to another workspace", expect: "cannot move to another workspace");
+        Check(db, "UPDATE ExecDigestSettings SET SenderUserId='dev' WHERE WorkspaceId='default'", true, "the sender changed to another member");
+        Check(db, "UPDATE ExecDigestSettings SET Enabled=1, EnabledAt=? WHERE WorkspaceId='default'", false, "switched on with nobody to send to", [Now], "at least one recipient");
+        Check(db, ER, true, "a recipient who is a person of the workspace", ["r1", "default", "rm", null, "rte", Now]);
+        Check(db, ER, true, "a recipient who is an outside address", ["r2", "default", null, "ceo@example.com", "rte", Now]);
+        Check(db, ER, false, "the same person twice", ["r3", "default", "rm", null, "rte", Now], "UNIQUE");
+        Check(db, ER, false, "the same address twice, in other capitals", ["r3", "default", null, "CEO@example.com", "rte", Now], "UNIQUE");
+        Check(db, ER, false, "both a person and an address", ["r3", "default", "dev", "a@example.com", "rte", Now], "CHECK");
+        Check(db, ER, false, "neither a person nor an address", ["r3", "default", null, null, "rte", Now], "CHECK");
+        Check(db, ER, false, "an address with a space", ["r3", "default", null, "a b@example.com", "rte", Now], "CHECK");
+        Check(db, ER, false, "a person who is not a member of the workspace", ["r3", "w2", "rm", null, "rte", Now], "not a member of this workspace");
+        Check(db, "UPDATE ExecDigestRecipients SET Address='other@example.com' WHERE Id='r2'", false, "a recipient's address changed", expect: "keeps their person or address");
+        Check(db, "UPDATE ExecDigestRecipients SET WorkspaceId='w2' WHERE Id='r1'", false, "a recipient moved to another workspace", expect: "cannot move to another workspace");
+        Check(db, "UPDATE ExecDigestRecipients SET UnsubscribedAt=? WHERE Id='r2'", true, "a recipient unsubscribes", [Now]);
+        Check(db, "UPDATE ExecDigestSettings SET Enabled=1, EnabledAt=? WHERE WorkspaceId='default'", true, "switched on once there is a recipient who has not unsubscribed", [Now]);
+        Check(db, "UPDATE ExecDigestSettings SET Enabled=0, EnabledAt=NULL WHERE WorkspaceId='default'", true, "switched off");
+        Exec(db, "UPDATE ExecDigestRecipients SET UnsubscribedAt=? WHERE Id='r1'", Now);
+        Check(db, "UPDATE ExecDigestSettings SET Enabled=1, EnabledAt=? WHERE WorkspaceId='default'", false, "switched on when every recipient has unsubscribed", [Now], "at least one recipient");
+        var hash = new string('c', 64);
+        Check(db, ES, true, "a scheduled send claimed (Pending, with a lease time)", ["s1", "default", "schedule:2026-12-07T14:00:00Z", "Schedule", "Pending", "Workspace", "rte", Now, Now, null, null, null, null, null, null, null]);
+        Check(db, ES, false, "the same period claimed twice in one workspace (the exactly-once claim)", ["s2", "default", "schedule:2026-12-07T14:00:00Z", "Schedule", "Pending", "Workspace", "rte", Now, Now, null, null, null, null, null, null, null], "UNIQUE");
+        Check(db, ES, true, "the same period in another workspace", ["s3", "w2", "schedule:2026-12-07T14:00:00Z", "Schedule", "Pending", "Workspace", "rte", Now, Now, null, null, null, null, null, null, null]);
+        Check(db, ES, false, "Pending with no lease time", ["s4", "default", "manual:s4", "Manual", "Pending", "Workspace", "rte", Now, null, null, null, null, null, null, null, null], "CHECK");
+        Check(db, ES, false, "Queued without its stored copy", ["s4", "default", "manual:s4", "Manual", "Queued", "Workspace", "rte", Now, null, Now, null, null, null, null, 3, "[\"default\"]"], "CHECK");
+        Check(db, ES, false, "a body hash that is not 64 hex", ["s4", "default", "manual:s4", "Manual", "Queued", "Workspace", "rte", Now, null, Now, "zz", "t", "h", "s", 3, "[\"default\"]"], "CHECK");
+        Check(db, "UPDATE ExecDigestSends SET PeriodKey='schedule:2026-12-14T14:00:00Z' WHERE Id='s1'", false, "a send's period changed", expect: "keeps its period");
+        Check(db, "UPDATE ExecDigestSends SET WorkspaceId='w2' WHERE Id='s1'", false, "a send moved to another workspace", expect: "cannot move to another workspace");
+        Check(db, "UPDATE ExecDigestSends SET Status='Queued', NextAttemptAt=NULL, FinishedAt=?, BodyHash=?, BodyText='t', BodyHtml='<p>h</p>', Subject='s', RecipientCount=3, ScopeWorkspaceIds='[\"default\"]' WHERE Id='s1'", true, "a built digest is Queued with its copy", [Now, hash]);
+        Check(db, "UPDATE ExecDigestSends SET BodyHtml='<p>other</p>' WHERE Id='s1'", false, "the stored copy changed", expect: "does not change");
+        Check(db, "UPDATE ExecDigestSends SET Status='Failed' WHERE Id='s1'", false, "a finished send changing state", expect: "does not change state again");
+        Check(db, "INSERT INTO EmailOutbox(Id,ToAddress,Category,Subject,BodyText,BodyHtml,EntityType,EntityId,DedupKey,Status,NextAttemptAt,CreatedAt) VALUES('eo1','ceo@example.com','ExecDigest','S','T','<p>H</p>','ExecDigestSend','s1','execdigest:s1:r2','Pending',?,?)", true, "a digest copy in the email outbox (the ExecDigest category)", [Now, Now]);
+        Check(db, "INSERT INTO EmailOutbox(Id,ToAddress,Category,Subject,BodyText,BodyHtml,Status,NextAttemptAt,CreatedAt) VALUES('eo2','ceo@example.com','MonthlyDigest','S','T','<p>H</p>','Pending',?,?)", false, "a category outside the list is still refused", [Now, Now], "CHECK");
+        Check(db, "INSERT INTO EmailOutbox(Id,ToAddress,Category,Subject,BodyText,BodyHtml,DedupKey,Status,NextAttemptAt,CreatedAt) VALUES('eo3','ceo@example.com','ExecDigest','S','T','<p>H</p>','execdigest:s1:r2','Pending',?,?)", false, "the same digest copy queued twice (the outbox dedup key)", [Now, Now], "UNIQUE");
+    }
+    // <<< UPGRADE 023 <<<
 }

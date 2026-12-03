@@ -1912,3 +1912,51 @@ Built without a schema change (`db/schema.sql` and `db/upgrades` untouched). Eac
 - The Runtime settings screen for the PDF licence (REOS-212).
 - A stored, re-downloadable copy of a report export, and PDF/A for these reports (the existing `Pdf:PdfA` setting is applied, but not exercised by a test).
 - The Release list tab's exact rows (Q-213f).
+
+## Q-214 (2026-12-03): Executive weekly digest (REOS-214, D61): what was built and the calls made while building
+The owner said never to wait on a question, so each call below was **built to the default and logged; say if wrong**.
+
+### Q-214a: health, and the third headline count
+**Built to:** a release's health is its **risk score level** (REOS-187, unchanged) in three words: Low or Medium is **On track**, High is **At risk**, Critical is **Off track** (`ExecDigestHealth`, tested). No new score and no new rule: the risk rules already include the readiness blockers the Advance action checks, gates behind their date, waivers in play and freeze windows. The one reason is the sentence of the rule that added the most points (the first in rule order when tied), cut at a word after 240 characters; nothing applying says "Nothing is stopping this release." The brief's headline says "On track / At risk / Blocked" and its per-release health says "Off track"; **built to one word, Off track**, in both, so the two never disagree. Say if wrong: Medium could be At risk (then most releases with any open item would be); or "Blocked" could be its own count of releases with a failed gate or a readiness blocker.
+
+### Q-214b: which releases are listed, and the size of the mail
+**Built to:** releases **in flight** (Planning, Gated or Executing, not archived) are counted in the headline whatever their date; the list shows those whose target date is within 30 days of today in the digest's zone **or already past** (marked "(past)"), worst health first, then by date. The mail is stored in `EmailOutbox` (HTML up to 40,000 and text up to 20,000 characters), so the list is cut to 12, then 8, 5, 3 releases until it fits; the rest are counted ("and N more in the portfolio"). Gate and milestone lists show 5 lines and a count; decisions 6.
+
+### Q-214c: "this week", "next week", "overdue", "slipped"
+**Built to:** *this week* is the seven days up to the send time for anything stamped (gates passed or waived, waivers granted, milestones done), and the **seven UTC dates ending today** for analytics M10 and M23, so the figures equal the analytics screen's for the same range; the **trend** is the 28 UTC dates before that and its weekly figure is the total divided by four (rollbacks and deployments; change failure rate is a rate over the whole four weeks). *Due next week* is the seven days from today in the digest's zone, today included. A gate is *overdue* when not Certified or Waived and its due date is before today in that zone, on an open release. A milestone has no baseline date to slip from, so *slipped* means **open and past its date**, by the days since; *hit* means done this week. *Gates passed* counts a gate certified or waived this week (a waived gate is passed and, if its waiver was approved this week, also in "waivers granted").
+
+### Q-214d: week on week
+**Built to:** the change is against the **previous digest that was sent to the team** (its headline counts are stored on its send row), not a recomputed health of last week, which a score of today's stored inputs cannot give. A test to one person never counts as the previous digest. The first digest says so ("there is no earlier digest to compare with") rather than showing zeros. Say if wrong: a daily snapshot table would give a true weekly series regardless of what was sent.
+
+### Q-214e: delivery health
+**Built to:** *change failure rate* is analytics **M10**'s `change_fail_pct` (the share of releases that finished with anything but Successful, which is how the overview's "deployment success" card is defined too); *rollbacks* and *deployments* are **M23**'s `rolled_back` and `deployments` (deployments finished in the period, linked to a release). A period with no finished release or deployment is a dash with the reason ("no release finished this week"). Deployments the pipeline did not report are not counted; the mail does not say so.
+
+### Q-214f: decisions needed
+**Built to:** the Organization overview's **approval** attention items, unchanged (Compliance gates to certify, waivers to approve, freeze-override requests, Go/No-Go to record, Go conditions to close), soonest due first. CAB items and AI-draft approvals are not in it.
+
+### Q-214g: who can configure, and what it may read
+**Built to:** the screen and every route but the unsubscribe link are `Policies.Admin` (**RTE and Release Manager**, as the neighbouring Integrations tabs; the brief said "Admin/RTE"). Settings are **one row per workspace**; the scope is *this workspace* or *every workspace I can read* = every non-archived workspace the **sender** is an active member of at the moment it is built (a workspace the sender left drops out, and one they were never in is never read). The sender is the person who last **saved or switched on** the settings (for the schedule) and the person who asks (for a preview, a test and Send now), so a preview equals the scheduled digest only for the person who saved the settings. A sender who is deactivated or in no workspace makes the digest fail with that reason, on the log and as an alert, instead of reading anything. Say if wrong: a digest owned by a role rather than a person.
+
+### Q-214h: preview equals what is sent
+**Built to:** one render for the preview, the stored copy and every message. The unsubscribe address is the only difference: it is a placeholder in the preview and the stored copy (and in a test, whose link therefore does nothing) and the recipient's own signed link in their message; a test asserts the preview equals each message with only that address replaced, and that the SHA-256 (of the subject, the text and the HTML, a line feed between) equals the stored one. "Byte for byte" is therefore *apart from that address*. A real address in the stored copy would make the hash differ per recipient.
+
+### Q-214i: unsubscribe
+**Built to:** the link is `/api/v1/exec-digest/unsubscribe?t=…` with a Data Protection token naming the workspace and the recipient (no secret in SQLite); **GET asks, POST does** (a mail scanner opening the link unsubscribes nobody); the row is kept with `UnsubscribedAt` so it is not added again by mistake (the API refuses: "They unsubscribed themselves"); to hear again an administrator removes the entry and adds it again. There is no `List-Unsubscribe` header because `IEmailProvider` has no headers; adding them means widening the provider contract. A bounce is handled by the email feature as for any mail (suppression list, one alert per address).
+
+### Q-214j: the schedule
+**Built to:** the digest fires at the latest scheduled instant (day and time in the chosen zone, DST-aware; a time the zone skips moves an hour on) **after it was switched on** (a digest switched on at 08:00:01 does not send that morning's), and a scheduled digest not started within `CatchUpHours` (12) is recorded as **Failed ("not sent late")** with an alert instead of arriving a day late. One claim row per (workspace, period), a 10-minute lease, three build attempts with waits of 5 then 10 minutes, one alert per workspace (bumped on each failure, resolved by the next success). Nothing runs while email delivery is off.
+
+### Q-214k: no data
+**Built to:** if no release is in flight and nothing happened this week (no gate, milestone, waiver or decision, no finished release or deployment), the digest is recorded as **NoData** and **not mailed to the team**; the preview and a test to yourself say "Nothing to report" in words. Say if wrong: the alternative is to send that sentence every week.
+
+### Q-214l: schema
+**Built to:** upgrade 023: `ExecDigestSettings`, `ExecDigestRecipients`, `ExecDigestSends`, 12 triggers, 2 indexes; and `EmailOutbox` is **rebuilt** to accept the category `ExecDigest` (the 020 precedent) instead of reusing `DailyDigest`, which the per-person daily digest reads to find "since the last one". The `SendAt` column is `SendTime` because the entity generator reads a name ending in `At` as a timestamp.
+
+### Q-214m: colours in the mail
+**Built to:** hex values copied from the light tokens (`docs/ui/tokens.css`: text, secondary, separator, ok, warn, bad, accent) inline in the mail, because mail clients have no CSS variables and no dark-mode contract; status is still a word and a shape. The screen uses tokens only.
+
+### Not done (REOS-214)
+- **A look in real Outlook, Gmail and Apple Mail** (human step). The mail is built to their rules (tables, inline styles, no style block, flex, grid, remote image or script, a 600 px column) and tested for those properties, but no mail client was run here.
+- **Email on in the browser spec.** The e2e host has email off, so Playwright proves the off state, settings, recipients, the preview (and the mail alone with axe), and checks the two sends and the opt-in against a replaced overview answer with a recorded POST; the real build, send, schedule, retry, alert and unsubscribe paths are in `ExecDigestApiTests` against the real host with a fake provider. "Show copy" is covered by the API test, not by a browser spec.
+- A `List-Unsubscribe` header (Q-214i), a daily snapshot for a true weekly series (Q-214d), a per-recipient scope, a digest owned by a role (Q-214g), and sending in a recipient's own language or zone (the mail is UTC with the schedule's zone named).
+

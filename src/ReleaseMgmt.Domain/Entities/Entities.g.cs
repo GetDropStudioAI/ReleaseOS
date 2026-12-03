@@ -1426,3 +1426,56 @@ public class JiraWritebacks
     public DateTime? LastChangedAt { get; set; }
     public int Version { get; set; } = 1;
 }
+
+public class ExecDigestSettings
+{
+    public string WorkspaceId { get; set; } = "";
+    public bool Enabled { get; set; } = false;
+    public string Scope { get; set; } = "Workspace";
+    public int WeekDay { get; set; } = 1;
+    public string SendTime { get; set; } = "08:00";
+    public string ZoneId { get; set; } = "";
+    public string Subject { get; set; } = "";
+    public string SenderUserId { get; set; } = "";
+    public DateTime? EnabledAt { get; set; }
+    public string? LastChangedByUserId { get; set; }
+    public DateTime? LastChangedAt { get; set; }
+    public int Version { get; set; } = 1;
+}
+
+public class ExecDigestRecipients
+{
+    public string Id { get; set; } = Ids.New();
+    public string WorkspaceId { get; set; } = "default";
+    public string? UserId { get; set; }
+    public string? Address { get; set; }
+    public DateTime? UnsubscribedAt { get; set; }
+    public string CreatedByUserId { get; set; } = "";
+    public DateTime CreatedAt { get; set; }
+    public int Version { get; set; } = 1;
+}
+
+public class ExecDigestSends
+{
+    public string Id { get; set; } = Ids.New();
+    public string WorkspaceId { get; set; } = "default";
+    public string PeriodKey { get; set; } = "";
+    public string Kind { get; set; } = "";
+    public string Status { get; set; } = "";
+    public string Scope { get; set; } = "";
+    public string? ScopeWorkspaceIds { get; set; }
+    public string SenderUserId { get; set; } = "";
+    public string? RequestedByUserId { get; set; }
+    public int? RecipientCount { get; set; }
+    public string? Subject { get; set; }
+    public string? BodyText { get; set; }
+    public string? BodyHtml { get; set; }
+    public string? BodyHash { get; set; }
+    public string? SnapshotJson { get; set; }
+    public int AttemptCount { get; set; } = 0;
+    public DateTime? NextAttemptAt { get; set; }
+    public string? LastError { get; set; }
+    public DateTime CreatedAt { get; set; }
+    public DateTime? FinishedAt { get; set; }
+    public int Version { get; set; } = 1;
+}

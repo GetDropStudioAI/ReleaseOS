@@ -197,6 +197,8 @@ public static class FieldLimits
         [typeof(EmailEndpoints.PreferenceBody)] = new() { ["Category"] = Code, ["Channel"] = Code, ["Mode"] = Code },   // REOS-167
         [typeof(EmailEndpoints.CredentialBody)] = new() { ["Value"] = 512 },   // a password or API key; write-only
         [typeof(EmailEndpoints.SuppressionBody)] = new() { ["Address"] = 320, ["Detail"] = 500 },
+        [typeof(ExecDigestEndpoints.SettingsBody)] = new() { ["Scope"] = Code, ["SendTime"] = 5, ["ZoneId"] = 64, ["Subject"] = 150 },   // REOS-214: the bounds the schema and ExecDigestService check
+        [typeof(ExecDigestEndpoints.RecipientBody)] = new() { ["UserId"] = Id, ["Address"] = 320 },
         [typeof(IngestDeployment)] = new()
         {
             ["ExternalId"] = ReleaseModelLimits.MaxExternalId, ["ServiceKey"] = ReleaseModelLimits.MaxServiceKey, ["Environment"] = ReleaseModelLimits.MaxEnvironmentName,

@@ -517,6 +517,8 @@ check(untouched20 == {k: v for k, v in before20.items() if k in untouched20}, "0
 # >>> UPGRADE 021 (REOS-166): InboundWebhookEndpoints and InboundWebhookDeliveries are new and EMPTY, the 5 inbound triggers are live, nothing else changes >>>
 t21 = baseline_db()
 for s in SCRIPTS:
+    if s.name[:3] > "021":
+        break   # later upgrades rebuild tables this block looks at; each has its own block below
     if s.name.startswith("021_"):
         before21 = shape(t21)
         rows21 = {t: t21.execute(f"SELECT COUNT(*) FROM {t}").fetchone()[0] for t in ("Users", "ReleaseTrains", "AuditEvents", "SyncAlerts", "Notifications")}
@@ -546,6 +548,8 @@ check({k: v for k, v in after21.items() if k in before21} == before21, "021: no 
 # >>> UPGRADE 022 (REOS-168): JiraWritebackSettings and JiraWritebacks are new and EMPTY (write-back is off), InboundWebhookEndpoints is rebuilt to accept Jira without losing a row, nothing else changes >>>
 t22 = baseline_db()
 for s in SCRIPTS:
+    if s.name[:3] > "022":
+        break
     t22.executescript(s.read_text())
     if s.name.startswith("021_"):
         t22.executescript("""
@@ -593,6 +597,50 @@ after22 = shape(t22)
 untouched22 = {k: v for k, v in after22.items() if k in before22 and k[1] != "InboundWebhookEndpoints" and v[0] != "InboundWebhookEndpoints"}
 check(untouched22 == {k: v for k, v in before22.items() if k in untouched22}, "022: no other existing table, index or trigger changes")
 # <<< UPGRADE 022 <<<
+
+# >>> UPGRADE 023 (REOS-214): ExecDigestSettings, ExecDigestRecipients and ExecDigestSends are new and EMPTY (the digest is off), EmailOutbox is rebuilt to accept 'ExecDigest' without losing a row or its triggers and indexes, nothing else changes >>>
+t23 = baseline_db()
+for s in SCRIPTS:
+    if s.name[:3] >= "023":
+        break
+    t23.executescript(s.read_text())
+t23.executescript("""
+INSERT OR IGNORE INTO WorkspaceMembers (WorkspaceId, UserId, Role, AddedAt) VALUES ('default', 'u1', 'GovernanceOfficer', '2026-12-03T00:00:00Z');
+INSERT INTO EmailOutbox (Id, UserId, ToAddress, Category, Subject, BodyText, BodyHtml, Status, NextAttemptAt, CreatedAt)
+    VALUES ('e1', 'u1', 'u1@example.com', 'ApprovalRequested', 'Approval requested', 'Open it', '<p>Open it</p>', 'Pending', '2026-12-03T00:00:00Z', '2026-12-03T00:00:00Z');
+""")
+before23 = shape(t23)
+rows23 = {t: t23.execute(f"SELECT COUNT(*) FROM {t}").fetchone()[0] for t in ("Users", "ReleaseTrains", "AuditEvents", "EmailOutbox", "EmailSuppressions", "NotificationPreferences")}
+for s in SCRIPTS:
+    if s.name.startswith("023_"):
+        t23.executescript(s.read_text())
+check(all(t23.execute(f"SELECT COUNT(*) FROM {t}").fetchone() == (0,) for t in ("ExecDigestSettings", "ExecDigestRecipients", "ExecDigestSends")), "023: the digest tables start empty (no settings row = the digest is off)")
+check({t: t23.execute(f"SELECT COUNT(*) FROM {t}").fetchone()[0] for t in rows23} == rows23, "023: existing rows are untouched (the rebuilt EmailOutbox kept its row)")
+check(t23.execute("SELECT Id, Category, Status FROM EmailOutbox").fetchall() == [("e1", "ApprovalRequested", "Pending")], "023: the rebuilt outbox keeps its values")
+check(t23.execute("SELECT COUNT(*) FROM sqlite_master WHERE type='trigger' AND (name LIKE 'trg_Ws_ExecDigest%' OR name LIKE 'trg_ExecDigest_%')").fetchone() == (12,), "023: the twelve executive digest triggers exist")
+check(t23.execute("SELECT COUNT(*) FROM sqlite_master WHERE type='trigger' AND tbl_name='EmailOutbox'").fetchone() == (4,), "023: the rebuilt EmailOutbox has its four triggers again")
+check(t23.execute("SELECT COUNT(*) FROM sqlite_master WHERE type='index' AND tbl_name='EmailOutbox' AND name NOT LIKE 'sqlite_%'").fetchone() == (3,), "023: and its three indexes")
+t23.execute("PRAGMA foreign_keys=ON")
+ED = "INSERT INTO ExecDigestSends (Id, PeriodKey, Kind, Status, Scope, SenderUserId, CreatedAt, NextAttemptAt) VALUES ('x1', 'schedule:2026-12-07T14:00:00Z', 'Schedule', 'Pending', 'Workspace', 'u1', '2026-12-07T14:00:00Z', '2026-12-07T14:10:00Z')"
+for sql, want, label in [
+    ("INSERT INTO EmailOutbox (Id, UserId, ToAddress, Category, Subject, BodyText, BodyHtml, Status, NextAttemptAt, CreatedAt) VALUES ('e2', 'u1', 'u1@example.com', 'ExecDigest', 'Weekly', 'x', '<p>x</p>', 'Pending', '2026-12-03T00:00:00Z', '2026-12-03T00:00:00Z')", None, "023: an executive digest copy can be queued"),
+    ("INSERT INTO EmailOutbox (Id, UserId, ToAddress, Category, Subject, BodyText, BodyHtml, Status, NextAttemptAt, CreatedAt) VALUES ('e3', 'u1', 'u1@example.com', 'Marketing', 'Hi', 'x', '<p>x</p>', 'Pending', '2026-12-03T00:00:00Z', '2026-12-03T00:00:00Z')", "CHECK", "023: another category is still refused"),
+    ("UPDATE EmailOutbox SET Subject = 'Other' WHERE Id = 'e1'", "queued email does not change", "023: a queued message still cannot be rewritten"),
+    ("INSERT INTO ExecDigestSettings (WorkspaceId, ZoneId, Subject, SenderUserId) VALUES ('default', 'UTC', 'Weekly', 'u1')", None, "023: an administrator saves the settings (off)"),
+    ("UPDATE ExecDigestSettings SET Enabled = 1, EnabledAt = '2026-12-03T00:01:00Z'", "at least one recipient", "023: it is not switched on with nobody to send to"),
+    ("INSERT INTO ExecDigestRecipients (Id, UserId, CreatedByUserId, CreatedAt) VALUES ('r1', 'u1', 'u1', '2026-12-03T00:00:00Z')", None, "023: a recipient is added"),
+    ("UPDATE ExecDigestSettings SET Enabled = 1, EnabledAt = '2026-12-03T00:01:00Z'", None, "023: it is switched on"),
+    (ED, None, "023: a scheduled send is claimed"),
+    (ED.replace("'x1'", "'x2'"), "UNIQUE", "023: the same scheduled period is claimed once only"),
+    ("UPDATE ExecDigestSends SET PeriodKey = 'schedule:2026-12-14T14:00:00Z' WHERE Id = 'x1'", "keeps its period", "023: a send keeps its period"),
+]:
+    try:
+        t23.execute(sql); check(want is None, label)
+    except sqlite3.IntegrityError as e:
+        check(want is not None and want in str(e), label)
+untouched23 = {k: v for k, v in shape(t23).items() if k in before23 and k[1] != "EmailOutbox" and v[0] != "EmailOutbox"}
+check(untouched23 == {k: v for k, v in before23.items() if k in untouched23}, "023: no other existing table, index or trigger changes")
+# <<< UPGRADE 023 <<<
 again = baseline_db()
 for s in SCRIPTS:
     again.executescript(s.read_text())

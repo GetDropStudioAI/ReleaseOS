@@ -110,6 +110,7 @@ public static class ExecDigestTemplate
         if (m.DecisionsNotShown > 0) t.Append("- and ").Append(m.DecisionsNotShown).Append(" more in the portfolio\n");
 
         t.Append('\n').Append(ExecDigestHealth.Rule).Append("\nAll times are UTC.\n");
+        if (m.DataQuality is { } dq) t.Append(dq).Append('\n');
         if (m.PortfolioLink is { } link) t.Append("\nOpen the live portfolio: ").Append(link).Append('\n');
         t.Append("\nYou get this because an administrator added you to the executive digest.\nUnsubscribe: ").Append(unsubscribe).Append('\n');
         return t.ToString();
@@ -175,6 +176,7 @@ public static class ExecDigestTemplate
         if (m.PortfolioLink is { } link && Safe(link))
             Row(h, $"<a href=\"{E(link)}\" style=\"color:{Accent};font-weight:600;text-decoration:underline\">Open the live portfolio</a>", "16px 0 0 0");
         Row(h, $"{E(ExecDigestHealth.Rule)} All times are UTC.", "12px 0 0 0", $"color:{Secondary};font-size:12px");
+        if (m.DataQuality is { } dq) Row(h, E(dq), "4px 0 0 0", $"color:{Secondary};font-size:12px");
         Row(h, $"You get this because an administrator added you to the executive digest. <a href=\"{E(unsubscribe)}\" style=\"color:{Accent};text-decoration:underline\">Unsubscribe</a>", "8px 0 0 0", $"color:{Secondary};font-size:12px");
         h.Append("</table></td></tr></table></body></html>");
         return h.ToString();

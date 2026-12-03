@@ -261,6 +261,12 @@ public class ExecDigestApiTests
         Assert.False(p.NothingToReport);
         var text = p.Text; var html = p.Html;
 
+        // REOS-218: the footer says how many Needs-action data-quality findings there are, the number the Data quality screen shows (connector rules included: the digest speaks for the workspace)
+        var dq = await Json(await e.Rte.GetAsync("/api/v1/data-quality"));
+        var dqLine = ExecDigestBuilder.DataQualityLine(dq.GetProperty("needsAction").GetInt32(), dq.GetProperty("notEvaluated").GetArrayLength());
+        Assert.Contains(dqLine, text);
+        Assert.Contains(System.Net.WebUtility.HtmlEncode(dqLine), html);
+
         // headline = the open releases, and it equals the Organization overview's card
         var ov = await Json(await e.Rte.GetAsync("/api/v1/overview"));
         var active = ov.GetProperty("cards").GetProperty("activeReleases").GetProperty("value").GetInt32();

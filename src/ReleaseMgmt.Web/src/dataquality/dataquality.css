@@ -1,0 +1,12 @@
+/* Data quality (REOS-218). Layout from ui.css; tokens only (docs/ui/tokens.css). */
+.dq-page { display: flex; flex-direction: column; gap: var(--gap-lg); }
+.dq-rule-meta { display: flex; align-items: center; gap: var(--gap-sm); }
+.dq-explain { margin: 0 0 var(--gap-sm); }
+.dq-threshold { margin: 0 0 var(--gap-md); color: var(--color-text-secondary); font-size: var(--type-small); }
+.dq-subject { display: flex; flex-direction: column; gap: var(--gap-xs); }
+.dq-actions { display: flex; flex-wrap: wrap; gap: var(--gap-sm); align-items: center; }
+.dq-form { display: flex; flex-direction: column; gap: var(--gap-md); max-width: calc(var(--sidebar-width) * 3); }
+.dq-form-row { display: flex; flex-wrap: wrap; gap: var(--gap-md); align-items: flex-end; }
+.dq-form-row .mg-field { flex: 1 1 12rem; }
+.dq-panel-counts { display: flex; flex-wrap: wrap; gap: var(--gap-sm); align-items: center; margin: 0 0 var(--gap-sm); }
+.dq-muted-note { margin: 0; color: var(--color-text-secondary); font-size: var(--type-small); }

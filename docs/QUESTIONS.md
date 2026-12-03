@@ -2112,3 +2112,43 @@ No schema change (no edit to `db/schema.sql`, no upgrade). Eight core metrics, *
 
 ### Q-215l: navigation
 **Built to:** a tab inside Analytics, no new route or sidebar entry; the only shared-file edits are the tab in `analyticsExecutive.ts` / `AnalyticsScreen.tsx` and one prop (`onOpenGate`) passed in `App.tsx` so a gate in a list opens on its release.
+## REOS-218: Data quality panel (2026-12-03, branch `reos-data-quality`)
+No schema change (no `db/schema.sql` edit, no upgrade script). Every item below is a judgement call, built to the default named; say if wrong.
+
+### Q-218a: where mutes are kept
+Built to: a small JSON file beside the database (`DataQuality:MutesPath`, default `data-quality-mutes.json`), written atomically and re-read when its timestamp or size changes, the same pattern as `RuntimeSettingsStore` (REOS-212). Each mute and unmute also writes one `AuditEvents` row (`EntityType` DataQualityFinding, `Action` DataQualityMuted or DataQualityUnmuted) in the same transaction; if the audit row cannot be saved the file is put back. The story allowed "a small settings store: if that proves too thin, log a Q". **It is thin in two ways:** the file is on the host's disk, so a restore from the database backup alone does not bring mutes back (add the file to the backup set, or move mutes to a table in a later upgrade); and two app instances would not share it (the app is single-instance, D3). An unreadable file is shown on the screen and no mute is applied until it is fixed; a new mute is refused rather than overwriting it.
+
+### Q-218b: mute rules
+Built to: a reason of 10 to 500 characters, a length of 1 to 90 days (default 14, keys `DataQuality:MuteDefaultDays`, `MuteMaxDays`), one active mute per finding, ending it early is allowed (audited). A mute is on one finding (rule and row), never on a whole rule. A muted finding leaves the active list and the Needs action count, but is listed under Muted and counted in the Muted card, the nav-free summary and the exports. When a mute ends the finding returns by itself (nothing runs: the file's end time is compared with the clock on every read). Only an administrator (RTE, Release Manager: policy Admin) can mute or unmute.
+
+### Q-218c: rules the story names that the schema cannot produce
+- **"Release with no target date"**: `ReleaseTrains.TargetReleaseDate` is NOT NULL, so no row can fail it. No rule built (a rule that can never fire would only print a threshold nobody can reach). If a draft release without a date is ever allowed, add the rule then.
+- **"Gate with no owner"**: `StageGates` has a CHECK that exactly one of person or team owns it. Built to the nearest real defect: **a gate nobody can act on**, i.e. owned by a team with no active members or by a deactivated person (rule `gate-no-owner`). Milestones can really have no owner (`milestone-no-owner`).
+- **"Compliance gate with no evidence rule"**: there is no evidence-rule object. Built to: an open Compliance gate with **no checklist task and no attachment** (rule `gate-compliance-no-evidence`), the case where a reviewer would have nothing to check. If an evidence rule is added to templates, replace the test.
+- **"Release with no linked external issue where the connector expects one"**: built to: an open release with no Jira or ServiceNow link on the release itself (`ExternalLinks.EntityType = 'Train'`), while at least one connector is enabled. With none enabled the rule is not run and not counted.
+
+### Q-218d: thresholds
+Built to (all shown on the screen and in the Rules tab/export): connector stale = last success older than `Sync:StaleAfterMinutes` (15, the same as Sync health, three of the five-minute intervals); repeated failures = `SyncHealthService.FailureThreshold` (3); webhook quiet = an Active endpoint with nothing received (or none since creation) for `DataQuality:WebhookQuietDays` (7); overdue with no activity = 5 business days (`DataQuality:QuietBusinessDays`, weekends and the workspace's Holidays skipped) counted from the later of the due day and the last change (gate: its own change, a transition, a checklist task change, an attachment; milestone: its own change); deployment rules look at deployments started in the last `DataQuality:DeploymentLookbackDays` (30) so history does not pile up; out of order = an event received after one that happened later. "Today" is the display zone's day, as the Gate board does.
+
+### Q-218e: severities
+Built to: **Needs action** = connector stale, failing or without a credential; release without gates; release past its target date; gate nobody can act on; overdue quiet gate; Compliance gate without evidence. **Worth a look** = everything else (release without an owner, runbook, window or linked issue; milestones; webhook quiet; deployment and catalogue rules). Severity is a chip (dot) and the words "Needs action" / "Worth a look", never colour alone.
+
+### Q-218f: who sees what (role scope)
+Built to: the app has no per-release read scope (every signed-in role reads every release of the workspace), so "findings about releases they can read" is the workspace's releases for every role, and nothing from another workspace (the existing workspace query filter). **Connector and inbound-webhook findings, and the linked-issue rule, are returned only to RTE and Release Manager**, because the Connectors and Integrations screens are theirs; a Viewer or Governance Officer neither sees those rules in the Rules tab nor in their export, and their counts leave them out. The nav badge (needs-action count) is shown to RTE and Release Manager only; the page itself is in the Management group for every role. Muting needs Admin.
+
+### Q-218g: where it lives in the navigation
+Built to: a **Data quality** item in the Management group after Runtime settings (the story says "under Teams & settings"; Teams & settings is admin-only and one screen, so a sibling item keeps the page open to every role and leaves that screen alone). The Overview carries a Data quality panel (counts as chips, link in) for every role. Say if it should be a tab of Teams & settings instead.
+
+### Q-218h: checks that cannot run
+Built to: each rule group runs on its own; one that throws (or a connector credential that exists but cannot be unprotected, e.g. a lost key ring: read with `GetAsync`, since `KindAsync` reads such a file as "none") is listed under **Checks that could not run** with the reason, shown as a notice on the screen, counted in its own card and in the digest line, and logged. It is never counted as a pass.
+
+### Q-218i: digest footer
+Built to: one line after the health rule: "Data quality: N findings need action, so some figures above may be incomplete or out of date." (or "no findings need action"; plus "K checks could not run" when any). Needs-action findings across every workspace the digest reads, connector rules included (the digest speaks for the whole workspace). A muted finding is not counted. It is in the plain-text and HTML parts; `DigestModel.DataQuality` is a new optional trailing field.
+
+### Q-218j: exports
+Built to: one report `data-quality` in the shared catalogue with four tables (Findings, Muted findings, Checks that could not run, Rules and thresholds); CSV per table, PDF and HTML hold all. It carries the same role scope as the screen (the role is read from the workspace membership of the person exporting).
+
+### Not done (REOS-218)
+- No scheduled push to leaders other than the digest line; no per-person "assigned to me" view of findings.
+- The PDF export was not rendered in tests here (it needs a QuestPDF licence tier chosen; CSV and HTML are asserted, PDF shares the model).
+- Cross-browser (Firefox, WebKit, Edge) runs were not made; Chrome only.

@@ -5,6 +5,7 @@ import { errMsg } from './format'
 import { Time } from './ui'
 import { timeText } from './utcTime'
 import { announce } from './announce'
+import { LicenceHint } from './runtime/LicenceHint'   // REOS-212
 
 const POLL_MS = 3000
 const fmtSize = (n: number) => n < 1024 ? `${n} B` : n < 1024 * 1024 ? `${(n / 1024).toFixed(1)} KB` : `${(n / 1024 / 1024).toFixed(1)} MB`
@@ -39,6 +40,7 @@ export function ExportsPanel({ trainId, refreshKey = 0 }: { trainId: string; ref
   const [err, setErr] = useState<string | null>(null)
   const [busy, setBusy] = useState<string | null>(null)
   const [canAudit, setCanAudit] = useState(false)
+  const [roles, setRoles] = useState<string[]>([])
   const [rev, setRev] = useState(0)
   const [fresh, setFresh] = useState<ReadonlySet<string>>(new Set())   // failures that happened while this panel was open: those alone are alerts
   const seen = useRef<{ trainId: string; status: Map<string, ExportJob['status']> } | null>(null)
@@ -65,7 +67,7 @@ export function ExportsPanel({ trainId, refreshKey = 0 }: { trainId: string; ref
     })
   }, [trainId])
 
-  useEffect(() => { getMe().then(m => setCanAudit((m?.roles ?? []).some(r => r === 'RTE' || r === 'ReleaseManager' || r === 'GovernanceOfficer'))).catch(() => setCanAudit(false)) }, [])
+  useEffect(() => { getMe().then(m => { setRoles(m?.roles ?? []); setCanAudit((m?.roles ?? []).some(r => r === 'RTE' || r === 'ReleaseManager' || r === 'GovernanceOfficer')) }).catch(() => { setRoles([]); setCanAudit(false) }) }, [])
 
   const load = useCallback(() => listExportJobs(trainId).then(r => { if (!Array.isArray(r)) throw new Error('Export jobs could not be loaded: unexpected response from the server.'); setJobs(r); setErr(null); track(r) }).catch(e => setErr(errMsg(e))), [trainId, track])
   useEffect(() => { void load() }, [load, refreshKey, rev])
@@ -90,7 +92,7 @@ export function ExportsPanel({ trainId, refreshKey = 0 }: { trainId: string; ref
             <Button key={`${d.kind}/${d.format}`} disabled={busy !== null} onClick={() => generate(d)}>{busy === `${d.kind}/${d.format}` ? 'Queuing…' : d.label}</Button>
           ))}
         </span>}>
-      {err && <p className="bad" role="alert">✗ {err}</p>}
+      {err && <p className="bad" role="alert">✗ {err}<LicenceHint message={err} roles={roles} /></p>}
       {jobs === null ? (err ? null : <p className="muted">Loading…</p>) : jobs.length === 0
         ? <p className="muted">No exports yet. PDFs are generated in the background and listed here when ready.</p>
         : (
@@ -101,7 +103,7 @@ export function ExportsPanel({ trainId, refreshKey = 0 }: { trainId: string; ref
                 <tr key={j.id}>
                   <td>{j.label}{j.format === 'zip' ? ' · ZIP with files' : ''} <span className="mono muted">{j.ref}</span></td>
                   <td className="nowrap"><State job={j} />
-                    {j.status === 'Failed' && <span className="bad" role={fresh.has(j.id) ? 'alert' : undefined}> {j.error ?? 'The export failed.'}</span>}
+                    {j.status === 'Failed' && <span className="bad" role={fresh.has(j.id) ? 'alert' : undefined}> {j.error ?? 'The export failed.'}<LicenceHint message={j.error} roles={roles} /></span>}
                   </td>
                   <td className="nowrap"><span className="muted">{j.requestedByName ?? '—'}</span> <span className="mono"><Time at={j.createdAt} date /></span></td>
                   <td className="mono nowrap" title={j.sha256 ?? undefined}>{j.sha256 ? `${j.sha256.slice(0, 12)}…` : <span className="muted">—</span>}</td>

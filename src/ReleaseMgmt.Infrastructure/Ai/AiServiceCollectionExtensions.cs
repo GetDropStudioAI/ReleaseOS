@@ -30,6 +30,7 @@ public static class AiServiceCollectionExtensions
         services.AddSingleton<IAiControls>(sp => sp.GetRequiredService<AiControlService>());
         services.AddSingleton<IAiUsageSink, NoopAiUsageSink>();
         services.AddSingleton<IAiProvider>(AiProviderFactory.Create);
+        services.AddSingleton<AiConnectionTester>();                             // REOS-212: the administrator's "Test connection" on Runtime settings
         services.AddSingleton<IAiClient, GovernedAiClient>();
         services.AddSingleton<IAiSafeAssistant, AiSafeAssistant>();   // REOS-186: role-scoped retrieval, fenced untrusted text, sanitised output (sources register as IAiRetrievalSource)
         services.AddSingleton<AiStatusService>();

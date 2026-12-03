@@ -103,7 +103,7 @@ Status as of 2026-09-28. **Confirmed** decisions are not to be revisited in buil
 | # | Question | Provisional default (build this) | Config key | Needed by |
 |---|---|---|---|---|
 | 1 | Is this the Internal Release Management Platform (existing ~45-decision record) or a separate product? | Separate product. **Confirmed by John 2026-09-29: build as a new project.** | — | Before M0 |
-| 2 | Deployer's revenue / public status (QuestPDF licence) | Code against QuestPDF; set `QuestPDF.Settings.License` from config; do not commit a licence choice | `Pdf:QuestPdfLicense` | M7 |
+| 2 | Deployer's revenue / public status (QuestPDF licence) | Code against QuestPDF; set `QuestPDF.Settings.License` from config; do not commit a licence choice. REOS-212: an administrator can also choose the tier on the Runtime settings screen (no default, confirmation that eligibility was checked, audited); `Pdf:QuestPdfLicense`, when set, still wins (Q-212) | `Pdf:QuestPdfLicense` | M7 |
 | 3 | ServiceNow instance, tables, service account, auth | Build connector against `change_request` + `change_task` Table API, OAuth client-credentials with basic-auth fallback; integration tests use a recorded fake | `Connectors:ServiceNow:*` | M5 |
 | 4 | Jira Cloud or DC; products ↔ Fix Versions? | Jira Cloud REST v3, API-token auth; products map to Fix Versions by `ProjectCode` + `VersionTag` | `Connectors:Jira:*` | M5 |
 | 5 | Identity provider and group→role mapping | Generic OIDC (Entra ID shaped); roles from a configurable group-claim map; dev mode uses a fake login | `Auth:Oidc:*`, `Auth:RoleMap` | M0 |

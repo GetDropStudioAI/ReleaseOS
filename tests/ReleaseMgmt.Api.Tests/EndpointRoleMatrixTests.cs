@@ -294,6 +294,12 @@ public class EndpointRoleMatrixTests
         POST /api/v1/ai/workspace:opt-in                         Admin
         PUT /api/v1/ai/key                                       Admin
         DELETE /api/v1/ai/key                                    Admin
+        GET /api/v1/runtime-settings/                            Admin
+        PUT /api/v1/runtime-settings/pdf-licence                 Admin
+        PUT /api/v1/runtime-settings/ai-provider                 Admin
+        PUT /api/v1/runtime-settings/ai-key                      Admin
+        DELETE /api/v1/runtime-settings/ai-key                   Admin
+        POST /api/v1/runtime-settings/ai-key:test                Admin
         GET /api/v1/ai/preflight                                 Read
         GET /api/v1/cab/risk-rules                               Read
         GET /api/v1/cab/conflict-rules                           Read

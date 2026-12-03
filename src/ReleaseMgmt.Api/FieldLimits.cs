@@ -52,7 +52,10 @@ public static class FieldLimits
     private static readonly Dictionary<Type, Dictionary<string, int>> Table = new()
     {
         // Admin (REOS-36)
-        [typeof(AiEndpoints.KeyBody)] = new() { ["Key"] = 512 },   // REOS-183: a provider key; write-only
+        [typeof(AiEndpoints.KeyBody)] = new() { ["Key"] = 512 },
+        [typeof(RuntimeSettingsEndpoints.KeyBody)] = new() { ["Key"] = 512 },   // REOS-212: the same key, from the Runtime settings screen; write-only
+        [typeof(RuntimeSettingsEndpoints.LicenceBody)] = new() { ["Tier"] = Code },   // REOS-212: Community, Professional or Enterprise
+        [typeof(RuntimeSettingsEndpoints.ProviderBody)] = new() { ["Provider"] = Code },   // REOS-212: anthropic or fake   // REOS-183: a provider key; write-only
         [typeof(ReleaseDraftEndpoints.DraftBody)] = new() { ["TrainId"] = Id, ["Kind"] = Code, ["TemplateId"] = Id },   // REOS-188
         [typeof(ReleaseDraftEndpoints.DraftDecisionBody)] = new() { ["Decision"] = Code, ["FinalText"] = 200_000, ["Note"] = 1000 },   // REOS-188: same limits as the AI decision
         [typeof(AiEndpoints.DecisionBody)] = new() { ["Decision"] = Code, ["FinalText"] = 200_000, ["Note"] = 1000 },   // REOS-184: the human decision on an AI draft; the edit is as long as the draft may be

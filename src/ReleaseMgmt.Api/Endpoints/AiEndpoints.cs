@@ -5,6 +5,7 @@ using ReleaseMgmt.Api.Auth;
 using ReleaseMgmt.Domain.Ai;
 using ReleaseMgmt.Domain.Services;
 using ReleaseMgmt.Infrastructure.Ai;
+using ReleaseMgmt.Infrastructure.Settings;
 
 namespace ReleaseMgmt.Api.Endpoints;
 
@@ -45,17 +46,19 @@ public static class AiEndpoints
         api.MapGet("/ai/usage/ledger", async (int? limit, ClaimsPrincipal u, IAiAllowance a, CancellationToken ct) => Results.Ok(await a.LedgerAsync(Ws(u), limit ?? 100, ct))).RequireAuthorization(Policies.Admin);
 
         // PUT /ai/key {key} -> 204; DELETE /ai/key -> 204. Write-only.
-        api.MapPut("/ai/key", async (KeyBody body, ClaimsPrincipal u, IAiKeyStore keys, IAiControls controls, ILoggerFactory lf, CancellationToken ct) =>
+        // REOS-212: both go through RuntimeSettingsService now (the Runtime settings screen uses it too), so the audit row is in the same transaction as the write and the screen can say when and by whom.
+        api.MapPut("/ai/key", async (KeyBody body, ClaimsPrincipal u, RuntimeSettingsService settings, ILoggerFactory lf, CancellationToken ct) =>
         {
             if (string.IsNullOrWhiteSpace(body.Key)) return Results.UnprocessableEntity(new { guard = "KeyRequired", message = "The key is empty" });
-            await keys.SetKeyAsync(body.Key, ct);
-            await controls.RecordKeyChangeAsync("Set", ActorOf(u), ct);
+            var r = await settings.SaveAiKeyAsync(body.Key, ActorOf(u), ct);
+            if (!r.IsOk) return r.ToHttp();
             lf.CreateLogger("ReleaseMgmt.Ai").LogInformation("The AI provider key was set");
             return Results.NoContent();
         }).RequireAuthorization(Policies.Admin);
-        api.MapDelete("/ai/key", async (ClaimsPrincipal u, IAiKeyStore keys, IAiControls controls, ILoggerFactory lf, CancellationToken ct) =>
+        api.MapDelete("/ai/key", async (ClaimsPrincipal u, RuntimeSettingsService settings, ILoggerFactory lf, CancellationToken ct) =>
         {
-            if (await keys.ClearKeyAsync(ct)) await controls.RecordKeyChangeAsync("Removed", ActorOf(u), ct);
+            var r = await settings.ClearAiKeyAsync(ActorOf(u), ct);
+            if (!r.IsOk) return r.ToHttp();
             lf.CreateLogger("ReleaseMgmt.Ai").LogInformation("The AI provider key was removed");
             return Results.NoContent();
         }).RequireAuthorization(Policies.Admin);

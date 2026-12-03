@@ -60,9 +60,13 @@ test.afterEach(async ({ browser }) => {
 async function person(browser: Browser, email: string, role: string) {
   const ctx = await browser.newContext()
   const page = await ctx.newPage()
+  // The live connection is ready when a ServerTime frame has arrived over it (the test host pushes one every second): the socket is open, the group is joined and a push
+  // can reach this page. A push sent before that is lost, so a test that sends one from another session waits for this first.
+  const live = { ready: false }
+  page.on('websocket', ws => ws.on('framereceived', f => { if (typeof f.payload === 'string' && f.payload.includes('ServerTime')) live.ready = true }))
   await signIn(page, email, role)
   const me = (await ok(api(page, 'GET', '/api/v1/me'))) as { id: string; name: string }
-  return { ctx, page, id: me.id, name: me.name }
+  return { ctx, page, id: me.id, name: me.name, live }
 }
 
 const raise = async (page: Page, title: string, submit = true, requestedByUserId?: string) => {
@@ -299,6 +303,7 @@ test('C. end to end: enable the module, raise a change, schedule a CAB, invite a
     await setModule(rte.page, false)
     await openPage(rte.page, '/admin?tab=modules')
     await openPage(gov.page, '/calendar')
+    await expect.poll(() => gov.live.ready, { message: 'the second session has its live connection before the module is enabled', timeout: 30_000 }).toBe(true)
     await expect(cabEntry(gov.page)).toHaveCount(0)
     await rte.page.evaluate(() => { (window as unknown as { __noReload: string }).__noReload = 'same page' })
 

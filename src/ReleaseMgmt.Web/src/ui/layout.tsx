@@ -122,16 +122,20 @@ export function TabPanel({ id, group, children }: { id: string; group: string; c
  */
 export function ScrollRegion({ label, children }: { label: string; children: ReactNode }) {
   const wrap = useRef<HTMLDivElement>(null)
-  const [scrolls, setScrolls] = useState(false)
   useEffect(() => {
     const el = wrap.current
     if (!el) return
-    const measure = () => setScrolls(el.scrollWidth > el.clientWidth || el.scrollHeight > el.clientHeight)   // overflow-x: auto makes the other axis auto too: a pixel of height counts for axe
+    // The tab stop is set on the element itself, in the same task as the measurement. It used to go through React state, and a scan (axe scrollable-region-focusable) that ran between the
+    // measurement and React's render found a scrolling region with no tab stop (seen on Imports & exports under load). overflow-x: auto makes the other axis auto too: a pixel of height counts for axe.
+    const measure = () => {
+      if (el.scrollWidth > el.clientWidth || el.scrollHeight > el.clientHeight) {
+        el.tabIndex = 0; el.setAttribute('role', 'region'); el.setAttribute('aria-label', `${label} (scrollable)`)
+      } else { el.removeAttribute('tabindex'); el.removeAttribute('role'); el.removeAttribute('aria-label') }
+    }
     measure()
     const ro = new ResizeObserver(measure)
     ro.observe(el); if (el.firstElementChild) ro.observe(el.firstElementChild)
-    // A table can start to overflow without its box or its first child changing size (rows that arrive late, a font that loads, a sub-pixel of rounding), and a scan that runs
-    // in that moment found a scrolling region with no tab stop (axe scrollable-region-focusable, seen twice in a dozen runs of the keyboard tour). So also measure when the content
+    // A table can start to overflow without its box or its first child changing size (rows that arrive late, a font that loads, a sub-pixel of rounding): also measure when the content
     // changes, when fonts are ready and on the next two frames.
     const mo = new MutationObserver(measure)
     mo.observe(el, { childList: true, subtree: true, characterData: true })
@@ -140,7 +144,7 @@ export function ScrollRegion({ label, children }: { label: string; children: Rea
     const f1 = requestAnimationFrame(() => { measure(); requestAnimationFrame(measure) })
     return () => { alive = false; ro.disconnect(); mo.disconnect(); cancelAnimationFrame(f1) }
   })
-  return <div ref={wrap} className="os-table-wrap" {...(scrolls ? { tabIndex: 0, role: 'region', 'aria-label': `${label} (scrollable)` } : {})}>{children}</div>
+  return <div ref={wrap} className="os-table-wrap">{children}</div>
 }
 
 export interface Column<T> { key: string; header: ReactNode; cell: (row: T) => ReactNode; align?: 'start' | 'end'; mono?: boolean; width?: string }

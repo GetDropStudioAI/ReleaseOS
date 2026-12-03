@@ -49,7 +49,8 @@ export function Sidebar({ me, view, workspace, approvals, dataQuality = 0, modul
                         {Icon && <Icon className="os-nav-icon" size={17} strokeWidth={1.6} aria-hidden="true" />}
                         <span className="os-nav-text">{i.label}</span>
                         {i.view === 'approvals' && <CountBadge count={approvals} label={approvals === 1 ? 'decision waiting for you' : 'decisions waiting for you'} />}
-                        {i.view === 'data-quality' && <CountBadge count={dataQuality} label={badgeLabel(dataQuality)} />}
+                        {/* CountBadge adds the number itself, so the label drops the one badgeLabel carries: the accessible name reads "2 findings need action" */}
+                        {i.view === 'data-quality' && <CountBadge count={dataQuality} label={badgeLabel(dataQuality).slice(String(dataQuality).length + 1)} />}
                       </a>
                     </li>
                   )

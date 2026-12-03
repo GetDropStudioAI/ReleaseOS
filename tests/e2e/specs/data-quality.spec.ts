@@ -44,7 +44,7 @@ for (const scheme of ['light', 'dark'] as const) {
       // The navigation badge counts what needs action, in words for a screen reader, for a person who may act
       const summary = await page.evaluate(async () => (await fetch('/api/v1/data-quality/summary')).json() as Promise<{ needsAction: number }>)
       const link = primaryNav(page).getByRole('link', { name: /^Data quality/ })
-      if (summary.needsAction > 0) await expect(link).toContainText(`${summary.needsAction} ${summary.needsAction === 1 ? 'finding needs' : 'findings need'} action`)
+      if (summary.needsAction > 0) await expect(link).toHaveAccessibleName(new RegExp(`\\b${summary.needsAction} ${summary.needsAction === 1 ? 'finding needs' : 'findings need'} action$`))   // the badge's aria-label, not its visible digit
 
       // Findings sit under their rule with its explanation, threshold and who can fix it; the row is a link
       const ownerless = page.getByRole('region', { name: 'Catalogue service without an owner' })

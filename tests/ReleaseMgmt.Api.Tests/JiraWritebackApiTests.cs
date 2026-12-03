@@ -43,7 +43,9 @@ public class JiraWritebackApiTests
 
     private static async Task<(ApiFactory F, HttpClient Rte)> Start()
     {
-        var f = new ApiFactory();
+        // The sync poller is off in this host. These tests seed a Jira connector whose last cycle is long past, so a poller cycle is due at once; if it landed inside a test's window
+        // (it did, under load, in the full regression) it would audit the link a second time and move the cycle bookkeeping this test says a push must leave alone.
+        var f = new ApiFactory(settings: new Dictionary<string, string> { ["Sync:Enabled"] = "false" });
         var rte = await As(f, Roles.RTE, "rte@x.com");
         SeedTrain(f, UserId(f, "rte@x.com"), UserId(f, "rte@x.com"));
         Sql(f, "INSERT INTO ExternalLinks(Id,ReleaseTrainId,EntityType,EntityId,SourceSystem,ExternalKey) VALUES('l1','t1','Train','t1','Jira','PAY-12')");

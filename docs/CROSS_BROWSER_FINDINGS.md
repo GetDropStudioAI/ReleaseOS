@@ -241,3 +241,11 @@ What the new evidence showed (the failure screenshots and `logs/process-watch.lo
 Fix: `closeStrayContexts(browser)` in `support.ts`, called from `test.afterAll` in each of the 21 specs, so a file's contexts are closed when the file is done. A failing test's own trace and screenshots are taken when that test ends, so they are unaffected. Passes on Chromium and on WebKit (Linux) for `conflict`, `cab-conflicts`, `deployments`, `live`.
 
 This is a cause that fits, not one proven on the macOS runner: the next WebKit and Firefox runs are the test. The video and process log stay on until they pass. Not changed: the app (no defect found in it).
+
+## Round 10 (2026-12-03): `a584b42`, the first run with the context fix
+
+Edge green. macOS CI green; Windows CI was still running when this was written. Two lanes red, neither on the same spec as before:
+- **Firefox, `csp.spec.ts`**: `page.goto` to the spec's own app instance on :6080 hung the full 360 s; same spec and same line as on `dc12a7f` (2 runs in a row, after being green on `541055d` and `7e712f5`). An earlier round already moved this goto to `domcontentloaded` for the same hang; it now hangs before that event too.
+- **WebKit, `a11y-screens.spec.ts:161` (dark)**: `.inspector h2` never appeared (240 s). The failure screenshot shows the **sign-in form still on screen with its default `dev@example.com`**: the page the Viewer was sent to opened logged out, i.e. the session was not there when the link was opened, so the test stalled before the page under test.
+
+So the leaked-contexts fix (a real hygiene bug, kept) did not remove the macOS failures: the failing spec has now moved on every run (WebKit: connectors, deployments:160/193/199, qa-142, a11y-screens; Firefox: csp). What they share is that one navigation or action on the macOS runner never completes, in different engines and different pages, and in two cases the page was not where the test expected (logged out, or still loading). Nothing points at a product defect in any one screen. Not proven, not fixed. WebKit and Firefox on macOS stay non-gating under D65; each failure is one spec in about 380, and Chromium (the gate), Edge and macOS and Windows CI cover the same suite. A dedicated look needs the runner itself (a self-hosted Mac, or `actions/runner` debug with a kept trace for the logged-out page).

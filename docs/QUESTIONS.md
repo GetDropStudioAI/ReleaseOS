@@ -1967,3 +1967,32 @@ The owner said never to wait on a question, so each call below was **built to th
 
 ## Q-sprint-auto: sprint close and start is automatic (2026-12-03)
 Built to: /start-sprint Phase 8 carries unfinished stories to the next sprint, closes the active one and starts the next with the same length as the one closed (Sprint 12: 2026-12-03 to 2026-12-17, 14 days), goal kept. REOS-199 carried 11 to 12; REOS-215..219 stay in the backlog (Sprint 12 is already the heaviest). Say if wrong.
+
+## REOS-219: the read-only Leadership page (2026-12-03)
+No schema change (no `db/schema.sql` edit, no upgrade). Everything below is **Built to ..., say if wrong**.
+
+### Q-219a: one builder, two renderings
+**Built to:** `GET /api/v1/leadership` (`ExecDashboardService`) calls `ExecDigestBuilder.BuildAsync` unchanged, with the same scope rules (`ResolveScopeAsync`, for the signed-in reader), the same previous-digest read (the last non-test send's `SnapshotJson`, copied as a small read-only query rather than shared, so REOS-217's changes to the digest service and its persistence cannot conflict) and the injected `TimeProvider`. The release list is capped at 500 instead of the email's 12/8/5/3. `LeadershipApiTests` serialises a digest model built for the same instant and compares it to the page's `model` field by field. If REOS-217 changes `BuildAsync`'s signature, this one call site follows it. Say if wrong:
+
+### Q-219b: the wording "Off track", not "Blocked"
+**Built to:** the story says "On track / At risk / Blocked"; the digest's health words are On track, At risk and **Off track** (Critical risk), and the story requires the digest's own figures, so the page uses the digest's words. Say if wrong:
+
+### Q-219c: who reads what
+**Built to:** every signed-in role (Read policy) opens the page. What a person sees is limited by the digest's own scope rule: the current workspace by default, or `?scope=AllReadable` for every non-archived workspace they are an active member of (a Scope select on the page). A person who is not a member reads nothing and gets the digest's `NoAccess` 422 in words. The page is in the sidebar's **More** group (every role), after My work, to keep nav changes to one line. Say if wrong:
+
+### Q-219d: non-GET calls
+**Built to:** `POST|PUT|PATCH|DELETE` on `/leadership` and `/leadership/**` is mapped with the Admin policy and a handler that answers 405 `ReadOnly`: a Viewer or Governance Officer gets **403** from the policy, an RTE or Release Manager gets 405 in words. No route under it writes anything (a test counts audit, export and send rows before and after).
+
+### Q-219e: Export
+**Built to:** a `leadership` report added to the shared catalogue for the Export menu (CSV per block: summary, releases, gates, milestones, delivery, decisions, data quality; PDF and HTML hold them all), built from the same model as the page. It is appended in `ReportEndpoints` rather than `ReportService.Core`, as the analytics tabs are, so REOS-217 and others editing `ReportService` do not conflict. Like every export it records an `ExportJobs` row and audit row (that is the existing export behaviour, not a write by the page).
+
+### Q-219f: live updates and the data quality footer
+**Built to:** the page refetches on the existing SignalR pushes (the shell's `refreshKey`) and shows the shared `StaleBanner` while the connection is not live. The data quality footer lists the sources and every dash with its reason (the digest's own `Why`), plus "no weekly digest has been sent yet" when there is nothing for the week-on-week change. The Gate analytics, milestone slip and data quality stories (the story's "enrich it when they land") are not built in.
+
+### Q-219g: health shapes
+**Built to:** ● On track, ▲ At risk, ■ Off track beside the word (the digest's own `ExecDigestHealth.Shape`), in a `ld-health` span with the status tone; no chart, so ECharts is not used.
+
+### Not done (REOS-219)
+- Run in Chromium only (no Firefox, WebKit, Edge); the phone-width check is a 390 px Chromium viewport (screenshot + no sideways scroll + axe), not a real device.
+- The PDF export is not exercised by a test (needs a QuestPDF licence on the host); CSV and HTML are.
+- The enrichments from the Gate analytics, milestone slip and data quality stories.

@@ -39,6 +39,7 @@ public static class ReportEndpoints
         {
             var ws = http.User.FindFirstValue(WorkspaceResolution.Claim);
             var list = ws is null || ws == WorkspaceResolution.Nowhere ? [] : await s.CatalogAsync(ws, ct);
+            if (list.Count > 0) list = [.. list, LeadershipReport.Info];   // REOS-219: the Leadership page's own report, for any role that can read the workspace
             return Results.Ok(list.Select(r => new { key = r.Key, title = r.Title, module = r.Module, formats = Formats, sections = r.Sections.Select(x => new { key = x.Key, title = x.Title }) }));
         }).RequireAuthorization(Policies.Read);
 
@@ -50,7 +51,7 @@ public static class ReportEndpoints
         : Results.Json(new { guard = b.Guard, message = b.Message }, statusCode: b.Status);
 
     private static async Task<IResult> Export(string file, HttpContext http, ReportService reports, AnalyticsService analytics, AnalyticsScope scope, ReportExportService recorder, ExportOptions options,
-        DisplayClock clock, TimeProvider time, IDbContextFactory<ReleaseDbContext> dbf, CancellationToken ct)
+        DisplayClock clock, ReleaseMgmt.Infrastructure.Dashboard.ExecDashboardService dash, TimeProvider time, IDbContextFactory<ReleaseDbContext> dbf, CancellationToken ct)
     {
         var dot = file.LastIndexOf('.');
         if (dot <= 0) return Results.NotFound();
@@ -64,7 +65,8 @@ public static class ReportEndpoints
         var section = http.Request.Query["section"].ToString() is { Length: > 0 } sec ? sec : null;
 
         ReportBuild built;
-        if (AnalyticsReport.Find(key) is { } tab) built = await BuildAnalyticsAsync(tab, http, ws, uid, analytics, scope, reports, time, dbf, ct);
+        if (string.Equals(key, LeadershipReport.Key, StringComparison.OrdinalIgnoreCase)) built = await BuildLeadershipAsync(http, uid, dash, clock, dbf, ct);
+        else if (AnalyticsReport.Find(key) is { } tab) built = await BuildAnalyticsAsync(tab, http, ws, uid, analytics, scope, reports, time, dbf, ct);
         else built = await reports.BuildAsync(new ReportRequest(key, query, uid), ws, ct);
         if (!built.IsOk) return Refuse(built);
         var model = built.Model!;
@@ -127,5 +129,20 @@ public static class ReportEndpoints
         if (typeName.Length > 0) filters.Add(new("Release type", typeName));
         if (w.GroupBy.Count > 0) filters.Add(new("Group by", string.Join(", ", w.GroupBy)));
         return new ReportBuild(AnalyticsReport.Build(tab, results, filters, workspace, by, time.GetUtcNow().UtcDateTime));
+    }
+
+    private static async Task<ReportBuild> BuildLeadershipAsync(HttpContext http, string uid, ReleaseMgmt.Infrastructure.Dashboard.ExecDashboardService dash, DisplayClock clock, IDbContextFactory<ReleaseDbContext> dbf, CancellationToken ct)
+    {
+        var scope = http.Request.Query["scope"].ToString() is { Length: > 0 } sc ? sc : null;
+        if (!ReleaseMgmt.Infrastructure.Dashboard.ExecDashboardService.ValidScope(scope)) return ReportBuild.Bad("scope is Workspace or AllReadable");
+        var d = await dash.GetAsync(uid, scope, clock.Zone.Id, ct);
+        if (!d.IsOk) return new ReportBuild(null, 422, d.Failures.Count > 0 ? d.Failures[0].Guard : "NoAccess", d.Failures.Count > 0 ? d.Failures[0].Message : "The Leadership page cannot be read");
+        string by, workspace;
+        await using (var db = await dbf.CreateDbContextAsync(ct))
+        {
+            by = await db.Set<Users>().AsNoTracking().Where(u => u.Id == uid).Select(u => u.DisplayName).SingleOrDefaultAsync(ct) ?? uid;
+            workspace = await ReleaseFacts.WorkspaceNameAsync(db, ct);
+        }
+        return new ReportBuild(LeadershipReport.Build(d.Value!, workspace, by));
     }
 }

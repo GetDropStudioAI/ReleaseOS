@@ -167,6 +167,14 @@ test('the preview renders what would be sent: the headline, a word and a shape f
   await mail.close()
 })
 
+// A click can land on a button that a live re-render is about to replace (seen once on WebKit/macOS CI: no dialog ever opened). Click again until the dialog is there.
+async function clickOpensDialog(page: Page, name: string) {
+  await expect(async () => {
+    if (await page.getByRole('dialog').count() === 0) await page.getByRole('button', { name, exact: true }).click({ timeout: 5000 })
+    await expect(page.getByRole('dialog')).toBeVisible({ timeout: 3000 })
+  }).toPass({ timeout: 30000 })
+}
+
 test('with email on: Send me a test and Send now each ask first and say who gets it; Cancel sends nothing; the switch-on dialog says what it does', async ({ page }) => {
   const posts: string[] = []
   await pretendEmailIsOn(page)
@@ -181,7 +189,7 @@ test('with email on: Send me a test and Send now each ask first and say who gets
   await expect(page.getByText('Email delivery is off')).toHaveCount(0)
   await expect(page.getByRole('button', { name: 'Send now' })).toBeEnabled()
 
-  await page.getByRole('button', { name: 'Send now' }).click()
+  await clickOpensDialog(page, 'Send now')
   let dialog = page.getByRole('dialog')
   await expect(dialog).toContainText('Send the digest now to 3 recipients?')
   await expect(dialog).toContainText('The digest goes to 3 recipients now')
@@ -189,17 +197,17 @@ test('with email on: Send me a test and Send now each ask first and say who gets
   await dialog.getByRole('button', { name: 'Cancel' }).click()
   await expect(page.getByRole('dialog')).toHaveCount(0)
   expect(posts).toEqual([])
-  await page.getByRole('button', { name: 'Send now' }).click()
+  await clickOpensDialog(page, 'Send now')
   await page.getByRole('dialog').getByRole('button', { name: 'Send to 3' }).click()
   await expect.poll(() => posts).toEqual(['POST /api/v1/exec-digest:send'])
 
-  await page.getByRole('button', { name: 'Send me a test' }).click()
+  await clickOpensDialog(page, 'Send me a test')
   dialog = page.getByRole('dialog')
   await expect(dialog).toContainText('Send yourself a test?')
   await expect(dialog).toContainText(`digest-send-${stamp}@example.com and nobody else`)
   await dialog.getByRole('button', { name: 'Cancel' }).click()
   expect(posts).toHaveLength(1)
-  await page.getByRole('button', { name: 'Send me a test' }).click()
+  await clickOpensDialog(page, 'Send me a test')
   await page.getByRole('dialog').getByRole('button', { name: 'Send me a test' }).click()
   await expect.poll(() => posts).toEqual(['POST /api/v1/exec-digest:send', 'POST /api/v1/exec-digest:test'])
   await expect(page.locator('input[type=checkbox], input[type=radio], [role=switch]')).toHaveCount(0)

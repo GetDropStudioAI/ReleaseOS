@@ -133,7 +133,8 @@ export function Orchestration({ trains, trainsError, onReloadTrains, trainId, mo
       {error && <ErrorState what="The run" message={error} onRetry={reload} />}
       {trainId && !data && !error && <LoadingState what="the run" />}
       {data && !canPlan && <ReadOnlyNotice>You can follow this run but not start, pause or end it. An RTE or Release Manager does that.</ReadOnlyNotice>}
-      {problem && <Notice tone="danger" title="That did not work" live>{problem}</Notice>}
+      {problem && <Notice tone="danger" title="That did not work" live
+        action={trainId && /no steps to run/i.test(problem) ? <Button onClick={() => onOpenTrain(trainId)}>Open the release to add steps</Button> : undefined}>{problem}</Notice>}
       {conflict && <ConflictNotice onUseTheirs={() => { setConflict(false); reload() }} />}
 
       {data && (

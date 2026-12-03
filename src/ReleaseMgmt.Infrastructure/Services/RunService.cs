@@ -38,7 +38,7 @@ public sealed class RunService(IDbContextFactory<ReleaseDbContext> dbf, TimeProv
                     return ServiceResult<RunbookRuns>.Fail(new GuardFailure(Guards.LiveRunOpen, "This train already has an open live run; end it first"));
             }
             var steps = await db.Set<RunbookSteps>().Where(s => s.ReleaseTrainId == trainId).ToListAsync(ct);
-            if (steps.Count == 0) return ServiceResult<RunbookRuns>.Fail(new GuardFailure(Guards.InvalidRun, "The runbook has no steps to run"));
+            if (steps.Count == 0) return ServiceResult<RunbookRuns>.Fail(new GuardFailure(Guards.InvalidRun, "The runbook has no steps to run. Add steps in the release's Runbook panel (the Plan view), or create the release from a template that has them, then start the run again"));
 
             var run = new RunbookRuns { ReleaseTrainId = trainId, Mode = mode, StartedAt = Now, StartedByUserId = actor.UserId };
             db.Set<RunbookRuns>().Add(run);

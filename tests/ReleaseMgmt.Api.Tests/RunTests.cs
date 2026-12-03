@@ -78,6 +78,20 @@ public class RunTests
     }
 
     [Fact]
+    public async Task A_run_on_a_release_with_no_runbook_steps_is_422_and_says_how_to_fix_it()
+    {
+        var (f, c, _) = await Setup(); using var _f = f;
+        var r = await c.PostAsJsonAsync("/api/v1/trains/t1/runs", new { mode = "Rehearsal" });   // t1 has no steps: nothing was planned
+        Assert.Equal(HttpStatusCode.UnprocessableEntity, r.StatusCode);
+        var body = await Json(r);
+        Assert.Equal("InvalidRun", Guard(body));
+        var msg = body.GetProperty("message").GetString()!;
+        Assert.Contains("no steps to run", msg);
+        Assert.Contains("Runbook panel", msg);                       // the way out is in the message, not only the problem
+        Assert.Equal("0", Scalar(f, "SELECT COUNT(*) FROM RunbookRuns WHERE ReleaseTrainId='t1'"));   // and nothing was created
+    }
+
+    [Fact]
     public async Task There_is_at_most_one_open_live_run_per_train_and_a_live_run_needs_an_executing_train()
     {
         var (f, c, o) = await Setup(); using var _ = f;

@@ -3,7 +3,7 @@ import { errMsg } from '../format.ts'
 import type { Me } from '../api.ts'
 import { Button, DataTable, EmptyState, ErrorState, ExportMenu, FilterSelect, LoadingState, PageHeading, Panel, ReadOnlyNotice, StatusChip, TimeRange, TwoLine, type Column } from '../ui'
 import { onCabChanged } from '../live.ts'
-import { getRiskRules, listChanges, type ChangeRow, type RiskRules } from './cabApi.ts'
+import { listChanges, type ChangeRow } from './cabApi.ts'
 import { STATUSES, TYPES, canDecide, canPlan, riskTone, riskWord, statusTone, summary } from './cabLogic.ts'
 import { RiskRulesPanel } from './RiskPanels.tsx'
 import './cab.css'
@@ -14,7 +14,6 @@ const ALL = ''
 export function ChangeList({ me, onOpen, onNew, onMeetings }: { me: Me; onOpen: (id: string) => void; onNew: () => void; onMeetings?: () => void }) {
   const [rows, setRows] = useState<ChangeRow[] | null>(null)
   const [error, setError] = useState<string | null>(null)
-  const [rules, setRules] = useState<RiskRules | null>(null)
   const [status, setStatus] = useState(ALL)
   const [type, setType] = useState(ALL)
   const latest = useRef(0)   // only the newest request may set the rows: choosing Status then Type sends two, and the first answer can arrive last (REOS-152 round 3, cab.spec.ts:311 on WebKit)
@@ -26,7 +25,6 @@ export function ChangeList({ me, onOpen, onNew, onMeetings }: { me: Me; onOpen: 
   }, [status, type])
   useEffect(() => { reload() }, [reload])
   useEffect(() => onCabChanged(reload), [reload])
-  useEffect(() => { getRiskRules().then(setRules).catch(() => setRules(null)) }, [])
 
   const plan = canPlan(me)
   const columns: Column<ChangeRow>[] = [
@@ -55,7 +53,7 @@ export function ChangeList({ me, onOpen, onNew, onMeetings }: { me: Me; onOpen: 
             : <DataTable caption="Change requests" columns={columns} rows={rows} rowKey={r => r.id} onSelect={r => onOpen(r.id)} empty="No change request matches these filters." />}
         </div>
       </Panel>
-      <RiskRulesPanel rules={rules} />
+      <RiskRulesPanel />
     </div>
   )
 }

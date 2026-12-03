@@ -14,7 +14,6 @@ import { MeetingList } from './MeetingList.tsx'
 import { ScheduleMeeting } from './ScheduleMeeting.tsx'
 import { Workbench } from './Workbench.tsx'
 import { RiskRulesPanel } from './RiskPanels.tsx'
-import { getRiskRules, type RiskRules } from './cabApi.ts'
 
 /**
  * The Change advisory board page (REOS-176, D56, D63). It exists only while the CAB module is enabled in the workspace: the shell leaves the navigation entry and the route out otherwise, and
@@ -37,13 +36,11 @@ function NewChange({ me, onDone, onCancel }: { me: Me; onDone: (id: string) => v
   const [form, setForm] = useState<ChangeForm>(() => emptyForm(me.id))
   const [releases, setReleases] = useState<Choice[]>([])
   const [people, setPeople] = useState<UserRow[]>([])
-  const [rules, setRules] = useState<RiskRules | null>(null)
   const [problem, setProblem] = useState<string | null>(null)
   const { run, pending } = useAction()
   useEffect(() => {
     getStream().then(r => setReleases(r.map(t => ({ id: t.id, title: t.title })))).catch(() => setReleases([]))
     getUsers().then(setPeople).catch(() => setPeople([]))
-    getRiskRules().then(setRules).catch(() => setRules(null))
   }, [])
   const save = useCallback(() => run('Creating…', async () => {
     setProblem(null)
@@ -60,7 +57,7 @@ function NewChange({ me, onDone, onCancel }: { me: Me; onDone: (id: string) => v
       <div className="mg-split">
         <ChangeEditor title="Change details" form={form} onChange={setForm} releases={releases} people={people} canPickRequester saveLabel="Raise change request" pendingLabel="Creating…" pending={pending === 'Creating…'}
           problem={problem} onSave={() => void save()} onCancel={onCancel} />
-        <div className="mg-side"><RiskRulesPanel rules={rules} /></div>
+        <div className="mg-side"><RiskRulesPanel /></div>
       </div>
     </div>
   )

@@ -44,7 +44,7 @@ for (const scheme of ['light', 'dark'] as const) {
       // The navigation badge counts what needs action, in words for a screen reader, for a person who may act
       const summary = await page.evaluate(async () => (await fetch('/api/v1/data-quality/summary')).json() as Promise<{ needsAction: number }>)
       const link = primaryNav(page).getByRole('link', { name: /^Data quality/ })
-      if (summary.needsAction > 0) await expect(link).toContainText(`${summary.needsAction} ${summary.needsAction === 1 ? 'finding needs' : 'findings need'} action`)
+      if (summary.needsAction > 0) await expect(link).toHaveAccessibleName(new RegExp(`^Data quality ${summary.needsAction} ${summary.needsAction === 1 ? 'finding needs' : 'findings need'} action$`))   // the badge's own label, said once
 
       // Findings sit under their rule with its explanation, threshold and who can fix it; the row is a link
       const ownerless = page.getByRole('region', { name: 'Catalogue service without an owner' })
@@ -109,3 +109,13 @@ for (const scheme of ['light', 'dark'] as const) {
     })
   })
 }
+
+test('the navigation badge says its count once, in words, for a person who may act', async ({ page }) => {
+  // The demo data has nothing that needs action, so the answer is replaced to prove the wording (a recorded answer, no write).
+  await page.route('**/api/v1/data-quality/summary', route => route.fulfill({ json: { asOf: '2026-12-03T12:00:00Z', needsAction: 3, worthALook: 1, muted: 0, notEvaluated: 0 } }))
+  await signIn(page, `dq-badge-${stamp}@example.com`, 'RTE')
+  await expect(primaryNav(page).getByRole('link', { name: /^Data quality/ })).toHaveAccessibleName('Data quality 3 findings need action')
+  await page.route('**/api/v1/data-quality/summary', route => route.fulfill({ json: { asOf: '2026-12-03T12:00:00Z', needsAction: 1, worthALook: 0, muted: 0, notEvaluated: 0 } }))
+  await page.reload()
+  await expect(primaryNav(page).getByRole('link', { name: /^Data quality/ })).toHaveAccessibleName('Data quality 1 finding needs action')
+})

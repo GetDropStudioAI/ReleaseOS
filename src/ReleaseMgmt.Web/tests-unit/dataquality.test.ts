@@ -30,7 +30,7 @@ test('a mute needs a written reason of a sane length', () => {
 })
 
 test('the badge says what it counts, and only an administrator acts', () => {
-  assert.equal(badgeLabel(1), '1 finding needs action'); assert.equal(badgeLabel(4), '4 findings need action')
+  assert.equal(badgeLabel(1), 'finding needs action'); assert.equal(badgeLabel(4), 'findings need action')   // CountBadge adds the number itself
   assert.ok(mayAct(['RTE'])); assert.ok(mayAct(['ReleaseManager'])); assert.ok(!mayAct(['GovernanceOfficer'])); assert.ok(!mayAct(['Viewer']))
 })
 

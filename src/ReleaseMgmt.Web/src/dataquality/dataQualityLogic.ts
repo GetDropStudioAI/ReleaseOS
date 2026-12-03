@@ -8,8 +8,8 @@ export const severityTone = (s: Severity): Tone => (s === 'NeedsAction' ? 'dange
 export const MIN_REASON = 10
 export const MUTE_DAYS = [{ value: '7', label: '7 days' }, { value: '14', label: '14 days' }, { value: '30', label: '30 days' }, { value: '60', label: '60 days' }, { value: '90', label: '90 days' }]
 
-/** The words after a count in the navigation badge and the Overview panel. */
-export const badgeLabel = (n: number) => (n === 1 ? '1 finding needs action' : `${n} findings need action`)
+/** The words after the count in the navigation badge (CountBadge puts the number in front: "27 findings need action"). */
+export const badgeLabel = (n: number) => (n === 1 ? 'finding needs action' : 'findings need action')
 
 export interface RuleGroup { rule: Rule; findings: Finding[] }
 

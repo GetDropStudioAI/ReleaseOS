@@ -66,7 +66,7 @@ public sealed record DigestDelivery(DigestFigure ChangeFailureThisWeek, int Rele
 /// <summary>Everything the digest says, with no markup. The template turns it into HTML and text; nothing else is read when it is rendered, so the preview and the mail cannot differ.</summary>
 public sealed record DigestModel(DateTime GeneratedAtUtc, DateTime WeekFromUtc, string ZoneId, IReadOnlyList<string> Workspaces, string? PortfolioLink,
     DigestHeadline Headline, IReadOnlyList<DigestRelease> Releases, int ReleasesNotShown, DigestGates Gates, DigestMilestones Milestones, DigestDelivery Delivery,
-    IReadOnlyList<DigestDecision> Decisions, int DecisionsNotShown, string? NoDataReason)
+    IReadOnlyList<DigestDecision> Decisions, int DecisionsNotShown, string? NoDataReason, string? DataQuality = null)
 {
     /// <summary>Nothing to report: no release in flight and nothing happened this week. Then nothing is mailed to the team and the log says so.</summary>
     public bool NothingToReport => NoDataReason is not null;

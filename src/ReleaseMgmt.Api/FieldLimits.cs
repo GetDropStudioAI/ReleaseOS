@@ -55,6 +55,7 @@ public static class FieldLimits
         [typeof(AiEndpoints.KeyBody)] = new() { ["Key"] = 512 },
         [typeof(RuntimeSettingsEndpoints.KeyBody)] = new() { ["Key"] = 512 },   // REOS-212: the same key, from the Runtime settings screen; write-only
         [typeof(RuntimeSettingsEndpoints.LicenceBody)] = new() { ["Tier"] = Code },   // REOS-212: Community, Professional or Enterprise
+        [typeof(DataQualityEndpoints.MuteBody)] = new() { ["FindingKey"] = 300, ["Reason"] = DataQualityOptions.MaxReasonLength },   // REOS-218: a finding key is a rule and a row id; the reason is the written note of a mute
         [typeof(RuntimeSettingsEndpoints.ProviderBody)] = new() { ["Provider"] = Code },   // REOS-212: anthropic or fake   // REOS-183: a provider key; write-only
         [typeof(ReleaseDraftEndpoints.DraftBody)] = new() { ["TrainId"] = Id, ["Kind"] = Code, ["TemplateId"] = Id },   // REOS-188
         [typeof(ReleaseDraftEndpoints.DraftDecisionBody)] = new() { ["Decision"] = Code, ["FinalText"] = 200_000, ["Note"] = 1000 },   // REOS-188: same limits as the AI decision

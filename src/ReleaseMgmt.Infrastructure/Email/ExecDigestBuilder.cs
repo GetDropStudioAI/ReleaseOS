@@ -26,7 +26,7 @@ public sealed record PreviousDigest(DateTime At, int InFlight, int OnTrack, int 
 /// </list>
 /// A figure that cannot be computed is a dash with its reason, never zero. Releases are those in flight (Planning, Gated or Executing, not archived) whose target date is within 30 days, or already past. Read-only; times are UTC.
 /// </summary>
-public sealed class ExecDigestBuilder(IDbContextFactory<ReleaseDbContext> dbf, OverviewService overview, IReleaseRisk risk, AnalyticsService analytics, PublicLinks links)
+public sealed class ExecDigestBuilder(IDbContextFactory<ReleaseDbContext> dbf, OverviewService overview, IReleaseRisk risk, AnalyticsService analytics, PublicLinks links, DataQualityService dataQuality)
 {
     public const int HorizonDays = 30, MaxLines = 5, MaxDecisions = 6;
     public static readonly int[] ReleaseCaps = [12, 8, 5, 3];
@@ -67,6 +67,7 @@ public sealed class ExecDigestBuilder(IDbContextFactory<ReleaseDbContext> dbf, O
         var dueGates = new List<DigestGateLine>(); var overdueGates = new List<DigestGateLine>();
         var slipped = new List<DigestMilestoneLine>(); var dueMilestones = new List<DigestMilestoneLine>();
         var decisions = new List<DigestDecision>();
+        int dqNeeds = 0, dqNotRun = 0;   // REOS-218: the data-quality footer
 
         for (var i = 0; i < scope.WorkspaceIds.Count; i++)
         {
@@ -118,6 +119,10 @@ public sealed class ExecDigestBuilder(IDbContextFactory<ReleaseDbContext> dbf, O
                 else if (m.DueOn <= today.AddDays(6)) dueMilestones.Add(new DigestMilestoneLine(m.Name, t.Title, m.DueOn, null));
             }
 
+            // Data quality (REOS-218): the count of Needs-action findings in this workspace, for the footer. Connector rules are included: the digest speaks for the whole workspace.
+            var dq = await dataQuality.GetAsync(true, ct);
+            dqNeeds += dq.NeedsAction; dqNotRun += dq.NotEvaluated.Count;
+
             // Decisions needed: the overview's approvals
             var ov = await overview.GetAsync(today, today, ct);
             foreach (var a in ov.Attention.Where(a => a.Category == "Approval"))
@@ -139,7 +144,15 @@ public sealed class ExecDigestBuilder(IDbContextFactory<ReleaseDbContext> dbf, O
             new DigestGates(passed, waivers, dueG.Take(MaxLines).ToList(), dueG.Count, overG.Take(MaxLines).ToList(), overG.Count),
             new DigestMilestones(hit, slipM.Take(MaxLines).ToList(), slipM.Count, dueM.Take(MaxLines).ToList(), dueM.Count), delivery,
             decisions.Take(MaxDecisions).ToList(), Math.Max(0, decisions.Count - MaxDecisions),
-            nothing ? "No release is in flight and nothing happened in the last seven days, so there is nothing to report." : null);
+            nothing ? "No release is in flight and nothing happened in the last seven days, so there is nothing to report." : null,
+            DataQualityLine(dqNeeds, dqNotRun));
+    }
+
+    /// <summary>The one-line footer (REOS-218): says how far to trust the figures. A check that could not run is said, never counted as clean.</summary>
+    public static string DataQualityLine(int needsAction, int notChecked)
+    {
+        var head = needsAction == 0 ? "Data quality: no findings need action." : $"Data quality: {needsAction} {(needsAction == 1 ? "finding needs" : "findings need")} action, so some figures above may be incomplete or out of date.";
+        return notChecked == 0 ? head : head + $" {notChecked} {(notChecked == 1 ? "check" : "checks")} could not run.";
     }
 
     private async Task<DigestDelivery> DeliveryAsync(DigestScope scope, DateTime now, CancellationToken ct)

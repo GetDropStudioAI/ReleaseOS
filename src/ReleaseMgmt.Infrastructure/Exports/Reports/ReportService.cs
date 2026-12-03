@@ -1,5 +1,6 @@
 using System.Globalization;
 using Microsoft.EntityFrameworkCore;
+using ReleaseMgmt.Domain.Common;
 using ReleaseMgmt.Domain.Entities;
 using ReleaseMgmt.Domain.Services;
 using ReleaseMgmt.Infrastructure.Persistence;
@@ -33,9 +34,9 @@ public sealed record ReportBuild(ReportModel? Model, int Status = 200, string? G
 /// (they need the request's window and workspace scope, which the API resolves).
 /// </summary>
 public sealed class ReportService(IDbContextFactory<ReleaseDbContext> dbf, TimeProvider time, CalendarService calendar, GateBoardService gateBoard, MilestoneService milestones,
-    ApprovalQueueService approvals, DeploymentService deployments, ChangeRequestService changes, IModuleGate modules)
+    ApprovalQueueService approvals, DeploymentService deployments, ChangeRequestService changes, IModuleGate modules, DataQualityService dataQuality)
 {
-    public const string Portfolio = "portfolio", ReleaseSummary = "release-summary", Gates = "gates", Milestones = "milestones", Approvals = "approvals", Deployments = "deployments", CabChanges = "cab-changes";
+    public const string Portfolio = "portfolio", ReleaseSummary = "release-summary", Gates = "gates", Milestones = "milestones", Approvals = "approvals", Deployments = "deployments", CabChanges = "cab-changes", DataQuality = "data-quality";
 
     private static readonly CultureInfo Inv = CultureInfo.InvariantCulture;
     private static readonly string[] CalendarStatuses = ["Planning", "Gated", "Executing", "Complete", "Aborted"];
@@ -49,6 +50,7 @@ public sealed class ReportService(IDbContextFactory<ReleaseDbContext> dbf, TimeP
         new(Milestones, "Milestones", null, [("milestones", "Milestones")]),
         new(Approvals, "Approvals", null, [("approvals", "Waiting for your decision")]),
         new(Deployments, "Deployments", null, [("deployments", "Deployments")]),
+        new(DataQuality, "Data quality", null, [("findings", "Findings"), ("muted", "Muted findings"), ("not-evaluated", "Checks that could not run"), ("rules", "Rules and thresholds")]),
         new(CabChanges, "CAB change requests", ModuleKeys.Cab, [("changes", "Change requests")]),
     ];
 
@@ -81,6 +83,7 @@ public sealed class ReportService(IDbContextFactory<ReleaseDbContext> dbf, TimeP
             Milestones => await MilestonesAsync(r, workspace, by, now, ct),
             Approvals => await ApprovalsAsync(r, workspace, by, now, ct),
             Deployments => await DeploymentsAsync(r, workspace, by, now, ct),
+            DataQuality => await DataQualityAsync(r, workspace, by, now, ct),
             CabChanges => await CabAsync(r, workspace, by, now, ct),
             _ => ReportBuild.NotFound($"{r.Key} is not a report"),
         };
@@ -91,6 +94,30 @@ public sealed class ReportService(IDbContextFactory<ReleaseDbContext> dbf, TimeP
 
     private static ReportTotal T(string label, long v) => new(label, v.ToString(Inv));
     private static string Word(string? s) => Words(s);
+
+    // ---- data quality (REOS-218) ----------------------------------------------------------------------------------------------------------
+
+    private async Task<ReportBuild> DataQualityAsync(ReportRequest r, string ws, string by, DateTime now, CancellationToken ct)
+    {
+        string? role;
+        await using (var db = await dbf.CreateDbContextAsync(ct)) role = await Memberships.RoleOf(db, r.UserId, ct);
+        var admin = role is Roles.RTE or Roles.ReleaseManager;   // the same scope as the screen: connector findings are for the people who administer connectors
+        var p = await dataQuality.GetAsync(admin, ct);
+        var info = FindCore(DataQuality)!;
+        var filters = new List<ReportFilter> { new("As of (UTC)", p.AsOf), new("Scope", admin ? "All rules" : "Rules that do not need connector access") };
+        var findings = new ReportSection("findings", "Findings", Cols("Severity", "Rule", "Group", "Subject", "Detail", "Who can fix it", "Address"),
+            [.. p.Findings.Select(f => new[] { f.SeverityWord, p.Rules.First(x => x.Key == f.RuleKey).Name, f.Group, f.Subject, f.Detail, f.WhoCanFix, f.Path })],
+            [T("Needs action", p.NeedsAction), T("Worth a look", p.WorthALook), T("Muted", p.MutedCount)],
+            CountChart("Findings by group", "Number of open findings in each group", p.Findings.Select(f => f.Group), "findings"));
+        var muted = new ReportSection("muted", "Muted findings", Cols("Severity", "Rule", "Subject", "Reason", "Muted by", "Muted at (UTC)", "Ends at (UTC)"),
+            [.. p.Muted.Select(f => new[] { f.SeverityWord, p.Rules.First(x => x.Key == f.RuleKey).Name, f.Subject, f.Mute!.Reason, f.Mute.MutedBy, f.Mute.MutedAt, f.Mute.ExpiresAt })],
+            [T("Muted", p.MutedCount)], Note: p.MuteProblem is null ? "Muted findings are counted here and stay listed until the mute ends." : "The mutes file could not be read, so no mute is applied: " + p.MuteProblem);
+        var not = new ReportSection("not-evaluated", "Checks that could not run", Cols("Rule", "Why it could not be checked"), [.. p.NotEvaluated.Select(n => new[] { n.RuleName, n.Reason })], [T("Not checked", p.NotEvaluated.Count)],
+            Note: "A check that cannot run is not a pass: nothing is claimed about it.");
+        var rules = new ReportSection("rules", "Rules and thresholds", Cols("Rule", "Group", "Severity", "Threshold", "What it means", "Who can fix it"),
+            [.. p.Rules.Select(x => new[] { x.Name, x.Group, DataQualitySeverity.Word(x.Severity), x.Threshold, x.Explanation, x.WhoCanFix })], [T("Rules", p.Rules.Count)]);
+        return Ok(info, ws, by, now, filters, findings, muted, not, rules);
+    }
 
     // ---- portfolio and calendar ---------------------------------------------------------------------------------------------------------
 

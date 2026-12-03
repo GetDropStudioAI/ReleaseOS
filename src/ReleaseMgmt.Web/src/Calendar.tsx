@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react'
-import { ChevronLeft, ChevronRight, Download, Plus } from 'lucide-react'
+import { ChevronLeft, ChevronRight, Plus } from 'lucide-react'
 import { ApiError, get, getStream, type Me, type StreamRow } from './api'
 import { buildPath, ROOT, type Route } from './route'
 import { CalendarSubscribe } from './CalendarSubscribe'
@@ -17,7 +17,7 @@ import { browserZone } from './shell/clock'
 import { serverNow } from './time'
 import { ChangeCalendarOverlay } from './cab/ConflictPanels'   // REOS-180: the CAB module's changes and blackout days; renders nothing while the module is off
 import { meetingStatusWord, meetingTone } from './cab/workbenchLogic'
-import { Button, DataTable, EmptyState, ErrorState, FilterSelect, LoadingState, Notice, PageHeading, Panel, PropertyList, StatusChip, TabPanel, Tabs, TimeRange, TwoLine, type Column } from './ui'
+import { Button, DataTable, EmptyState, ErrorState, ExportMenu, FilterSelect, LoadingState, Notice, PageHeading, Panel, PropertyList, StatusChip, TabPanel, Tabs, TimeRange, TwoLine, type Column } from './ui'
 
 /**
  * Screen "Portfolio & calendar" (REOS-96, REOS-134, REOS-51 underneath; docs/UI.md, docs/proposals/redesign-mapping.md). Tabs: Week calendar (the designed one), Month, Timeline and
@@ -196,6 +196,12 @@ export function Calendar({ onOpen, onPlan, trainId: current }: { me: Me; onOpen?
   const dayFull = (day: string) => new Date(parseDay(day)).toLocaleDateString('en-GB', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric', timeZone: 'UTC' })
   const dow = (day: string) => new Date(parseDay(day)).toLocaleDateString('en-GB', { weekday: 'short', timeZone: 'UTC' })
 
+  // REOS-213: the export carries the period shown and the filters set (the Release list tab has no period: it exports the six months either side of today)
+  const portfolioQuery = useMemo(() => ({
+    from: tab === 'list' ? addDays(today, -182) : first, to: tab === 'list' ? addDays(today, 182) : last,
+    releaseTypeId: filters.type === 'all' ? undefined : filters.type, segment: tab !== 'list' && filters.segment !== 'all' ? filters.segment : undefined,
+    status: filters.status === 'all' ? undefined : filters.status, risk: filters.risk === 'all' ? undefined : filters.risk,
+  }), [tab, today, first, last, filters])
   const exportCalendar = () => { const el = document.getElementById('subscribe'); el?.scrollIntoView({ block: 'start' }); el?.focus() }
   const title = tab === 'timeline' ? `${dayLabel(first)} – ${dayLabel(last)} ${last.slice(0, 4)}` : rangeTitle(focus, mode)
   const unit = tab === 'month' ? 'month' : tab === 'timeline' ? '4 weeks' : 'week'
@@ -216,7 +222,7 @@ export function Calendar({ onOpen, onPlan, trainId: current }: { me: Me; onOpen?
   return (
     <div className="os-page">
       <PageHeading trail={['Workspace', 'Portfolio & calendar']} title="Release portfolio" description="Coordinate release windows, freezes and milestones in one shared plan."
-        actions={<><Button icon={Download} onClick={exportCalendar}>Export calendar</Button>{onPlan && <Button variant="primary" icon={Plus} onClick={onPlan}>Plan release</Button>}</>} />
+        actions={<><ExportMenu report="portfolio" name="the portfolio" query={portfolioQuery} extras={[{ id: 'ics', label: 'Calendar feed (ICS): subscribe…', run: async () => exportCalendar() }]} />{onPlan && <Button variant="primary" icon={Plus} onClick={onPlan}>Plan release</Button>}</>} />
 
       <div className="os-cal-toolbar">
         <Tabs label="Portfolio views" group="portfolio" value={tab} onChange={id => setTab(id as TabId)}

@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react'
 import { get } from '../api'
 import {
-  Button, DataTable, EmptyState, ErrorState, LoadingState, MetricCard, NoPermissionState, PageHeading, Panel, StatusChip, TabPanel, Tabs, TwoLine, type Column,
+  Button, DataTable, EmptyState, ErrorState, ExportMenu, LoadingState, MetricCard, NoPermissionState, PageHeading, Panel, StatusChip, TabPanel, Tabs, TwoLine, type Column,
 } from '../ui'
 import { KIND, dueText, getApprovals, type ApprovalItem, type ApprovalQueue } from './approvalsApi.ts'
 import { EXCEPTION_KINDS, countdown, dueWithinHour, itemKey, overdueCount, shortRef } from './approvalsLogic.ts'
@@ -62,7 +62,7 @@ export function Approvals({ refreshKey, onOpen, onViewAudit, canAudit = false }:
     <div className="os-page">
       <PageHeading trail={['Workspace', 'Approvals']} title="Approvals"
         description="Make accountable release decisions with evidence, and a complete decision trail."
-        actions={<Button variant="primary" disabled={items.length === 0} onClick={() => { setTab('pending'); setSelected(items[0] ? itemKey(items[0]) : null); requestAnimationFrame(() => paneRef.current?.querySelector<HTMLElement>('button, a, textarea, input')?.focus()) }}>Review queue</Button>} />
+        actions={<><ExportMenu report="approvals" name="the approval queue" query={{ tab: tab === 'exceptions' ? 'exceptions' : 'pending' }} /><Button variant="primary" disabled={items.length === 0} onClick={() => { setTab('pending'); setSelected(items[0] ? itemKey(items[0]) : null); requestAnimationFrame(() => paneRef.current?.querySelector<HTMLElement>('button, a, textarea, input')?.focus()) }}>Review queue</Button></>} />
       {error && <ErrorState what="The approval queue" message={error} onRetry={loadQueue} />}
 
       <div className="ap-metrics">

@@ -292,6 +292,7 @@ api.MapAi();   // REOS-183
 api.MapRuntimeSettings();   // REOS-212: PDF licence and AI credentials from the app (Admin only)
 api.MapReleaseDrafts();   // REOS-188: behind RequireModule("ai")
 api.MapAiRisk();   // REOS-187: the explainable release risk score, behind RequireModule("ai")
+api.MapAiSummary();   // REOS-189: the readiness and gate-evidence summary, behind RequireModule("ai")
 api.MapCab(); api.MapCabConflicts();   // REOS-180 conflicts, same guard; REOS-175/177: behind RequireModule("cab")
 api.MapTemplates();   // REOS-38
 api.MapTrainCreation();   // REOS-80

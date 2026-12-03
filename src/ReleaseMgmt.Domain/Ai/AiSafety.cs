@@ -28,6 +28,8 @@ public static class AiSources
     public const string AiActions = "ai-actions";
     /// <summary>REOS-187: the computed release risk score and its factor list (read through <c>IReleaseRisk</c>, never from the tables).</summary>
     public const string RiskScore = "risk-score";
+    /// <summary>REOS-189: the readiness and gate-evidence claims of one release (read through <c>IReadinessSummary</c>, never from the tables).</summary>
+    public const string ReadinessSummary = "readiness-summary";
 }
 
 /// <summary>
@@ -44,6 +46,7 @@ public static class AiReadPolicy
         [AiSources.Analytics] = Roles.All, [AiSources.Comms] = Roles.All, [AiSources.Tickets] = Roles.All,
         [AiSources.AuditLog] = AuditReaders, [AiSources.AiActions] = AuditReaders,
         [AiSources.RiskScore] = Roles.All,   // REOS-187: the score and its factors are shown to everyone who can read the release
+        [AiSources.ReadinessSummary] = Roles.All,   // REOS-189: the same rows every role reads on the release page (asking for the wording is limited to the audit roles by the endpoint)
     };
 
     public static IReadOnlyCollection<string> Sources => BySource.Keys;

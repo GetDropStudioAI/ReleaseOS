@@ -317,6 +317,9 @@ public class EndpointRoleMatrixTests
         GET /api/v1/ai/risk/releases/{id}/computation            AuditRead
         POST /api/v1/ai/risk/releases/{id}:explain               AuditRead
         GET /api/v1/ai/risk/accuracy                             AuditRead
+        GET /api/v1/ai/summary/releases/{id}                     Read
+        POST /api/v1/ai/summary/releases/{id}:narrate            AuditRead
+        POST /api/v1/ai/summary:batch                            AuditRead
         GET /api/v1/cab/changes                                  Read
         GET /api/v1/cab/meetings/proposals                       Read
         POST /api/v1/cab/meetings/{id}:respond                   Read

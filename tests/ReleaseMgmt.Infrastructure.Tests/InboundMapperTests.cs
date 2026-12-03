@@ -120,4 +120,43 @@ public class InboundMapperTests
         var withCtl = Action(InboundMapper.Map(InboundSources.ArgoCD, "x", "{\"app\":\"a\\u0007b\",\"environment\":\"e\",\"phase\":\"Running\",\"operationId\":\"o\"}"));
         Assert.DoesNotContain(withCtl.Deployment!.ExternalId!, c => char.IsControl(c));
     }
+    // ---- Jira (REOS-168) ----
+
+    private static string JiraBody(string ev, string key = "PAY-12", string? status = "In Progress") =>
+        "{\"timestamp\":1764676800000,\"webhookEvent\":\"" + ev + "\",\"issue\":{\"id\":\"10001\",\"key\":\"" + key + "\",\"fields\":{"
+        + (status is null ? "" : "\"status\":{\"name\":\"" + status + "\"},") + "\"summary\":\"Customer John Smith card\"}}}";
+
+    [Theory]
+    [InlineData("jira:issue_updated")]
+    [InlineData("jira:issue_created")]
+    public void Jira_issue_events_map_to_the_issue_key_and_status_only(string ev)
+    {
+        var m = Assert.IsType<InboundJiraIssueStatus>(InboundMapper.Map(InboundSources.Jira, ev, JiraBody(ev)));
+        Assert.Equal("PAY-12", m.IssueKey);
+        Assert.Equal("In Progress", m.Status);
+    }
+
+    [Theory]
+    [InlineData("comment_created")]
+    [InlineData("jira:version_released")]
+    [InlineData("unknown")]
+    public void Other_Jira_events_are_ignored_not_failed(string ev) =>
+        Assert.IsType<InboundIgnored>(InboundMapper.Map(InboundSources.Jira, ev, JiraBody(ev)));
+
+    [Fact]
+    public void A_Jira_event_without_a_status_is_ignored_and_one_without_a_valid_key_or_with_an_implausible_status_is_invalid()
+    {
+        Assert.IsType<InboundIgnored>(InboundMapper.Map(InboundSources.Jira, "jira:issue_updated", JiraBody("jira:issue_updated", status: null)));
+        Assert.IsType<InboundInvalid>(InboundMapper.Map(InboundSources.Jira, "jira:issue_updated", JiraBody("jira:issue_updated", key: "nonsense")));
+        Assert.IsType<InboundInvalid>(InboundMapper.Map(InboundSources.Jira, "jira:issue_updated", JiraBody("jira:issue_updated", status: new string('x', 101))));
+        Assert.IsType<InboundInvalid>(InboundMapper.Map(InboundSources.Jira, "jira:issue_updated", "not json"));
+    }
+
+    [Theory]
+    [InlineData("""{"webhookEvent":"jira:issue_updated"}""", "jira:issue_updated")]
+    [InlineData("""{"webhookEvent":"has space"}""", "unknown")]
+    [InlineData("""{"x":1}""", "unknown")]
+    [InlineData("nope", "unknown")]
+    public void The_Jira_event_type_comes_from_the_body_and_is_plain_or_unknown(string body, string expected) =>
+        Assert.Equal(expected, InboundMapper.JiraEventType(body));
 }

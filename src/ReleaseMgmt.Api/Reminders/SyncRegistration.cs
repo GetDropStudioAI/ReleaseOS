@@ -55,6 +55,13 @@ public static class SyncRegistration
         services.AddSingleton<IConnectorFactory>(sp => new ConnectorFactory(sp.GetRequiredService<IHttpClientFactory>(), sp.GetRequiredService<ICredentialStore>(), options,
             sp.GetRequiredService<TimeProvider>(), sp.GetRequiredService<IHostEnvironment>(), sp.GetRequiredService<IConfiguration>(), sp.GetRequiredService<OutboundAddressPolicy>().IsBlocked));
         services.AddSingleton<SyncCycleWriter>();
+        // REOS-168 (D61): Jira write-back (opt-in, approval by default), its OAuth 3LO client, the worker that sends it, and the inbound push of issue statuses.
+        services.AddSingleton<JiraOAuth>();
+        services.AddSingleton<IJiraWriterFactory>(sp => new JiraWriterFactory(sp.GetRequiredService<IHttpClientFactory>(), sp.GetRequiredService<ICredentialStore>(), options, sp.GetRequiredService<TimeProvider>(),
+            sp.GetRequiredService<IHostEnvironment>(), sp.GetRequiredService<IConfiguration>(), sp.GetRequiredService<JiraOAuth>(), sp.GetRequiredService<OutboundAddressPolicy>().IsBlocked));
+        services.AddSingleton<JiraWritebackService>();
+        services.AddHostedService<JiraWritebackWorker>();
+        services.AddSingleton<JiraInboundSync>();
         services.AddSingleton<SyncPollerService>();
         services.AddHostedService(sp => sp.GetRequiredService<SyncPollerService>());
         services.AddSingleton<SyncWatchdogService>();

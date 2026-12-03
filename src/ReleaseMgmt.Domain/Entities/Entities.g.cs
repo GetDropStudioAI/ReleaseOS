@@ -1387,3 +1387,42 @@ public class InboundWebhookDeliveries
     public DateTime? ProcessedAt { get; set; }
     public int Version { get; set; } = 1;
 }
+
+public class JiraWritebackSettings
+{
+    public string WorkspaceId { get; set; } = "";
+    public bool WriteEnabled { get; set; } = false;
+    public bool RequireApproval { get; set; } = true;
+    public bool WriteStatus { get; set; } = true;
+    public bool WriteFixVersion { get; set; } = true;
+    public bool WriteComment { get; set; } = true;
+    public DateTime? EnabledAt { get; set; }
+    public string? EnabledByUserId { get; set; }
+    public string? LastChangedByUserId { get; set; }
+    public DateTime? LastChangedAt { get; set; }
+    public int Version { get; set; } = 1;
+}
+
+public class JiraWritebacks
+{
+    public string Id { get; set; } = Ids.New();
+    public string WorkspaceId { get; set; } = "default";
+    public string ReleaseTrainId { get; set; } = "";
+    public string IssueKey { get; set; } = "";
+    public string Kind { get; set; } = "";
+    public string DesiredValue { get; set; } = "";
+    public string DesiredHash { get; set; } = "";
+    public string? AppliedHash { get; set; }
+    public string? RemoteId { get; set; }
+    public string Status { get; set; } = "";
+    public string? ApprovedByUserId { get; set; }
+    public DateTime? ApprovedAt { get; set; }
+    public int AttemptCount { get; set; } = 0;
+    public DateTime? NextAttemptAt { get; set; }
+    public string? LastError { get; set; }
+    public DateTime CreatedAt { get; set; }
+    public DateTime? AppliedAt { get; set; }
+    public string? LastChangedByUserId { get; set; }
+    public DateTime? LastChangedAt { get; set; }
+    public int Version { get; set; } = 1;
+}

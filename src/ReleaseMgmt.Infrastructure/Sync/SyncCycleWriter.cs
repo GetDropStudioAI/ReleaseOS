@@ -21,26 +21,7 @@ public sealed class SyncCycleWriter(IDbContextFactory<ReleaseDbContext> dbf, Tim
         var result = await RunAsync<bool>(async db =>
         {
             var now = Now;
-            var ids = updates.Select(u => u.LinkId).ToList();
-            var links = await db.Set<ExternalLinks>().Where(l => ids.Contains(l.Id)).ToDictionaryAsync(l => l.Id, ct);
-            foreach (var u in updates)
-            {
-                if (!links.TryGetValue(u.LinkId, out var l)) continue;
-                var before = new { l.SyncState, l.LastSyncedStatus, l.ExpectedStatus };
-                var changed = false;
-                if (u.SyncState is not null && l.SyncState != u.SyncState) { l.SyncState = u.SyncState; changed = true; }
-                if (u.SyncedAt is DateTime at)
-                {
-                    l.LastSyncedAt = at;
-                    if (l.LastSyncedStatus != u.LastSyncedStatus) { l.LastSyncedStatus = u.LastSyncedStatus; changed = true; }
-                }
-                if (u.SyncedAt is not null && l.ExpectedStatus != u.ExpectedStatus) { l.ExpectedStatus = u.ExpectedStatus; changed = true; }
-                if (changed)
-                {
-                    l.Version++;
-                    Audit(db, null, l.ReleaseTrainId, "ExternalLink", l.Id, "Synced", before, new { l.SyncState, l.LastSyncedStatus, l.ExpectedStatus });
-                }
-            }
+            await ApplyLinksAsync(db, updates, ct);
 
             var s = await db.Set<ConnectorState>().SingleOrDefaultAsync(x => x.SourceSystem == source, ct);
             if (s is not null)
@@ -54,6 +35,45 @@ public sealed class SyncCycleWriter(IDbContextFactory<ReleaseDbContext> dbf, Tim
             return ServiceResult<bool>.Ok(true);
         }, ct);
         if (!result.IsOk) throw new InvalidOperationException("Could not record the sync cycle: " + (result.Failures.Count > 0 ? result.Failures[0].Message : result.Missing));
+    }
+
+    /// <summary>
+    /// REOS-168: the same link write for one event pushed by Jira's webhook, with none of the cycle bookkeeping: a webhook is not a poll, so it must not move LastCycleCompletedAt or reset
+    /// ConsecutiveFailures (a stalled poller has to stay visible to the watchdog). Audited like a cycle's change (actor = system).
+    /// </summary>
+    public async Task ApplyLinkUpdatesAsync(IReadOnlyList<LinkUpdate> updates, CancellationToken ct)
+    {
+        var result = await RunAsync<bool>(async db =>
+        {
+            await ApplyLinksAsync(db, updates, ct);
+            await db.SaveChangesAsync(ct);
+            return ServiceResult<bool>.Ok(true);
+        }, ct);
+        if (!result.IsOk) throw new InvalidOperationException("Could not record the pushed link update: " + (result.Failures.Count > 0 ? result.Failures[0].Message : result.Missing));
+    }
+
+    private async Task ApplyLinksAsync(ReleaseDbContext db, IReadOnlyList<LinkUpdate> updates, CancellationToken ct)
+    {
+        var ids = updates.Select(u => u.LinkId).ToList();
+        var links = await db.Set<ExternalLinks>().Where(l => ids.Contains(l.Id)).ToDictionaryAsync(l => l.Id, ct);
+        foreach (var u in updates)
+        {
+            if (!links.TryGetValue(u.LinkId, out var l)) continue;
+            var before = new { l.SyncState, l.LastSyncedStatus, l.ExpectedStatus };
+            var changed = false;
+            if (u.SyncState is not null && l.SyncState != u.SyncState) { l.SyncState = u.SyncState; changed = true; }
+            if (u.SyncedAt is DateTime at)
+            {
+                l.LastSyncedAt = at;
+                if (l.LastSyncedStatus != u.LastSyncedStatus) { l.LastSyncedStatus = u.LastSyncedStatus; changed = true; }
+            }
+            if (u.SyncedAt is not null && l.ExpectedStatus != u.ExpectedStatus) { l.ExpectedStatus = u.ExpectedStatus; changed = true; }
+            if (changed)
+            {
+                l.Version++;
+                Audit(db, null, l.ReleaseTrainId, "ExternalLink", l.Id, "Synced", before, new { l.SyncState, l.LastSyncedStatus, l.ExpectedStatus });
+            }
+        }
     }
 
     /// <summary>Creates the ConnectorState row from <c>Connectors:{source}:BaseUrl</c> when there is none, so a configured connector starts without an admin visit.</summary>

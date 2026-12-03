@@ -543,6 +543,56 @@ after21 = shape(t21)
 check({k: v for k, v in after21.items() if k in before21} == before21, "021: no existing table, index or trigger changes")
 # <<< UPGRADE 021 <<<
 
+# >>> UPGRADE 022 (REOS-168): JiraWritebackSettings and JiraWritebacks are new and EMPTY (write-back is off), InboundWebhookEndpoints is rebuilt to accept Jira without losing a row, nothing else changes >>>
+t22 = baseline_db()
+for s in SCRIPTS:
+    t22.executescript(s.read_text())
+    if s.name.startswith("021_"):
+        t22.executescript("""
+        INSERT INTO InboundWebhookEndpoints (Id, Name, Source, CreatedByUserId, CreatedAt, SecretVersion) VALUES ('e1', 'GitHub', 'GitHub', 'u1', '2026-11-29T00:00:00Z', 3);
+        INSERT INTO InboundWebhookDeliveries (Id, EndpointId, SenderDeliveryId, EventType, BodySha256, BodyBytes, Status, ProcessedAt, ReceivedAt) VALUES ('d1', 'e1', 'g-1', 'ping', '%s', 1, 'Ignored', '2026-11-29T00:00:00Z', '2026-11-29T00:00:00Z');
+        """ % ("a" * 64))
+        before22 = shape(t22)
+        rows22 = {t: t22.execute(f"SELECT COUNT(*) FROM {t}").fetchone()[0] for t in ("Users", "ReleaseTrains", "AuditEvents", "SyncAlerts", "InboundWebhookEndpoints", "InboundWebhookDeliveries")}
+check(all(t22.execute(f"SELECT COUNT(*) FROM {t}").fetchone() == (0,) for t in ("JiraWritebackSettings", "JiraWritebacks")), "022: the Jira write-back tables start empty (no settings row = write-back is off)")
+check({t: t22.execute(f"SELECT COUNT(*) FROM {t}").fetchone()[0] for t in rows22} == rows22, "022: existing rows are untouched, the rebuilt endpoint table keeps its row")
+check(t22.execute("SELECT Id, Source, SecretVersion FROM InboundWebhookEndpoints").fetchall() == [("e1", "GitHub", 3)], "022: the rebuilt endpoint keeps its values")
+check(t22.execute("SELECT COUNT(*) FROM sqlite_master WHERE type='trigger' AND (name LIKE 'trg_Ws_JiraWriteback%' OR name LIKE 'trg_Jira_%')").fetchone() == (8,), "022: the eight Jira write-back triggers exist")
+t22.execute("PRAGMA foreign_keys=ON")
+t22.execute("INSERT INTO InboundWebhookEndpoints (Id, Name, Source, CreatedByUserId, CreatedAt) VALUES ('e2', 'Jira', 'Jira', 'u1', '2026-12-02T00:00:00Z')")
+check(t22.execute("SELECT Source FROM InboundWebhookEndpoints WHERE Id = 'e2'").fetchone() == ("Jira",), "022: an endpoint can now have the Jira source")
+for sql, want, label in [
+    ("INSERT INTO InboundWebhookEndpoints (Id, Name, Source, CreatedByUserId, CreatedAt) VALUES ('e3', 'X', 'Bitbucket', 'u1', '2026-12-02T00:00:00Z')", "CHECK", "022: another source is still refused"),
+    ("UPDATE InboundWebhookEndpoints SET WorkspaceId = 'other' WHERE Id = 'e1'", "another workspace", "022: the rebuilt table keeps its workspace trigger"),
+    ("INSERT INTO InboundWebhookDeliveries (Id, EndpointId, SenderDeliveryId, EventType, BodySha256, BodyBytes, Status, ProcessedAt, ReceivedAt) VALUES ('d9', 'nope', 'g-9', 'ping', '%s', 1, 'Ignored', '2026-11-29T00:00:00Z', '2026-11-29T00:00:00Z')" % ("c" * 64), "FOREIGN KEY", "022: a delivery still needs its endpoint"),
+]:
+    try:
+        t22.execute(sql); check(False, label)
+    except sqlite3.IntegrityError as e:
+        check(want in str(e), label)
+WB = "INSERT INTO JiraWritebacks (Id, ReleaseTrainId, IssueKey, Kind, DesiredValue, DesiredHash, Status, ApprovedAt, ApprovedByUserId, AppliedHash, AppliedAt, CreatedAt) VALUES (%s)"
+H = "'%s'" % ("a" * 64)
+for sql, want, label in [
+    (WB % f"'w1', 'r1', 'PAY-1', 'Comment', 'hello', {H}, 'Pending', NULL, NULL, NULL, NULL, '2026-12-02T00:00:00Z'", None, "022: with no settings row a write-back can be queued (Pending)"),
+    ("UPDATE JiraWritebacks SET Status = 'Approved', ApprovedAt = '2026-12-02T00:01:00Z', ApprovedByUserId = 'u1' WHERE Id = 'w1'", None, "022: a person approves it"),
+    ("UPDATE JiraWritebacks SET Status = 'Applied', AppliedHash = '%s', AppliedAt = '2026-12-02T00:02:00Z' WHERE Id = 'w1'" % ("a" * 64), "switched off", "022: nothing is applied while write-back is off (no settings row)"),
+    ("UPDATE JiraWritebacks SET IssueKey = 'PAY-2' WHERE Id = 'w1'", "keeps its release", "022: a write-back keeps its issue"),
+    (WB % f"'w2', 'r1', 'PAY-1', 'Comment', 'again', {H}, 'Pending', NULL, NULL, NULL, NULL, '2026-12-02T00:00:00Z'", "UNIQUE", "022: one write-back per release, issue and kind"),
+    ("INSERT INTO JiraWritebackSettings (WorkspaceId, WriteEnabled) VALUES ('default', 1)", "CHECK", "022: switching write-back on records who and when"),
+    ("INSERT INTO JiraWritebackSettings (WorkspaceId, WriteEnabled, EnabledAt, EnabledByUserId) VALUES ('default', 1, '2026-12-02T00:03:00Z', 'u1')", None, "022: an administrator switches write-back on (approval stays required)"),
+    (WB % f"'w3', 'r1', 'PAY-3', 'Status', 'Gated', {H}, 'Approved', '2026-12-02T00:00:00Z', NULL, NULL, NULL, '2026-12-02T00:00:00Z'", "requires a person to approve", "022: with approval required a write-back cannot start approved without a person"),
+    ("UPDATE JiraWritebacks SET Status = 'Applied', AppliedHash = '%s', AppliedAt = '2026-12-02T00:04:00Z' WHERE Id = 'w1'" % ("a" * 64), None, "022: an approved write-back is applied once write-back is on"),
+    ("UPDATE JiraWritebacks SET Status = 'Pending', ApprovedAt = NULL, ApprovedByUserId = NULL WHERE Id = 'w1'", None, "022: a later desired value starts Pending again"),
+    ("UPDATE JiraWritebacks SET Status = 'Applied', AppliedHash = '%s', AppliedAt = '2026-12-02T00:05:00Z', ApprovedAt = '2026-12-02T00:05:00Z', ApprovedByUserId = 'u1' WHERE Id = 'w1'" % ("a" * 64), "only after it was approved", "022: a write-back is applied only from Approved"),
+]:
+    try:
+        t22.execute(sql); check(want is None, label)
+    except sqlite3.IntegrityError as e:
+        check(want is not None and want in str(e), label)
+after22 = shape(t22)
+untouched22 = {k: v for k, v in after22.items() if k in before22 and k[1] != "InboundWebhookEndpoints" and v[0] != "InboundWebhookEndpoints"}
+check(untouched22 == {k: v for k, v in before22.items() if k in untouched22}, "022: no other existing table, index or trigger changes")
+# <<< UPGRADE 022 <<<
 again = baseline_db()
 for s in SCRIPTS:
     again.executescript(s.read_text())

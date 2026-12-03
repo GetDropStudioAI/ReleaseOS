@@ -103,6 +103,8 @@ public static class ModelMap
         b.Entity<CabMeetingSeries>(e => { e.ToTable("CabMeetingSeries"); e.HasKey(e => e.Id);  });
         b.Entity<InboundWebhookEndpoints>(e => { e.ToTable("InboundWebhookEndpoints"); e.HasKey(e => e.Id);  });
         b.Entity<InboundWebhookDeliveries>(e => { e.ToTable("InboundWebhookDeliveries"); e.HasKey(e => e.Id);  });
+        b.Entity<JiraWritebackSettings>(e => { e.ToTable("JiraWritebackSettings"); e.HasKey(e => e.WorkspaceId);  });
+        b.Entity<JiraWritebacks>(e => { e.ToTable("JiraWritebacks"); e.HasKey(e => e.Id);  });
 
         // Foreign keys (from REFERENCES): let EF order dependent inserts and deletes
         b.Entity<WorkspaceMembers>().HasOne<Workspaces>().WithMany().HasForeignKey(e => e.WorkspaceId).HasPrincipalKey(p => p.Id).OnDelete(DeleteBehavior.NoAction);
@@ -350,5 +352,12 @@ public static class ModelMap
         b.Entity<InboundWebhookEndpoints>().HasOne<Users>().WithMany().HasForeignKey(e => e.LastChangedByUserId).HasPrincipalKey(p => p.Id).OnDelete(DeleteBehavior.NoAction);
         b.Entity<InboundWebhookDeliveries>().HasOne<InboundWebhookEndpoints>().WithMany().HasForeignKey(e => e.EndpointId).HasPrincipalKey(p => p.Id).OnDelete(DeleteBehavior.NoAction);
         b.Entity<InboundWebhookDeliveries>().HasOne<Workspaces>().WithMany().HasForeignKey(e => e.WorkspaceId).HasPrincipalKey(p => p.Id).OnDelete(DeleteBehavior.NoAction);
+        b.Entity<JiraWritebackSettings>().HasOne<Workspaces>().WithMany().HasForeignKey(e => e.WorkspaceId).HasPrincipalKey(p => p.Id).OnDelete(DeleteBehavior.NoAction);
+        b.Entity<JiraWritebackSettings>().HasOne<Users>().WithMany().HasForeignKey(e => e.EnabledByUserId).HasPrincipalKey(p => p.Id).OnDelete(DeleteBehavior.NoAction);
+        b.Entity<JiraWritebackSettings>().HasOne<Users>().WithMany().HasForeignKey(e => e.LastChangedByUserId).HasPrincipalKey(p => p.Id).OnDelete(DeleteBehavior.NoAction);
+        b.Entity<JiraWritebacks>().HasOne<Workspaces>().WithMany().HasForeignKey(e => e.WorkspaceId).HasPrincipalKey(p => p.Id).OnDelete(DeleteBehavior.NoAction);
+        b.Entity<JiraWritebacks>().HasOne<ReleaseTrains>().WithMany().HasForeignKey(e => e.ReleaseTrainId).HasPrincipalKey(p => p.Id).OnDelete(DeleteBehavior.NoAction);
+        b.Entity<JiraWritebacks>().HasOne<Users>().WithMany().HasForeignKey(e => e.ApprovedByUserId).HasPrincipalKey(p => p.Id).OnDelete(DeleteBehavior.NoAction);
+        b.Entity<JiraWritebacks>().HasOne<Users>().WithMany().HasForeignKey(e => e.LastChangedByUserId).HasPrincipalKey(p => p.Id).OnDelete(DeleteBehavior.NoAction);
     }
 }

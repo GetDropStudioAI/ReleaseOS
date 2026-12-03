@@ -31,7 +31,7 @@ public sealed class DataProtectionCredentialStore(IDataProtectionProvider provid
 
     private string PathFor(string source)
     {
-        if (!ExternalKeys.Sources.Contains(source)) throw new ArgumentException("Unknown source system", nameof(source));
+        if (!ExternalKeys.Sources.Contains(source) && source != ExternalKeys.JiraWriteSlot) throw new ArgumentException("Unknown source system", nameof(source));
         if (Workspace is { } ws && !ws.All(c => char.IsAsciiLetterOrDigit(c) || c == '-')) throw new InvalidOperationException("The workspace id cannot name a folder");
         return Path.Combine(Directory_, source + ".cred");
     }

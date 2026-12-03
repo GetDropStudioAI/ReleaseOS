@@ -313,6 +313,7 @@ api.MapApprovals();   // REOS-113
 api.MapApiTokens();   // REOS-162
 api.MapWebhooks();   // REOS-164
 api.MapInboundWebhookAdmin();   // REOS-166
+api.MapJiraWriteback();   // REOS-168: Jira write-back settings, approval queue, OAuth 3LO
 app.MapInboundReceiver();   // REOS-166: anonymous on purpose, the signature is the credential
 api.MapEmail();   // REOS-167
 ReleaseMgmt.Api.PublicApi.DeploymentsNative.MapPublicApi(app);   // REOS-161 native operations and the OpenAPI document

@@ -2,6 +2,7 @@ using System.Globalization;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using ReleaseMgmt.Domain.Services;
+using ReleaseMgmt.Domain.Sync;
 using ReleaseMgmt.Infrastructure.Services;
 
 namespace ReleaseMgmt.Infrastructure.Webhooks;
@@ -10,6 +11,8 @@ namespace ReleaseMgmt.Infrastructure.Webhooks;
 public abstract record InboundMapping;
 public sealed record InboundIgnored(string Reason) : InboundMapping;
 public sealed record InboundInvalid(string Message) : InboundMapping;
+/// <summary>REOS-168: Jira pushed an issue's status; the receiver gives it to <c>JiraInboundSync</c>, which updates the issue's ExternalLinks like a poll would.</summary>
+public sealed record InboundJiraIssueStatus(string IssueKey, string Status) : InboundMapping;
 /// <summary><see cref="Deployment"/> (when set) goes to <c>DeploymentService.UpsertAsync</c>; <see cref="Events"/> (when any) go to <c>AddEventsAsync</c> for <see cref="EventsFor"/>. Exactly the two calls the ingest API makes (parity).</summary>
 public sealed record InboundDeploymentAction(IngestDeployment? Deployment, string? EventsFor, IReadOnlyList<IngestEvent> Events, string Summary) : InboundMapping;
 
@@ -37,6 +40,7 @@ public static class InboundMapper
                 InboundSources.Jenkins => Jenkins(o),
                 InboundSources.ArgoCD => Argo(o),
                 InboundSources.Generic => Generic(o),
+                InboundSources.Jira => Jira(eventType, o),
                 _ => new InboundInvalid($"Unknown source {source}"),
             };
         }
@@ -70,6 +74,32 @@ public static class InboundMapper
     private static string Clean(string s) => new(s.Where(c => !char.IsControl(c)).ToArray());
     private static string Id(string prefix, string rest) => Cut(Clean(prefix + rest), ReleaseModelLimits.MaxExternalId);
     private static string Msg(string s) => Cut(Clean(s), ReleaseModelLimits.MaxEventMessage);
+
+    // ---- Jira Cloud: jira:issue_created, jira:issue_updated (REOS-168) ---------------------------------------------------------------
+
+    /// <summary>The <c>webhookEvent</c> of a Jira body as an event type (the receiver stores it); "unknown" when absent or not plain. Jira has no event header.</summary>
+    public static string JiraEventType(string body)
+    {
+        try
+        {
+            if (JsonNode.Parse(body, nodeOptions: null, documentOptions: new JsonDocumentOptions { MaxDepth = 32 }) is JsonObject o && Text(o["webhookEvent"]) is { } e
+                && e.Length <= 100 && e.All(c => char.IsAsciiLetterOrDigit(c) || c is '.' or '_' or ':' or '-')) return e;
+        }
+        catch (JsonException) { /* the mapper reports it */ }
+        return "unknown";
+    }
+
+    private static InboundMapping Jira(string eventType, JsonObject o)
+    {
+        if (eventType is not ("jira:issue_updated" or "jira:issue_created"))
+            return new InboundIgnored($"the event \"{Cut(Clean(eventType), 40)}\" is not mapped (jira:issue_created and jira:issue_updated are)");
+        var key = Text(At(o, "issue", "key"));
+        if (key is null || !ExternalKeys.IsJiraIssue(key)) return new InboundInvalid("The event has no issue key such as PAY-123");
+        var status = Text(At(o, "issue", "fields", "status", "name"));
+        if (status is null) return new InboundIgnored("the event carries no issue status");
+        if (!ExternalKeys.IsPlausibleState(status)) return new InboundInvalid("The issue's status name is blank, too long or contains control characters");
+        return new InboundJiraIssueStatus(key, status);
+    }
 
     // ---- GitHub: deployment, deployment_status -------------------------------------------------------------------------------------
 

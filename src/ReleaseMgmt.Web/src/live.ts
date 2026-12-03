@@ -66,7 +66,7 @@ export function useLive(enabled: boolean, handlers: Handlers) {
     hub.onreconnected(() => { setState('live'); h.current.onResync(); cabListeners.forEach(fn => fn('')); cabPresenceListeners.forEach(fn => fn()) })
     hub.onclose(() => setState('offline'))
     let stopped = false
-    hub.start().then(() => { if (!stopped) setState('live') }).catch(() => { if (!stopped) setState('offline') })
+    hub.start().then(() => { if (!stopped) { setState('live'); h.current.onModulesChanged?.() } })   // REOS-182: a module switched on or off between the first read and this connection was never pushed to us; read the list once more.catch(() => { if (!stopped) setState('offline') })
     return () => { stopped = true; if (hub.state !== HubConnectionState.Disconnected) void hub.stop() }
   }, [enabled])
 

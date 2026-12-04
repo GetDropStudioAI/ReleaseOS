@@ -1373,4 +1373,39 @@ INSERT INTO TemplateTasks(Id,TemplateId,TemplateGateId,TaskDescription,SequenceO
         Check(db, "INSERT INTO Users(Id,Email,DisplayName,Role,TenantId,IdpIssuer,IdpSubject) VALUES('uz','z@globex.example','Z','Viewer','globex','https://login.example/acme/v2.0','sub-9')", false, "a Globex account created already bound to Acme's identity", null, "cannot be bound to an account of another tenant");
     }
     // <<< UPGRADE 029 <<<
+
+    // >>> UPGRADE 031 (REOS-201): durable job queue, ported from tests/reference/test_schema.py. >>>
+    [Fact]
+    public void Job_queue_rows_never_cross_tenants_and_a_finished_job_stays_finished()
+    {
+        const string TnMove = "cannot move to another tenant";
+        const string Z = "2026-12-04T10:00:00Z";
+        using var db = fx.Fresh();
+        Exec(db, "INSERT INTO Tenants(Id,Name,Slug,CreatedAt) VALUES('acme','Acme','acme',?),('globex','Globex','globex',?)", Now, Now);
+        const string Jb = "INSERT INTO Jobs(Id,Type,Payload,IdempotencyKey,Status,RunAt,AttemptCount,MaxAttempts,LeaseOwner,LeaseExpiresAt,StartedAt,FinishedAt,LastError,CreatedAt,TenantId) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)";
+        object?[] Job(string id, string type, string? key, string status, int attempts, string? owner, string? lease, string? finished, string? error, string tenant) =>
+            [id, type, "{}", key, status, Z, attempts, 5, owner, lease, owner is null ? null : Z, finished, error, Now, tenant];
+        Check(db, Jb, true, "a queued job of Acme", Job("j1", "email.pass", "k1", "Queued", 0, null, null, null, null, "acme"));
+        Check(db, Jb, false, "the same key for the same type twice in a tenant", Job("j2", "email.pass", "k1", "Queued", 0, null, null, null, null, "acme"), "UNIQUE");
+        Check(db, Jb, true, "the same key in another tenant", Job("j2", "email.pass", "k1", "Queued", 0, null, null, null, null, "globex"));
+        Check(db, Jb, true, "the same key for another type", Job("j3", "export.render", "k1", "Queued", 0, null, null, null, null, "acme"));
+        Check(db, Jb, false, "a running job with no lease", Job("j6", "x", null, "Running", 1, null, null, null, null, "acme"), "CHECK");
+        Check(db, Jb, false, "a queued job holding a lease", Job("j6", "x", null, "Queued", 0, "host-a", Z, null, null, "acme"), "CHECK");
+        Check(db, Jb, true, "a running job with its lease", Job("j6", "x", null, "Running", 1, "host-a:1", "2026-12-04T10:05:00Z", null, null, "acme"));
+        Check(db, Jb, false, "a dead letter that says nothing about why", Job("j7", "x", null, "DeadLetter", 5, null, null, Z, null, "acme"), "CHECK");
+        Check(db, Jb, true, "a dead letter with its reason", Job("j7", "x", null, "DeadLetter", 5, null, null, Z, "gave up", "acme"));
+        Check(db, "UPDATE Jobs SET TenantId='globex' WHERE Id='j1'", false, "a job moved to another tenant", null, TnMove);
+        Check(db, "UPDATE Jobs SET Type='export.render' WHERE Id='j1'", false, "a queued job turned into another type", null, "never change after it is queued");
+        Check(db, "UPDATE Jobs SET IdempotencyKey='other' WHERE Id='j1'", false, "a queued job given another key", null, "never change after it is queued");
+        Check(db, "UPDATE Jobs SET Status='Done', FinishedAt=? WHERE Id='j1'", true, "a job finished", [Z]);
+        Check(db, "UPDATE Jobs SET Status='Queued', FinishedAt=NULL WHERE Id='j1'", false, "a finished job reopened", null, "cannot be reopened");
+        Check(db, "UPDATE Jobs SET Status='Running', LeaseOwner='h', LeaseExpiresAt=?, FinishedAt=NULL WHERE Id='j7'", false, "a dead letter put straight back to running", [Z], "can only be requeued or discarded");
+        Check(db, "UPDATE Jobs SET Status='Queued', AttemptCount=0, FinishedAt=NULL, LastError=NULL WHERE Id='j7'", true, "a dead letter requeued by a person");
+        const string Sch = "INSERT INTO JobSchedules(Id,Name,Type,Payload,IntervalSeconds,NextRunAt,Enabled,CreatedAt,TenantId) VALUES(?,?,?,?,?,?,?,?,?)";
+        Check(db, Sch, true, "a schedule", ["s1", "email.pass", "email.pass", "{}", 30, Z, 1, Now, "default"]);
+        Check(db, Sch, false, "the same schedule name twice in a tenant", ["s2", "email.pass", "email.pass", "{}", 30, Z, 1, Now, "default"], "UNIQUE");
+        Check(db, Sch, true, "the same schedule name in another tenant", ["s2", "email.pass", "email.pass", "{}", 30, Z, 1, Now, "acme"]);
+        Check(db, "UPDATE JobSchedules SET TenantId='globex' WHERE Id='s2'", false, "a schedule moved to another tenant", null, TnMove);
+    }
+    // <<< UPGRADE 031 <<<
 }

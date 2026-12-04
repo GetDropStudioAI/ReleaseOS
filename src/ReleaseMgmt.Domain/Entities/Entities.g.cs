@@ -1897,3 +1897,42 @@ public class SsoAssertionReplays
     public DateTime SeenAt { get; set; }
     public DateTime ExpiresAt { get; set; }
 }
+
+public class Jobs
+{
+    public string Id { get; set; } = Ids.New();
+    public string Type { get; set; } = "";
+    public string Payload { get; set; } = "{}";
+    public string? IdempotencyKey { get; set; }
+    public string Status { get; set; } = "Queued";
+    public int Priority { get; set; } = 0;
+    public DateTime RunAt { get; set; }
+    public int AttemptCount { get; set; } = 0;
+    public int MaxAttempts { get; set; } = 5;
+    public string? LeaseOwner { get; set; }
+    public DateTime? LeaseExpiresAt { get; set; }
+    public DateTime? StartedAt { get; set; }
+    public DateTime? FinishedAt { get; set; }
+    public string? LastError { get; set; }
+    public int? NextRetryAfterSeconds { get; set; }
+    public DateTime CreatedAt { get; set; }
+    public string? LastChangedByUserId { get; set; }
+    public DateTime? LastChangedAt { get; set; }
+    public int Version { get; set; } = 1;
+    public string TenantId { get; set; } = "default";
+}
+
+public class JobSchedules
+{
+    public string Id { get; set; } = Ids.New();
+    public string Name { get; set; } = "";
+    public string Type { get; set; } = "";
+    public string Payload { get; set; } = "{}";
+    public int IntervalSeconds { get; set; }
+    public DateTime NextRunAt { get; set; }
+    public DateTime? LastEnqueuedAt { get; set; }
+    public bool Enabled { get; set; } = true;
+    public DateTime CreatedAt { get; set; }
+    public int Version { get; set; } = 1;
+    public string TenantId { get; set; } = "default";
+}

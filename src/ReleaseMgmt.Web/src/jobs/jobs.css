@@ -1,0 +1,5 @@
+/* Background jobs tab of Integrations (REOS-201). Layout from mgmt.css and ui.css; tokens only (docs/ui/tokens.css). */
+.jobs-metrics { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: var(--gap-md); }
+.jobs-filters { display: flex; flex-wrap: wrap; align-items: end; gap: var(--gap-md); }
+.jobs-filters .mg-field { flex: 0 1 14rem; }
+.jobs-error { font-family: var(--font-mono); font-size: var(--type-mono-small); word-break: break-word; }

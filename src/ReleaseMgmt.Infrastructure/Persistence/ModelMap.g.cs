@@ -130,6 +130,8 @@ public static class ModelMap
         b.Entity<ScimGroups>(e => { e.ToTable("ScimGroups"); e.HasKey(e => e.Id);  });
         b.Entity<ScimGroupMembers>(e => { e.ToTable("ScimGroupMembers"); e.HasKey(e => new { e.GroupId, e.UserId });  });
         b.Entity<SsoAssertionReplays>(e => { e.ToTable("SsoAssertionReplays"); e.HasKey(e => new { e.TenantId, e.AssertionId });  });
+        b.Entity<Jobs>(e => { e.ToTable("Jobs"); e.HasKey(e => e.Id);  });
+        b.Entity<JobSchedules>(e => { e.ToTable("JobSchedules"); e.HasKey(e => e.Id);  });
 
         // Foreign keys (from REFERENCES): let EF order dependent inserts and deletes
         b.Entity<Users>().HasOne<Tenants>().WithMany().HasForeignKey(e => e.TenantId).HasPrincipalKey(p => p.Id).OnDelete(DeleteBehavior.NoAction);
@@ -523,5 +525,8 @@ public static class ModelMap
         b.Entity<ScimGroupMembers>().HasOne<Users>().WithMany().HasForeignKey(e => e.UserId).HasPrincipalKey(p => p.Id).OnDelete(DeleteBehavior.NoAction);
         b.Entity<ScimGroupMembers>().HasOne<Tenants>().WithMany().HasForeignKey(e => e.TenantId).HasPrincipalKey(p => p.Id).OnDelete(DeleteBehavior.NoAction);
         b.Entity<SsoAssertionReplays>().HasOne<Tenants>().WithMany().HasForeignKey(e => e.TenantId).HasPrincipalKey(p => p.Id).OnDelete(DeleteBehavior.NoAction);
+        b.Entity<Jobs>().HasOne<Users>().WithMany().HasForeignKey(e => e.LastChangedByUserId).HasPrincipalKey(p => p.Id).OnDelete(DeleteBehavior.NoAction);
+        b.Entity<Jobs>().HasOne<Tenants>().WithMany().HasForeignKey(e => e.TenantId).HasPrincipalKey(p => p.Id).OnDelete(DeleteBehavior.NoAction);
+        b.Entity<JobSchedules>().HasOne<Tenants>().WithMany().HasForeignKey(e => e.TenantId).HasPrincipalKey(p => p.Id).OnDelete(DeleteBehavior.NoAction);
     }
 }

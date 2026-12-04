@@ -108,6 +108,8 @@ public class ReleaseDbContext(DbContextOptions options) : AppDbContext(options)
         b.Entity<ScimGroups>().HasQueryFilter(e => TenantId == null || e.TenantId == TenantId);
         b.Entity<ScimGroupMembers>().HasQueryFilter(e => TenantId == null || e.TenantId == TenantId);
         b.Entity<SsoAssertionReplays>().HasQueryFilter(e => TenantId == null || e.TenantId == TenantId);
+        b.Entity<Jobs>().HasQueryFilter(e => TenantId == null || e.TenantId == TenantId);   // REOS-201: the tenant owns its jobs and schedules (no workspace); the worker claims host-wide, a screen sees its own tenant's
+        b.Entity<JobSchedules>().HasQueryFilter(e => TenantId == null || e.TenantId == TenantId);
         // REOS-175/177 (CAB module): two roots; the agenda, attendees and decisions follow their parent
         b.Entity<ChangeRequests>().HasQueryFilter(e => (WorkspaceId == null || e.WorkspaceId == WorkspaceId) && (TenantId == null || e.TenantId == TenantId));
         b.Entity<CabMeetings>().HasQueryFilter(e => (WorkspaceId == null || e.WorkspaceId == WorkspaceId) && (TenantId == null || e.TenantId == TenantId));

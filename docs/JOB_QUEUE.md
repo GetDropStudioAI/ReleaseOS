@@ -1,0 +1,55 @@
+# Durable job queue (REOS-201, upgrade 031)
+
+Background work that survives a restart and can run on more than one host. Jobs are rows (`Jobs`), claimed under a lease, retried with backoff, dead-lettered when they give up, and owned by a tenant. This is the engine; services move onto it **one at a time** behind a configuration key, and each keeps its own behaviour and tests until its key is turned on.
+
+## What it promises
+
+| Promise | How |
+|---|---|
+| A worker that dies loses nothing | A claim sets `LeaseOwner` and `LeaseExpiresAt`. A heartbeat extends the lease while the handler runs. A Running job whose lease ended is taken back by the next worker that looks (`ReclaimExpiredAsync`), counts as a used attempt, and runs again. |
+| The job is **completed** once | Complete, fail and renew all compare `LeaseOwner` and status in the same statement: a worker that comes back after its lease was taken writes nothing. Execution is **at-least-once**: a worker that dies after its side effect and before marking the job done is replaced, so a handler must make its effect idempotent (the email outbox's own row state; an export's temp-file-then-move). |
+| A scheduled job fires once per slot, on any number of hosts | `JobSchedules.NextRunAt` is moved from the slot a host read by a compare-and-set, and that slot's job is queued under the unique key `name@slot`, in one transaction. A second host finds the slot gone. A restart changes nothing: the slot is in the database, not in memory. |
+| One tenant cannot starve another | Among the tenants with work due, the one **served longest ago** goes next (a tenant never served goes first); within a tenant, highest priority, then oldest. Each job type (`Jobs:Concurrency:<type>`, default 1) and each tenant (`Jobs:PerTenantMax`, default 2) has a ceiling on jobs running at once, counted over all hosts. |
+| Nothing fails silently | A failed try is retried after `Jobs:BackoffSeconds` × 2^(attempt-1), capped at `Jobs:BackoffMaxSeconds`; a `JobRetryException` with a Retry-After can only lengthen that. Out of attempts, or a permanent failure, the job is a **dead letter**: one audit row, one `SyncAlerts` row (and its SignalR push), and it waits for a person. Requeue or discard resolves the alert. |
+| Graceful shutdown | The hosted worker stops claiming, gives running jobs `Jobs:ShutdownSeconds` to finish, then cancels them; a cancelled job is given back untouched (`Queued`, the attempt not counted). |
+| Every time is the injected clock | `TimeProvider` everywhere (rule 4). The tests freeze it. |
+
+The stated fairness bound (tested in `JobQueueTests.A_flood_from_one_tenant_does_not_delay_another_tenants_job_beyond_one_turn`): with `N` tenants having work due, a tenant's next job is claimed within `N - 1` claims of any other tenant's, however many jobs one tenant has queued. A tenant's own jobs still wait behind its own earlier ones.
+
+## States
+
+`Queued` → `Running` (claim) → `Done`, or → `Retrying` (failed, `RunAt` = next try) → `Running` …, or → `DeadLetter` (out of attempts). `DeadLetter` → `Queued` (requeue, attempts reset) or `Discarded`. `Queued` and `Retrying` can be discarded. `Done` and `Discarded` are final (a trigger refuses to reopen them). A job's `Type`, `Payload` and `IdempotencyKey` never change after it is queued (a trigger).
+
+## The schema (upgrade 031)
+
+`Jobs` (the queue and its history) and `JobSchedules`; both carry `TenantId` and no `WorkspaceId` (a payload that concerns a workspace names it and the handler enters it). Host-wide work belongs to the default tenant. 5 triggers (a row never changes tenant, a job never changes what it is, a finished job is never reopened, a dead letter is only requeued or discarded), 5 indexes (one job per tenant, type and key; the claim, lease and tenant paths). Rows carry no secret and no ticket or customer text (rule 11, D12): a payload is ids.
+
+## Configuration
+
+| Key | Default | Meaning |
+|---|---|---|
+| `Jobs:Queue:Email` | `false` | The email sender runs as `email.pass` jobs (one per `Notifications:Email:PollSeconds` slot); the in-process loop does not start. |
+| `Jobs:Queue:Exports` | `false` | A new export also queues an `export.render` job in the same transaction; the queue renders it and runs the retention purge hourly (`export.maintenance`); the in-process loop does not start. |
+| `Jobs:Worker:Enabled` | on only when a `Jobs:Queue:*` key is on | Whether this host runs the worker. A host that serves the API only can set it `false`. |
+| `Jobs:PollSeconds` / `LeaseSeconds` / `MaxAttempts` / `BackoffSeconds` / `BackoffMaxSeconds` | 2 / 60 / 5 / 10 / 3600 | Poll, lease length (the heartbeat is a third of it), attempts, backoff. |
+| `Jobs:MaxConcurrentPerHost` / `PerTenantMax` / `DefaultTypeConcurrency` / `Concurrency:<type>` | 4 / 2 / 1 / – | Concurrency (per host; the last three are counted over all hosts). |
+| `Jobs:RetentionDays` / `ShutdownSeconds` / `ClaimWindow` | 14 / 30 / 500 | Finished jobs are pruned hourly (dead letters stay); shutdown grace; how many due rows a claim looks at. |
+
+A bad value stops the start naming the key.
+
+## Operating it
+
+Integrations > **Background jobs** (RTE and Release Manager): queue depth by state, the oldest wait, every job with its state in words and its last problem, and **Requeue** / **Discard** behind a confirmation. Endpoints: `GET /api/v1/jobs/summary`, `GET /api/v1/jobs`, `POST /api/v1/jobs/{id}:requeue|:discard` (If-Match = the job's `Version`); a job of another tenant answers 404. A dead letter's alert is `SyncEngine/Stalled` (or `Export/ExportFailed`, `Notifications/DeliveryFailed` for those types) keyed `job:<id>`.
+
+Switching a service on: set its key, restart. Switching it off: unset it and restart; jobs already queued stay (a handler-less host leaves them alone), and the in-process loop resumes. The email outbox and the export rows are the work's own record in both modes, so nothing is lost either way.
+
+## Adding a service
+
+1. Move the body of its loop into a method that does one pass or one unit (as `EmailPass` did), keep the loop calling it.
+2. Add an `IJobHandler` (and an `IJobScheduleSource` if it repeats); register both as singletons under the interfaces.
+3. Add a `Jobs:Queue:<Service>` key, default off; with it on the legacy loop returns at once and the handler's schedule exists.
+4. Prove it: the same scenario through the queue ends in the same state (see `ExportOnQueueTests`, `EmailOnQueueTests`), and a crash costs nothing.
+
+## Not done
+
+See `docs/QUESTIONS.md`, Q-201: the services not yet on the queue, the SignalR backplane and tenant groups, the load test at scale, Postgres claim semantics.

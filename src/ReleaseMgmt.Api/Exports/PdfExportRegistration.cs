@@ -26,7 +26,13 @@ public static class PdfExportRegistration
         services.AddSingleton<ExportService>();
         services.AddSingleton<ExportModelLoader>();
         services.AddSingleton<ExportWorker>();
-        services.AddHostedService(sp => sp.GetRequiredService<ExportWorker>());
+        services.AddHostedService(sp => sp.GetRequiredService<ExportWorker>());   // REOS-201: with Jobs:Queue:Exports it starts nothing; the durable queue renders
+        services.TryAddSingleton(ReleaseMgmt.Infrastructure.JobQueue.JobOptions.From(config));
+        services.AddSingleton<ExportRenderHandler>();
+        services.AddSingleton<ExportMaintenanceHandler>();
+        services.AddSingleton<ReleaseMgmt.Infrastructure.JobQueue.IJobHandler>(sp => sp.GetRequiredService<ExportRenderHandler>());
+        services.AddSingleton<ReleaseMgmt.Infrastructure.JobQueue.IJobHandler>(sp => sp.GetRequiredService<ExportMaintenanceHandler>());
+        services.AddSingleton<ReleaseMgmt.Infrastructure.JobQueue.IJobScheduleSource>(sp => sp.GetRequiredService<ExportMaintenanceHandler>());
         return services;
     }
 }

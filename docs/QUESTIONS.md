@@ -2547,3 +2547,8 @@ Built to: the same code, `Jobs:Worker:Enabled` on, one host: nothing else to run
 - **The SignalR backplane and tenant-scoped groups** (the story's scope): not built. With more than one host a push reaches only the clients of the host that made it. Needs a shared channel (Redis or the Postgres edition's `LISTEN/NOTIFY`).
 - **Per-installation quotas** (Q-201i), the **Postgres claim** (Q-201j) and the **large load test** (Q-201k).
 - **Running a second real host against one SQLite file** is covered in tests by two service instances over one database, not by two OS processes.
+
+## Q-s12-ci: Sprint 12 CI notes (2026-12-04)
+- Built to: the doubled timeout budget (120 s test, 20 s expect) applies to the Windows CI runners as well as macOS (tests/e2e/playwright.config.ts). The Edge lane's cold sign-in exceeded 60 s in two different specs on two runs; a Windows Chrome spec (github viewer page) hit the 10 s expect once. Say if wrong: it is a budget, every assertion is unchanged.
+- Open, not reproduced: macOS Chrome showed a single 2-minute timeout in a different spec on three of the last runs (inbox, webhooks pause, analytics SVG download), each passing on the re-run. Cause is the slow runner (the lane takes about two hours); if it keeps up, shard the macOS e2e lane.
+- Firefox on macOS (non-gating, D65) still times out in one spec per run (csp, governance); unchanged.

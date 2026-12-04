@@ -197,7 +197,7 @@ check(t8.execute("SELECT ReleaseTypeId FROM ReleaseTrains WHERE Id = 'r2'").fetc
 # Upgrade 010 (REOS-117, RT2): existing releases stay out of versions and keep every column, the new table starts empty, the new rules are live
 t10 = baseline_db()
 for s in SCRIPTS:
-    if s.name.startswith("028_"):   # 028 adds a column to every root table: this check is about 010, so 028 is left out
+    if s.name[:3] >= "028":   # 028 adds a column to every root table: this check is about 010, so 028 is left out
         continue
     if s.name.startswith("010_"):
         t10.execute("INSERT INTO ReleaseTypes (Id, Name, SortOrder, IsBeta) VALUES ('tyc', 'CERT', 20, 0), ('typ', 'Production', 40, 0)")
@@ -301,7 +301,7 @@ for sql, want, label in [
 # Upgrade 013 (REOS-162, REOS-163): the two new tables start empty and their rules are live; nothing else changes
 t13 = baseline_db()
 for s in SCRIPTS:
-    if s.name.startswith("028_"):   # 028 adds a column to every root table: this check is about 013, so 028 is left out
+    if s.name[:3] >= "028":   # 028 adds a column to every root table: this check is about 013, so 028 is left out
         continue
     if s.name.startswith("013_"):
         before13 = {k: v for k, v in shape(t13).items()}
@@ -343,7 +343,7 @@ for sql, want, label in [
 # Upgrade 015 (REOS-164): the three webhook tables are new and EMPTY (nothing is posted anywhere), nothing else changes, and their rules are live
 t15 = baseline_db()
 for s in SCRIPTS:
-    if s.name.startswith("028_"):   # 028 adds a column to every root table: this check is about 015, so 028 is left out
+    if s.name[:3] >= "028":   # 028 adds a column to every root table: this check is about 015, so 028 is left out
         continue
     if s.name.startswith("015_"):
         before15 = shape(t15)
@@ -850,6 +850,40 @@ t28.execute("INSERT INTO ChecklistTasks (Id, StageGateId, TaskDescription, Owner
 check(t28.execute("SELECT Action, WorkspaceId, TenantId FROM AuditEvents WHERE EntityId = 'ga' AND Action = 'Decertified'").fetchall() == [("Decertified", "wa", "acme")], "028: the audit row a trigger writes for Acme's workspace carries Acme's tenant")
 check(t28.execute("SELECT COUNT(*) FROM AuditEvents WHERE WorkspaceId = 'wa' AND TenantId <> 'acme'").fetchone() == (0,), "028: audit rows written by triggers for Acme's workspace are never stamped with another tenant")
 # <<< UPGRADE 028 <<<
+# >>> UPGRADE 029 (REOS-200): the eight SSO and SCIM tables are new and EMPTY (a tenant has no connection until its administrator sets one up), 17 triggers and 6 indexes are added, and nothing existing changes >>>
+t29 = baseline_db()
+for s in SCRIPTS:
+    if s.name[:3] >= "029":
+        break
+    t29.executescript(s.read_text())
+before29 = shape(t29)
+rows29 = {t: t29.execute(f"SELECT COUNT(*) FROM {t}").fetchone()[0] for t in ("Users", "ReleaseTrains", "AuditEvents", "Tenants", "Workspaces")}
+for s in SCRIPTS:
+    if s.name.startswith("029_"):
+        t29.executescript(s.read_text())
+SSO29 = ("TenantIdentityProviders", "TenantIdpCertificates", "TenantGroupRoleMappings", "ScimTokens", "ScimUsers", "ScimGroups", "ScimGroupMembers", "SsoAssertionReplays")
+check(all(t29.execute(f"SELECT COUNT(*) FROM {t}").fetchone() == (0,) for t in SSO29), "029: the SSO and SCIM tables start empty (nobody's sign-in changes after the upgrade)")
+check({t: t29.execute(f"SELECT COUNT(*) FROM {t}").fetchone()[0] for t in rows29} == rows29, "029: existing rows are untouched")
+check(t29.execute("SELECT COUNT(*) FROM sqlite_master WHERE type='trigger' AND (name LIKE 'trg_Sso_%' OR name LIKE 'trg_Scim_%')").fetchone() == (17,), "029: the seventeen SSO and SCIM triggers exist")
+check(t29.execute("SELECT COUNT(*) FROM sqlite_master WHERE type='index' AND (name LIKE 'UX_TenantIdp_%' OR name LIKE 'UX_Scim%' OR name LIKE 'IX_Scim%' OR name LIKE 'IX_SsoAssertion%')").fetchone() == (6,), "029: and its six indexes")
+after29 = shape(t29)
+check({k: v for k, v in after29.items() if k in before29} == before29, "029: no existing table, index or trigger changes")
+t29.execute("PRAGMA foreign_keys=ON")
+t29.execute("INSERT INTO Tenants (Id, Name, Slug, CreatedAt) VALUES ('acme', 'Acme', 'acme', '2026-12-04T00:00:00Z')")
+t29.execute("INSERT INTO Users (Id, Email, DisplayName, Role, TenantId) VALUES ('ua', 'a@acme.example', 'A', 'RTE', 'acme')")
+for sql, want, label in [
+    ("INSERT INTO TenantIdentityProviders (Id, Protocol, DisplayName, Issuer, ClientId, CreatedByUserId, CreatedAt, TenantId) VALUES ('i1', 'Oidc', 'Acme', 'https://login.example/acme', 'c1', 'ua', '2026-12-04T00:00:00Z', 'acme')", None, "029: a connection for the tenant is accepted"),
+    ("INSERT INTO TenantIdentityProviders (Id, Protocol, DisplayName, Issuer, ClientId, CreatedByUserId, CreatedAt, TenantId) VALUES ('i2', 'Oidc', 'Again', 'https://login.example/acme', 'c1', 'ua', '2026-12-04T00:00:00Z', 'default')", "UNIQUE", "029: one issuer belongs to one tenant"),
+    ("UPDATE TenantIdentityProviders SET TenantId = 'default' WHERE Id = 'i1'", "cannot move to another tenant", "029: a connection never changes tenant"),
+    ("UPDATE Users SET IdpIssuer = 'https://login.example/acme', IdpSubject = 's1' WHERE Id = 'u1'", "cannot be bound to an account of another tenant", "029: an identity of Acme is not bound to a default-tenant account"),
+    ("INSERT INTO ScimTokens (Id, Name, TokenPrefix, TokenSha256, CreatedByUserId, CreatedAt, TenantId) VALUES ('s1', 'x', 'scim_ab', 'secret', 'ua', '2026-12-04T00:00:00Z', 'acme')", "CHECK", "029: a SCIM token is stored only as a SHA-256"),
+]:
+    try:
+        t29.execute(sql)
+        check(want is None, label)
+    except sqlite3.DatabaseError as e:
+        check(want is not None and want in str(e), label + f" ({e})")
+# <<< UPGRADE 029 <<<
 again = baseline_db()
 for s in SCRIPTS:
     again.executescript(s.read_text())

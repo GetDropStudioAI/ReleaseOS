@@ -152,6 +152,8 @@ public class WorkspaceIsolationTests
             ["release-types"] = "rta", ["versions"] = "vera", ["clients"] = "cla", ["client"] = "cla", ["environments"] = "enva", ["services"] = "svca", ["deployments"] = "depa", ["ingest-keys"] = "ika", ["installations"] = "gia", ["repositories"] = "gra", ["api-tokens"] = "ata", ["webhooks"] = "wsa", ["inbound-webhooks"] = "iea", ["deliveries"] = "wda", ["approval-requests"] = "apa", ["approval-policies"] = "pola",
             ["jira-writebacks"] = "jwa", ["servicenow-changes"] = "sna", ["recipients"] = "eda", ["sends"] = "esda", ["scheduled-reports"] = "sra", ["recipientId"] = "srr", ["send-log"] = "srsa", ["messages"] = "ema", ["suppressions"] = "esa", ["changes"] = "cha", ["meetings"] = "mta", ["itemId"] = "aia", ["actions"] = "aca", ["drafts"] = "aca", ["releases"] = "ta",   // REOS-187: /ai/risk/releases/{id} names a train; REOS-184: AI actions (REOS-188: a draft is one)
               // REOS-175 CAB module
+            // REOS-200: single sign-on and SCIM settings belong to the tenant, above its workspaces, so no row of them is workspace A's: these ids name nothing (ScimTests and TenantOidcSignInTests prove the tenant boundary)
+            ["mappings"] = "none-such", ["scim-tokens"] = "none-such", ["certificates"] = "none-such",
             ["ciId"] = "cia", ["issueId"] = "kia", ["stepId"] = "sa", ["jobId"] = "ija", ["trainId"] = "ta", ["day"] = "2026-12-24",
             ["audit"] = Scalar(f, "SELECT Id FROM AuditEvents WHERE ReleaseTrainId='ta' AND EntityType='Train'"),   // GET /audit/{id}: one of A's events
         };

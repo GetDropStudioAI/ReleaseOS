@@ -1276,7 +1276,7 @@ INSERT INTO TemplateTasks(Id,TemplateId,TemplateGateId,TaskDescription,SequenceO
         Check(db, "UPDATE WorkspaceMembers SET UserId='ua' WHERE WorkspaceId='default' AND UserId='dev'", false, "a membership handed to a person of another tenant", null, "own tenant");
 
         // every root table: the insert rule, and (unless an append-only rule already refuses every update) the move rule
-        var roots = Rows(db, "SELECT m.name FROM sqlite_master m WHERE m.type='table' AND m.name NOT IN ('Users','Workspaces','Tenants') AND m.name NOT LIKE '__EF%' AND m.name NOT LIKE 'sqlite_%' AND EXISTS (SELECT 1 FROM pragma_table_info(m.name) WHERE name='TenantId')")
+        var roots = Rows(db, "SELECT m.name FROM sqlite_master m WHERE m.type='table' AND m.name NOT IN ('Users','Workspaces','Tenants') AND m.name NOT LIKE '__EF%' AND m.name NOT LIKE 'sqlite_%' AND EXISTS (SELECT 1 FROM pragma_table_info(m.name) WHERE name='TenantId') AND EXISTS (SELECT 1 FROM pragma_table_info(m.name) WHERE name='WorkspaceId')")   // REOS-200's tables are the tenant's own: TenantId, no WorkspaceId
             .Select(r => (string)r[0]!).Order().ToList();
         string[] appendOnly = ["AiCreditPacks", "GitHubManifestItems", "GitHubManifests", "ServiceNowCabObservations"];
         AssertTrue(roots.Count == 65, "TenantId on every table that has WorkspaceId (65), on Users and on Workspaces", roots.Count.ToString());
@@ -1310,4 +1310,67 @@ INSERT INTO TemplateTasks(Id,TemplateId,TemplateGateId,TaskDescription,SequenceO
         }
     }
     // <<< UPGRADE 028 <<<
+
+    // >>> UPGRADE 029 (REOS-200): per-tenant SSO and SCIM, ported from tests/reference/test_schema.py. >>>
+    [Fact]
+    public void Sso_and_scim_tables_never_cross_tenants()
+    {
+        const string TnMove = "cannot move to another tenant";
+        using var db = fx.Fresh();
+        Exec(db, "INSERT INTO Tenants(Id,Name,Slug,CreatedAt) VALUES('acme','Acme','acme',?),('globex','Globex','globex',?)", Now, Now);
+        Exec(db, "INSERT INTO Workspaces(Id,Name,Slug,CreatedAt,TenantId) VALUES('wa','Acme prod','acme-prod',?,'acme'),('wg','Globex prod','globex-prod',?,'globex')", Now, Now);
+        Exec(db, "INSERT INTO Users(Id,Email,DisplayName,Role,TenantId) VALUES('ua','a@acme.example','Acme admin','RTE','acme'),('ub','b@acme.example','Acme two','Viewer','acme'),('ug','g@globex.example','Globex admin','RTE','globex')");
+        const string Idp = "INSERT INTO TenantIdentityProviders(Id,Protocol,Status,DisplayName,Issuer,ClientId,SsoUrl,CreatedByUserId,CreatedAt,TenantId,DefaultWorkspaceId) VALUES(?,?,?,?,?,?,?,'ua',?,?,?)";
+        Check(db, Idp, true, "an OIDC connection for Acme, still a draft", ["i1", "Oidc", "Draft", "Acme Entra", "https://login.example/acme/v2.0", "client-1", null, Now, "acme", "wa"]);
+        Check(db, Idp, false, "a second connection for the same tenant", ["i2", "Oidc", "Draft", "Again", "https://login.example/acme2", "c", null, Now, "acme", null], "UNIQUE");
+        Check(db, Idp, false, "another tenant's connection with an issuer already taken", ["i3", "Oidc", "Draft", "Steal", "https://login.example/acme/v2.0", "c", null, Now, "globex", null], "UNIQUE");
+        Check(db, Idp, false, "a connection naming a workspace of another tenant to join", ["i3", "Oidc", "Draft", "Globex", "https://login.example/globex", "c", null, Now, "globex", "wa"], "must be a workspace of the tenant");
+        Check(db, Idp, false, "a SAML connection created active, with no certificate yet", ["i3", "Saml", "Active", "Globex", "https://idp.example/globex", null, "https://idp.example/sso", Now, "globex", null], "without a trusted signing certificate");
+        Check(db, Idp, true, "a SAML connection for Globex, a draft", ["i3", "Saml", "Draft", "Globex SAML", "https://idp.example/globex", null, "https://idp.example/sso", Now, "globex", "wg"]);
+        Check(db, "UPDATE TenantIdentityProviders SET DefaultWorkspaceId='wg' WHERE Id='i1'", false, "a connection pointed at another tenant's workspace", null, "must be a workspace of the tenant");
+        Check(db, "UPDATE TenantIdentityProviders SET Status='Active' WHERE Id='i3'", false, "a SAML connection turned on with no trusted certificate", null, "without a trusted signing certificate");
+        Check(db, "UPDATE TenantIdentityProviders SET EnforceSso=1 WHERE Id='i1'", false, "SSO enforced on a connection that is not active", null, "CHECK");
+        Check(db, "UPDATE TenantIdentityProviders SET Status='Active', EnforceSso=1 WHERE Id='i1'", true, "an OIDC connection turned on and enforced");
+        Check(db, "UPDATE TenantIdentityProviders SET TenantId='globex' WHERE Id='i1'", false, "a connection moved to another tenant", null, TnMove);
+        var pem = "-----BEGIN CERTIFICATE-----" + new string('A', 120) + "-----END CERTIFICATE-----";
+        const string Cert = "INSERT INTO TenantIdpCertificates(Id,ProviderId,ThumbprintSha256,CertificatePem,NotBeforeAt,NotAfterAt,AddedByUserId,AddedAt,TenantId) VALUES(?,?,?,?,?,?,'ug',?,?)";
+        Check(db, Cert, false, "a certificate added to another tenant's connection", ["c1", "i3", new string('a', 64), pem, "2026-01-01T00:00:00Z", "2028-01-01T00:00:00Z", Now, "acme"], "tenant of its identity provider");
+        Check(db, Cert, true, "a signing certificate for Globex's connection", ["c1", "i3", new string('a', 64), pem, "2026-01-01T00:00:00Z", "2028-01-01T00:00:00Z", Now, "globex"]);
+        Check(db, "UPDATE TenantIdentityProviders SET Status='Active' WHERE Id='i3'", true, "a SAML connection turned on once it has a trusted certificate");
+        Check(db, "UPDATE TenantIdpCertificates SET Status='Retired', RetiredAt=?, RetiredByUserId='ug' WHERE Id='c1'", false, "the last trusted certificate of an active SAML connection retired", [Now], "add the new one first");
+        Check(db, Cert, true, "the new certificate added beside the old one (rotation)", ["c2", "i3", new string('b', 64), pem, "2026-06-01T00:00:00Z", "2029-01-01T00:00:00Z", Now, "globex"]);
+        Check(db, "UPDATE TenantIdpCertificates SET Status='Retired', RetiredAt=?, RetiredByUserId='ug' WHERE Id='c1'", true, "the old certificate retired once another is trusted", [Now]);
+        Check(db, "UPDATE TenantIdpCertificates SET TenantId='acme' WHERE Id='c2'", false, "a certificate moved to another tenant", null, TnMove);
+        const string Map = "INSERT INTO TenantGroupRoleMappings(Id,ExternalGroup,Role,CreatedByUserId,CreatedAt,TenantId) VALUES(?,?,?,'ua',?,?)";
+        Check(db, Map, true, "a group mapped to a role", ["m1", "release-managers", "ReleaseManager", Now, "acme"]);
+        Check(db, Map, false, "the same group mapped twice in a tenant", ["m2", "release-managers", "RTE", Now, "acme"], "UNIQUE");
+        Check(db, Map, true, "the same group name in another tenant", ["m3", "release-managers", "Viewer", Now, "globex"]);
+        Check(db, Map, false, "a group mapped to a role that does not exist", ["m4", "x", "Admin", Now, "acme"], "CHECK");
+        Check(db, "UPDATE TenantGroupRoleMappings SET TenantId='globex' WHERE Id='m1'", false, "a mapping moved to another tenant", null, TnMove);
+        const string Tok = "INSERT INTO ScimTokens(Id,Name,TokenPrefix,TokenSha256,CreatedByUserId,CreatedAt,TenantId) VALUES(?,?,?,?,'ua',?,?)";
+        Check(db, Tok, true, "a SCIM token (only its SHA-256)", ["t1", "Entra", "scim_ab", new string('a', 64), Now, "acme"]);
+        Check(db, Tok, false, "a token hash that is not a SHA-256", ["t2", "x", "scim_ab", "secret-token-in-clear", Now, "acme"], "CHECK");
+        Check(db, "UPDATE ScimTokens SET TenantId='globex' WHERE Id='t1'", false, "a SCIM token moved to another tenant", null, TnMove);
+        const string Su = "INSERT INTO ScimUsers(UserId,UserName,ExternalId,ProvisionedAt,LastSyncedAt,TenantId) VALUES(?,?,?,?,?,?)";
+        Check(db, Su, true, "a provisioned person of Acme", ["ua", "a@acme.example", "ext-1", Now, Now, "acme"]);
+        Check(db, Su, false, "a person of Acme provisioned into Globex", ["ub", "b@acme.example", "ext-2", Now, Now, "globex"], "tenant of the provisioning");
+        Check(db, Su, false, "the same user name twice in a tenant", ["ub", "A@ACME.EXAMPLE", "ext-2", Now, Now, "acme"], "UNIQUE");
+        Check(db, "UPDATE ScimUsers SET TenantId='globex' WHERE UserId='ua'", false, "a provisioned person moved to another tenant", null, TnMove);
+        const string Sg = "INSERT INTO ScimGroups(Id,DisplayName,ExternalId,CreatedAt,LastChangedAt,TenantId) VALUES(?,?,?,?,?,?)";
+        Check(db, Sg, true, "a group pushed by Acme's identity provider", ["g1", "release-managers", "gx-1", Now, Now, "acme"]);
+        Check(db, Sg, true, "the same group name in another tenant", ["g3", "release-managers", "gx-1", Now, Now, "globex"]);
+        const string Sm = "INSERT INTO ScimGroupMembers(GroupId,UserId,AddedAt,TenantId) VALUES(?,?,?,?)";
+        Check(db, Sm, true, "a person added to a group of the same tenant", ["g1", "ua", Now, "acme"]);
+        Check(db, Sm, false, "a person of another tenant added to Acme's group", ["g1", "ug", Now, "acme"], "one tenant");
+        Check(db, Sm, false, "a person added to another tenant's group", ["g3", "ua", Now, "globex"], "one tenant");
+        Check(db, "UPDATE ScimGroups SET TenantId='globex' WHERE Id='g1'", false, "a group moved to another tenant", null, TnMove);
+        Check(db, "UPDATE ScimGroupMembers SET TenantId='globex' WHERE GroupId='g1'", false, "a membership moved to another tenant", null, TnMove);
+        const string Rp = "INSERT INTO SsoAssertionReplays(TenantId,AssertionId,SeenAt,ExpiresAt) VALUES(?,?,?,'2099-01-01T00:00:00Z')";
+        Check(db, Rp, true, "a SAML assertion id recorded", ["acme", "_abc123", Now]);
+        Check(db, Rp, false, "the same assertion id replayed to the same tenant", ["acme", "_abc123", Now], "UNIQUE");
+        Check(db, "UPDATE Users SET IdpIssuer='https://login.example/acme/v2.0', IdpSubject='sub-1' WHERE Id='ug'", false, "Acme's identity bound to a Globex account", null, "cannot be bound to an account of another tenant");
+        Check(db, "UPDATE Users SET IdpIssuer='https://login.example/acme/v2.0', IdpSubject='sub-1' WHERE Id='ua'", true, "Acme's identity bound to an Acme account");
+        Check(db, "INSERT INTO Users(Id,Email,DisplayName,Role,TenantId,IdpIssuer,IdpSubject) VALUES('uz','z@globex.example','Z','Viewer','globex','https://login.example/acme/v2.0','sub-9')", false, "a Globex account created already bound to Acme's identity", null, "cannot be bound to an account of another tenant");
+    }
+    // <<< UPGRADE 029 <<<
 }

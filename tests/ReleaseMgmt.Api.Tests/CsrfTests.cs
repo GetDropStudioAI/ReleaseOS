@@ -105,6 +105,11 @@ public class CsrfTests
             // The public API (REOS-161) authenticates by a bearer token a script sends, never by the cookie: a browser cannot attach it to a cross-site form post
             // (a custom header needs a CORS preflight, and none is allowed), and a request with the session cookie alone is 401 (PublicApiTests.Nothing_outside_the_subset_...).
             .Where(e => !e.Path.StartsWith(ReleaseMgmt.Api.PublicApi.PublicApiCatalog.Prefix + "/", StringComparison.Ordinal))
+            // SCIM (REOS-200) is bearer-token only, like the public API: a cookie opens nothing there (EndpointRoleMatrixTests: ScimToken is 401 for every role), so there is no ambient credential to ride.
+            .Where(e => !e.Path.StartsWith("/scim/v2/", StringComparison.Ordinal))
+            // The SAML assertion consumer is a cross-site POST by definition (the identity provider's own page posts to it). It carries no cookie credential; it is refused unless the response is signed by the tenant's certificate, answers a request
+            // this browser started (single-use RelayState, InResponseTo, and over https a SameSite=None binding cookie), and has not been seen before: TenantSamlSignInTests.
+            .Where(e => e.Path != "/sso/{tenant}/saml/acs")
             .ToList();
         Assert.True(unsafeEndpoints.Count > 90, $"only {unsafeEndpoints.Count} state-changing endpoints found");
 

@@ -6,6 +6,7 @@ using Microsoft.AspNetCore.Authorization;
 using Microsoft.EntityFrameworkCore;
 using ReleaseMgmt.Api;
 using ReleaseMgmt.Api.Auth;
+using ReleaseMgmt.Api.Sso;
 using ReleaseMgmt.Api.Control;
 using ReleaseMgmt.Api.Endpoints;
 using ReleaseMgmt.Api.Exports;
@@ -73,6 +74,8 @@ builder.Services.AddSingleton<INotifier, Notifier>();
 builder.Services.AddSingleton<UserProvisioner>();
 builder.Services.AddSingleton<IdpIdentityBinder>();   // SEC-B8: organisation sign-in matches the IdP issuer + subject (Q-SEC-B8)
 builder.Services.AddSingleton<SessionValidator>();   // REOS-53
+builder.Services.AddSingleton<SsoPendingStore>();   // REOS-200: the in-flight tenant sign-ins
+builder.Services.AddSingleton<ReleaseMgmt.Infrastructure.Sso.ISessionEvictor, SessionEvictor>();   // REOS-200: deprovisioning closes sessions and live connections at once
 builder.Services.AddSingleton<SessionLifetime>();    // SEC-B4/B5: idle and absolute limits, server-side sign-out
 builder.Services.AddSingleton<Microsoft.Extensions.Options.IPostConfigureOptions<Microsoft.AspNetCore.DataProtection.KeyManagement.KeyManagementOptions>, KeyRingPermissions>();   // SEC-B12
 builder.Services.AddSingleton<Microsoft.Extensions.Options.IConfigureOptions<CookieAuthenticationOptions>, CookieProtectionPurpose>();   // SEC-B11
@@ -263,6 +266,8 @@ app.MapGet("/healthz", [AllowAnonymous] (IDbContextFactory<ReleaseDbContext> dbf
     ReleaseMgmt.Infrastructure.Sync.SyncPollerService poller, ReleaseMgmt.Infrastructure.Sync.SyncWatchdogService watchdog, CancellationToken ct) =>
     Health.CheckAsync(dbf, backup, poller.Heartbeat, watchdog.Heartbeat, app.Logger, ct));   // REOS-69: real poller and watchdog state; 503 when one has stalled
 
+app.MapSsoSignIn();   // REOS-200: /sso/{tenant}/... sign-in through a tenant's own identity provider (anonymous by nature; every refusal is a reason code)
+app.MapScim();   // REOS-200: /scim/v2, a tenant's SCIM bearer token only
 var devTools = DevSignIn.Enabled(app.Environment, config, app.Logger);   // SEC-B1: Development, and not beside organisation sign-in unless opted in
 app.MapHub<ReleaseMgmt.Api.Realtime.TrainsHub>(ReleaseMgmt.Api.Realtime.TrainsHub.Path);
 var api = app.MapGroup("/api/v1").AddEndpointFilterFactory(FieldLimits.Filter);   // REOS-66: per-field length limits on every JSON body (Q-SEC-D1)
@@ -328,6 +333,7 @@ api.MapWebhooks();   // REOS-164
 api.MapInboundWebhookAdmin();   // REOS-166
 api.MapJiraWriteback();   // REOS-168: Jira write-back settings, approval queue, OAuth 3LO
 api.MapServiceNowWriteback();   // REOS-169: ServiceNow write-back settings, change requests, approval queue, CAB approval as a gate input
+api.MapSsoAdmin();   // REOS-200: the tenant's single sign-on and SCIM settings
 api.MapGitHub();   // REOS-170: the read-only GitHub App (installations, linked repositories, release manifests)
 app.MapInboundReceiver();   // REOS-166: anonymous on purpose, the signature is the credential
 api.MapEmail();   // REOS-167
@@ -343,6 +349,8 @@ if (devTools)
     {
         if (!DevSignIn.IsLocal(http)) return DevSignIn.Refuse(http, app.Logger);   // SEC-B2: this machine only (also defeats DNS rebinding)
         if (!Roles.All.Contains(req.Role)) return Results.BadRequest(new { message = $"Role must be one of {string.Join(", ", Roles.All)}" });
+        if (await http.RequestServices.GetRequiredService<ReleaseMgmt.Infrastructure.Sso.TenantSsoService>().IsEnforcedForEmailAsync(req.Email, http.RequestAborted))   // REOS-200: not around an enforced single sign-on
+            return Results.Json(new { guard = "SsoRequired", message = "This person's organisation enforces its own single sign-on" }, statusCode: StatusCodes.Status403Forbidden);
         var uid = await http.RequestServices.GetRequiredService<UserProvisioner>().UpsertAsync(req.Email, req.Name, req.Role);
         var id = new ClaimsIdentity(
             [new Claim(ClaimTypes.Email, req.Email), new Claim(ClaimTypes.Name, req.Name), new Claim(ClaimTypes.Role, req.Role), new Claim("uid", uid)],

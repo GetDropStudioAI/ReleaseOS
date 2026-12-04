@@ -1,8 +1,8 @@
 # SQLite to Postgres migration report
 
-Source `big.db` into schema `mig_15355_8`
+Source `big.db` into schema `mig_415_8`
 
-**Result: zero differences.** 22147 rows in 113 tables; 371 of 371 foreign keys validated; 424 triggers; 260 indexes; 5 audit chain(s) verified on both engines.
+**Result: zero differences.** 22147 rows in 121 tables; 391 of 391 foreign keys validated; 441 triggers; 280 indexes; 5 audit chain(s) verified on both engines.
 
 | Table | Source rows | Target rows | Source digest | Target digest | Equal |
 |---|---:|---:|---|---|---|
@@ -19,8 +19,8 @@ Source `big.db` into schema `mig_15355_8`
 | Approvals | 0 | 0 | `0000000000000000` | `0000000000000000` | yes |
 | Attachments | 0 | 0 | `0000000000000000` | `0000000000000000` | yes |
 | AuditChainHeads | 2 | 2 | `69788c33a6efefd1` | `69788c33a6efefd1` | yes |
-| AuditEvents | 20476 | 20476 | `5ba84f1abf55cf8b` | `5ba84f1abf55cf8b` | yes |
-| Baselines | 40 | 40 | `56dace086179cf06` | `56dace086179cf06` | yes |
+| AuditEvents | 20476 | 20476 | `3328c2ed77cd0c1a` | `3328c2ed77cd0c1a` | yes |
+| Baselines | 40 | 40 | `0c6a28b29f0f3515` | `0c6a28b29f0f3515` | yes |
 | Blockers | 9 | 9 | `16039b5c04fb4650` | `16039b5c04fb4650` | yes |
 | BundledProducts | 103 | 103 | `528456ea71cf2906` | `528456ea71cf2906` | yes |
 | CabAgendaItems | 0 | 0 | `0000000000000000` | `0000000000000000` | yes |
@@ -79,8 +79,8 @@ Source `big.db` into schema `mig_15355_8`
 | NotificationPreferences | 0 | 0 | `0000000000000000` | `0000000000000000` | yes |
 | Notifications | 0 | 0 | `0000000000000000` | `0000000000000000` | yes |
 | ParsePreviews | 0 | 0 | `0000000000000000` | `0000000000000000` | yes |
-| PirActions | 6 | 6 | `cf334bf9fdee804d` | `cf334bf9fdee804d` | yes |
-| PostImplementationReviews | 8 | 8 | `baa2016a6af86168` | `baa2016a6af86168` | yes |
+| PirActions | 6 | 6 | `a4b5006828e32920` | `a4b5006828e32920` | yes |
+| PostImplementationReviews | 8 | 8 | `ab0f8eadb77ae490` | `ab0f8eadb77ae490` | yes |
 | ReleaseClientDates | 18 | 18 | `8b262918182dac98` | `8b262918182dac98` | yes |
 | ReleaseTrains | 42 | 42 | `20cde0aa219dc796` | `20cde0aa219dc796` | yes |
 | ReleaseTypes | 12 | 12 | `a5d0c57807bb9db8` | `a5d0c57807bb9db8` | yes |
@@ -90,10 +90,15 @@ Source `big.db` into schema `mig_15355_8`
 | ScheduledReportRecipients | 0 | 0 | `0000000000000000` | `0000000000000000` | yes |
 | ScheduledReportSends | 0 | 0 | `0000000000000000` | `0000000000000000` | yes |
 | ScheduledReports | 0 | 0 | `0000000000000000` | `0000000000000000` | yes |
+| ScimGroupMembers | 0 | 0 | `0000000000000000` | `0000000000000000` | yes |
+| ScimGroups | 0 | 0 | `0000000000000000` | `0000000000000000` | yes |
+| ScimTokens | 0 | 0 | `0000000000000000` | `0000000000000000` | yes |
+| ScimUsers | 0 | 0 | `0000000000000000` | `0000000000000000` | yes |
 | ServiceNowCabObservations | 0 | 0 | `0000000000000000` | `0000000000000000` | yes |
 | ServiceNowChanges | 0 | 0 | `0000000000000000` | `0000000000000000` | yes |
 | ServiceNowWritebackSettings | 0 | 0 | `0000000000000000` | `0000000000000000` | yes |
 | SessionRevocations | 0 | 0 | `0000000000000000` | `0000000000000000` | yes |
+| SsoAssertionReplays | 0 | 0 | `0000000000000000` | `0000000000000000` | yes |
 | StageGates | 132 | 132 | `3c6e6bcd91679442` | `3c6e6bcd91679442` | yes |
 | StepDependencies | 168 | 168 | `6efeaa255bc1a5fe` | `6efeaa255bc1a5fe` | yes |
 | StepExecutions | 216 | 216 | `703abcbcb46b359d` | `703abcbcb46b359d` | yes |
@@ -105,7 +110,10 @@ Source `big.db` into schema `mig_15355_8`
 | TemplateMilestones | 0 | 0 | `0000000000000000` | `0000000000000000` | yes |
 | TemplateSteps | 0 | 0 | `0000000000000000` | `0000000000000000` | yes |
 | TemplateTasks | 0 | 0 | `0000000000000000` | `0000000000000000` | yes |
-| Tenants | 1 | 1 | `8f022c5438f1737f` | `8f022c5438f1737f` | yes |
+| TenantGroupRoleMappings | 0 | 0 | `0000000000000000` | `0000000000000000` | yes |
+| TenantIdentityProviders | 0 | 0 | `0000000000000000` | `0000000000000000` | yes |
+| TenantIdpCertificates | 0 | 0 | `0000000000000000` | `0000000000000000` | yes |
+| Tenants | 1 | 1 | `344d9b6cf95373b3` | `344d9b6cf95373b3` | yes |
 | ThresholdBreaches | 5 | 5 | `ebb2fa339e91908d` | `ebb2fa339e91908d` | yes |
 | TrainEnvironments | 0 | 0 | `0000000000000000` | `0000000000000000` | yes |
 | TrainMilestones | 0 | 0 | `0000000000000000` | `0000000000000000` | yes |
@@ -118,7 +126,7 @@ Source `big.db` into schema `mig_15355_8`
 | WebhookSubscriptions | 0 | 0 | `0000000000000000` | `0000000000000000` | yes |
 | WorkspaceMembers | 15 | 15 | `da4f88061af4402d` | `da4f88061af4402d` | yes |
 | WorkspaceModules | 0 | 0 | `0000000000000000` | `0000000000000000` | yes |
-| Workspaces | 5 | 5 | `60a0d106deb7a62e` | `60a0d106deb7a62e` | yes |
+| Workspaces | 5 | 5 | `d82979fba52ca1c0` | `d82979fba52ca1c0` | yes |
 
 | Audit chain | Sealed rows | SQLite | Postgres |
 |---|---:|---|---|

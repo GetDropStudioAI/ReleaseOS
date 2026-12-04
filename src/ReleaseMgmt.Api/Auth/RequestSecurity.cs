@@ -85,6 +85,9 @@ public sealed class SessionValidator(IDbContextFactory<ReleaseDbContext> dbf, Ti
     private readonly ConcurrentDictionary<string, (bool Active, DateTime At)> _seen = new();
     private TimeSpan Ttl => TimeSpan.FromSeconds(Math.Max(0, config.GetValue("Auth:SessionRecheckSeconds", 10)));
 
+    /// <summary>REOS-200: a person was deprovisioned or lost their role: the next request re-reads their account instead of trusting the last answer (up to Auth:SessionRecheckSeconds old).</summary>
+    public void Forget(string userId) => _seen.TryRemove(userId, out _);
+
     public async Task ValidateAsync(CookieValidatePrincipalContext ctx)
     {
         var uid = ctx.Principal?.FindFirst("uid")?.Value;

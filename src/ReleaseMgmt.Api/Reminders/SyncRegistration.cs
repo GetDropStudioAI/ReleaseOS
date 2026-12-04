@@ -77,6 +77,16 @@ public static class SyncRegistration
         services.AddSingleton<IGitHubApi>(sp => new GitHubRestApi(sp.GetRequiredService<IHttpClientFactory>(), gh, sp.GetRequiredService<IGitHubAppCredentials>(), sp.GetRequiredService<TimeProvider>()));
         services.AddSingleton<GitHubAppService>();
         services.AddSingleton<GitHubEventSync>();
+        // REOS-200: per-tenant single sign-on (OIDC and SAML) and SCIM. The identity provider is reached through the same SSRF-guarded client; secrets are Data Protection files, never rows.
+        services.AddSingleton<ReleaseMgmt.Infrastructure.Sso.ITenantSsoCredentials, ReleaseMgmt.Infrastructure.Sso.DataProtectionTenantSsoCredentials>();
+        services.AddSingleton<ReleaseMgmt.Infrastructure.Sso.ISsoHttp, ReleaseMgmt.Infrastructure.Sso.ConnectorSsoHttp>();
+        services.AddSingleton<ReleaseMgmt.Infrastructure.Sso.OidcTenantFlow>();
+        services.AddSingleton<ReleaseMgmt.Infrastructure.Sso.SamlResponseValidator>();
+        services.AddSingleton<ReleaseMgmt.Infrastructure.Sso.IAssertionReplayStore, ReleaseMgmt.Infrastructure.Sso.DbAssertionReplayStore>();
+        services.AddSingleton<ReleaseMgmt.Infrastructure.Sso.SsoAlerts>();
+        services.AddSingleton<ReleaseMgmt.Infrastructure.Sso.SsoIdentityResolver>();
+        services.AddSingleton<ReleaseMgmt.Infrastructure.Sso.TenantSsoService>();
+        services.AddSingleton<ReleaseMgmt.Infrastructure.Sso.ScimService>();
         services.AddSingleton<SyncPollerService>();
         services.AddHostedService(sp => sp.GetRequiredService<SyncPollerService>());
         services.AddSingleton<SyncWatchdogService>();

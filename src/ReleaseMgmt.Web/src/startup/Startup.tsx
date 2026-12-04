@@ -2,6 +2,7 @@ import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { Compass, Rocket } from 'lucide-react'
 import { devLogin, getAuthConfig, logout, type AuthConfig } from '../api'
 import { signInMessage, withoutSignInReason } from '../signinReason'
+import { organisationLoginPath, validSlug } from '../sso/ssoLogic'
 import { ThemeChoices } from '../shell/UserMenu'
 import { Button, LoadingState, Notice, Panel } from '../ui'
 import './startup.css'
@@ -39,6 +40,8 @@ export function SignIn({ onDone }: { onDone: () => void }) {
   const [role, setRole] = useState('RTE')
   const [error, setError] = useState<string | null>(null)
   const [cfg, setCfg] = useState<AuthConfig | null>(null)
+  const [org, setOrg] = useState('')   // REOS-200: a tenant's own single sign-on starts at /sso/<organisation>/login
+  const [orgError, setOrgError] = useState<string | null>(null)
   const first = useRef<HTMLInputElement>(null)
   // REOS-65: a refused organisation sign-in comes back as /?signin=<reason>; show it in words, then drop it from the address so a reload is clean
   const [refused] = useState(() => signInMessage(window.location.search))
@@ -61,6 +64,14 @@ export function SignIn({ onDone }: { onDone: () => void }) {
           <a className="os-button primary" href="/auth/login">Organisation sign-in</a>
           {cfg?.passwordResetUrl && <a className="os-link" href={cfg.passwordResetUrl} rel="noreferrer">Forgot your password? Reset it with your authenticator app or MFA code</a>}
         </p>
+      </Panel>
+      <Panel title="Your organisation’s single sign-on" subtitle="If your organisation has its own identity provider, enter its name (the short name in the address your administrator gave you).">
+        <form className="os-start-form" onSubmit={e => { e.preventDefault(); if (validSlug(org)) window.location.assign(organisationLoginPath(org)); else setOrgError('Enter the organisation name: letters, digits and hyphens.') }}>
+          <label className="os-start-field"><span>Organisation</span>
+            <input type="text" autoComplete="organization" autoCapitalize="none" spellCheck={false} value={org} onChange={e => { setOrg(e.target.value); setOrgError(null) }} /></label>
+          <div><Button type="submit">Sign in through your organisation</Button></div>
+          {orgError && <Alert><Notice tone="danger" title="Check the name">{orgError}</Notice></Alert>}
+        </form>
       </Panel>
       <Panel title="Development sign-in" subtitle="Available only in the Development environment.">
         <form className="os-start-form" onSubmit={submit}>

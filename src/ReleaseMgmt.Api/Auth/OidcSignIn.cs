@@ -53,6 +53,13 @@ public static class OidcSignIn
             ctx.Fail(new SignInRefused(Reasons.EmailUnverified, "The identity provider says this email address is not verified"));
             return;
         }
+        // REOS-200: a person of a tenant that enforces single sign-on can only come in through that tenant's own connection, never through the host's shared one
+        if (await ctx.HttpContext.RequestServices.GetRequiredService<ReleaseMgmt.Infrastructure.Sso.TenantSsoService>().IsEnforcedForEmailAsync(email, ctx.HttpContext.RequestAborted))
+        {
+            log.LogWarning("Organisation sign-in refused for {Email}: their organisation enforces its own single sign-on", email);
+            ctx.Fail(new SignInRefused(Reasons.SsoRequired, "Your organisation requires you to sign in through its own single sign-on"));
+            return;
+        }
         var roles = RoleMapper.AddRoles(id, roleMap, defaultRole);
         if (roles.Count == 0)
         {
@@ -84,6 +91,7 @@ public static class OidcSignIn
         public const string IdentityConflict = "identity-conflict"; // the email belongs to an account bound to another identity (Q-SEC-B8)
         public const string Denied = "denied";     // the identity provider answered error=access_denied (the user cancelled, or is not assigned to the app)
         public const string Expired = "expired";   // state or correlation cookie missing or unreadable: an old tab, a second tab, or a replayed callback
+        public const string SsoRequired = "sso-required";   // REOS-200: the person's organisation enforces its own single sign-on
         public const string Failed = "failed";     // anything else: the identity provider's error, an invalid token, an unreachable provider
     }
 

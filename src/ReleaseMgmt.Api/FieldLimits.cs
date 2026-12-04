@@ -199,6 +199,9 @@ public static class FieldLimits
         [typeof(EmailEndpoints.SuppressionBody)] = new() { ["Address"] = 320, ["Detail"] = 500 },
         [typeof(ExecDigestEndpoints.SettingsBody)] = new() { ["Scope"] = Code, ["SendTime"] = 5, ["ZoneId"] = 64, ["Subject"] = 150 },   // REOS-214: the bounds the schema and ExecDigestService check
         [typeof(ExecDigestEndpoints.RecipientBody)] = new() { ["UserId"] = Id, ["Address"] = 320 },
+        [typeof(GitHubEndpoints.KeyBody)] = new() { ["PrivateKey"] = 16384 },   // REOS-170: the bound GitHubAppService.SaveAppKeyAsync checks
+        [typeof(GitHubEndpoints.RepositoryBody)] = new() { ["InstallationId"] = Id, ["FullName"] = 140 },
+        [typeof(GitHubEndpoints.ManifestBody)] = new() { ["RepositoryId"] = Id, ["FromTag"] = 255, ["ToTag"] = 255 },
         [typeof(IngestDeployment)] = new()
         {
             ["ExternalId"] = ReleaseModelLimits.MaxExternalId, ["ServiceKey"] = ReleaseModelLimits.MaxServiceKey, ["Environment"] = ReleaseModelLimits.MaxEnvironmentName,

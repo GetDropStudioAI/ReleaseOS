@@ -77,7 +77,7 @@ public class PublicApiTests
         Assert.DoesNotContain(t.Secret, list); Assert.DoesNotContain(hash, list); Assert.DoesNotContain("\"secret\"", list);
         Assert.Contains("Dashboard", list);
         // the secret is in no byte of the database file or its write-ahead log
-        Microsoft.Data.Sqlite.SqliteConnection.ClearAllPools();
+        SqlitePoolGate.ClearAll();
         foreach (var file in new[] { f.DbPath, f.DbPath + "-wal" }.Where(File.Exists))
         {
             using var s = new FileStream(file, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);

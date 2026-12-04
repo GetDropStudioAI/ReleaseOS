@@ -91,6 +91,6 @@ public class AuditChainApiTests
             await p.WaitForExitAsync();
             return (p.ExitCode, output);
         }
-        finally { Microsoft.Data.Sqlite.SqliteConnection.ClearAllPools(); try { File.Delete(copy); } catch (IOException) { } }
+        finally { SqlitePoolGate.ClearAll(); try { File.Delete(copy); } catch (IOException) { } }
     }
 }

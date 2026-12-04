@@ -390,7 +390,7 @@ public class CalendarTests
         Assert.Equal("0", Scalar(c.F, $"SELECT COUNT(*) FROM AuditEvents WHERE COALESCE(BeforeJson,'') || COALESCE(AfterJson,'') || EntityId LIKE '%{tok.Token}%' OR COALESCE(BeforeJson,'') || COALESCE(AfterJson,'') LIKE '%{tok2}%'"));
         Assert.Equal("0", Scalar(c.F, $"SELECT COUNT(*) FROM AuditEvents WHERE COALESCE(AfterJson,'') LIKE '%{IcsTokenService.Hash(tok2)}%'"));
 
-        Microsoft.Data.Sqlite.SqliteConnection.ClearAllPools();
+        SqlitePoolGate.ClearAll();
         var dir = Path.GetDirectoryName(c.F.DbPath)!;
         var checkedFiles = 0;
         foreach (var file in Directory.EnumerateFiles(dir, "*", SearchOption.AllDirectories))

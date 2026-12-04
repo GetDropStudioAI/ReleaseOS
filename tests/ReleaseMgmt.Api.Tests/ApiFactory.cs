@@ -3,6 +3,7 @@ using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.AspNetCore.TestHost;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using ReleaseMgmt.Infrastructure.Comms;
 using ReleaseMgmt.Infrastructure.Email;
@@ -26,6 +27,22 @@ public sealed class RecordingWebhookSender : IWebhookSender
     public Task<WebhookSendResult> SendAsync(WebhookTarget target, WebhookRequest request, CancellationToken ct) { Sent.Enqueue((target, request)); return Task.FromResult(Answer(request)); }
 }
 
+/// <summary>
+/// Test classes run in parallel, and several of them (and every ApiFactory.Dispose) closed ALL pooled SQLite connections to release their database file. A host starting at that moment
+/// (migrations, the webhook-address upgrade) could be handed a pooled connection that was being closed: "Cannot access a disposed object. Object name: 'SQLitePCL.sqlite3'" in
+/// WebhookUrlProtectionUpgrade (one macOS CI run of a 1457-test suite). Hosts now start under the read side of this lock and a pool clear takes the write side, so a clear never overlaps a start.
+/// </summary>
+public static class SqlitePoolGate
+{
+    public static readonly ReaderWriterLockSlim Lock = new(LockRecursionPolicy.SupportsRecursion);
+    public static void ClearAll()
+    {
+        Lock.EnterWriteLock();
+        try { Microsoft.Data.Sqlite.SqliteConnection.ClearAllPools(); }
+        finally { Lock.ExitWriteLock(); }
+    }
+}
+
 public sealed class ApiFactory(string environment = "Development", bool demoData = false, string? passwordResetUrl = null, bool requireIfMatch = false, long? attachmentMaxBytes = null, IReadOnlyDictionary<string, string>? settings = null) : WebApplicationFactory<Program>
 {
     private readonly string _dir = Directory.CreateTempSubdirectory("reos-api-").FullName;
@@ -40,6 +57,13 @@ public sealed class ApiFactory(string environment = "Development", bool demoData
     public TimeProvider? Clock { get; init; }
     /// <summary>REOS-174: a test replaces a service (the module entitlements) after the host's own registrations.</summary>
     public Action<IServiceCollection>? ConfigureServices { get; init; }
+
+    protected override IHost CreateHost(IHostBuilder builder)
+    {
+        SqlitePoolGate.Lock.EnterReadLock();   // see SqlitePoolGate
+        try { return base.CreateHost(builder); }
+        finally { SqlitePoolGate.Lock.ExitReadLock(); }
+    }
 
     protected override void ConfigureWebHost(IWebHostBuilder builder)
     {
@@ -90,7 +114,7 @@ public sealed class ApiFactory(string environment = "Development", bool demoData
     protected override void Dispose(bool disposing)
     {
         base.Dispose(disposing);
-        Microsoft.Data.Sqlite.SqliteConnection.ClearAllPools();
+        SqlitePoolGate.ClearAll();
         KeepLogOfUnhandledException();
         try { Directory.Delete(_dir, true); } catch (IOException) { }
     }

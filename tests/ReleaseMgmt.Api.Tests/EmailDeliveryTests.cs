@@ -530,7 +530,7 @@ public class EmailDeliveryTests
         var dir = Path.Combine(Path.GetDirectoryName(e.F.DbPath)!, "email-credentials");
         var file = Assert.Single(Directory.GetFiles(dir, "*.secret"));
         Assert.DoesNotContain(password, await File.ReadAllTextAsync(file));
-        Microsoft.Data.Sqlite.SqliteConnection.ClearAllPools();
+        SqlitePoolGate.ClearAll();
         Assert.DoesNotContain(password, Encoding.Latin1.GetString(await File.ReadAllBytesAsync(e.F.DbPath)));   // not one byte of the database file
         Assert.Equal(1, Audits(e.F, "EmailCredential", "Set"));
         Assert.DoesNotContain("hunter2", Scalar(e.F, "SELECT group_concat(coalesce(BeforeJson,'')||coalesce(AfterJson,''),' ') FROM AuditEvents"));

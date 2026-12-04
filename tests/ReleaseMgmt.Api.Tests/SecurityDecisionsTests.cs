@@ -144,7 +144,7 @@ public class SecurityDecisionsTests
         }
         finally
         {
-            Microsoft.Data.Sqlite.SqliteConnection.ClearAllPools();
+            SqlitePoolGate.ClearAll();
             try { Directory.Delete(dir, true); } catch (IOException) { }
         }
     }
@@ -166,7 +166,7 @@ public class SecurityDecisionsTests
         if (OperatingSystem.IsWindows()) return;   // Windows always has DPAPI, so the opt-out is never needed there
         using var f = new ApiFactory("Production");   // ApiFactory opts out for every Production test
         f.CreateClient();
-        Microsoft.Data.Sqlite.SqliteConnection.ClearAllPools();
+        SqlitePoolGate.ClearAll();
         var dir = Path.GetDirectoryName(f.DbPath)!;
         string Log() => string.Concat(Directory.GetFiles(dir, "log-*.txt").Select(p =>
         {

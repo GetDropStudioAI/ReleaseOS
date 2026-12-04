@@ -48,7 +48,7 @@ public sealed class AnalyticsFixture : IDisposable
     public void Dispose()
     {
         Web.Dispose();
-        SqliteConnection.ClearAllPools();
+        SqlitePoolGate.ClearAll();
         try { Directory.Delete(Dir, true); } catch (IOException) { }
     }
 

@@ -263,7 +263,7 @@ public class AuthnSecurityTests
             Assert.Equal(HttpStatusCode.OK, (await raw.SendAsync(WithCookie(HttpMethod.Post, "/auth/logout", signedOut))).StatusCode);
             Assert.Equal(HttpStatusCode.Unauthorized, (await raw.SendAsync(WithCookie(HttpMethod.Get, "/api/v1/me", signedOut))).StatusCode);
         }
-        Microsoft.Data.Sqlite.SqliteConnection.ClearAllPools();
+        SqlitePoolGate.ClearAll();
         Assert.Equal("1", Scalar(root, "SELECT COUNT(*) FROM SessionRevocations"));
         Assert.Equal("1", Scalar(root, $"SELECT COUNT(*) FROM AuditEvents WHERE EntityType='Session' AND Action='SignedOut' AND ActorUserId='{UserId(root, "out@x.com")}'"));
 
@@ -563,7 +563,7 @@ public class AuthnLogRedactionTests
         Assert.Equal(HttpStatusCode.OK, (await f.CreateClient().GetAsync($"/api/v1/ics/{token}.ics")).StatusCode);
         Assert.Equal(HttpStatusCode.NotFound, (await f.CreateClient().GetAsync($"/api/v1/ics/{token}/trains/nope.ics?x=1")).StatusCode);   // a 404 and a query string are logged too
 
-        Microsoft.Data.Sqlite.SqliteConnection.ClearAllPools();
+        SqlitePoolGate.ClearAll();
         var logs = Directory.EnumerateFiles(Path.GetDirectoryName(root.DbPath)!, "log-*.txt").Select(p =>
         {
             using var fs = new FileStream(p, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);

@@ -18,7 +18,7 @@ for (const scheme of ['light', 'dark'] as const) {
 
     test('sign-in page', async ({ page }) => {
       await page.goto('/')
-      await expect(page.locator('form')).toBeVisible()
+      await expect(page.locator('form').first()).toBeVisible()   // the page may carry two forms: the organisation (SSO) form and the development sign-in
       await scan(page, `sign-in (${scheme})`)
     })
 

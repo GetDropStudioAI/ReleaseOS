@@ -150,7 +150,7 @@ public static class SsoSignInEndpoints
             var form = await http.Request.ReadFormAsync(http.RequestAborted);
             var entry = http.RequestServices.GetRequiredService<SsoPendingStore>().Take(form["RelayState"].ToString());
             // Only a response to a request THIS app started (RelayState is single-use): an IdP-initiated or replayed post has none.
-            if (entry is null || entry.Kind != "Saml" || entry.TenantId != c.TenantId || entry.ProviderId != c.Provider.Id || entry.SamlRequestId is null) throw new SsoException(SsoFailure.InResponseTo, "The response answers no request this app started");
+            if (entry is null || entry.Kind != "Saml" || entry.TenantId != c.TenantId || entry.ProviderId != c.Provider.Id || entry.SamlRequestId is null) throw new SsoException(SsoFailure.State, "The response answers no request this app started, or its relay state was used before or has expired");
             var svc = http.RequestServices.GetRequiredService<TenantSsoService>();
             var certs = await svc.TrustedCertificatesAsync(c.Provider.Id, c.TenantId, http.RequestAborted);
             var baseUrl = SsoAddresses.BaseUrl(http.Request, http.RequestServices.GetRequiredService<IConfiguration>());

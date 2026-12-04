@@ -15,7 +15,7 @@ public class TenantOidcSignInTests
 {
     private const string AcmeIssuer = "https://login.fake.example/acme/v2.0", GlobexIssuer = "https://login.fake.example/globex/v2.0";
 
-    private static async Task Connect(HttpClient admin, FakeOidcIdp idp, params (string Group, string Role)[] mappings)
+    internal static async Task Connect(HttpClient admin, FakeOidcIdp idp, params (string Group, string Role)[] mappings)
     {
         await Ok(await admin.PutAsJsonAsync("/api/v1/sso/provider", new { protocol = "Oidc", displayName = "Fake Entra", issuer = idp.Issuer, clientId = idp.ClientId }));
         await Ok(await admin.PutAsJsonAsync("/api/v1/sso/oidc-secret", new { secret = idp.ClientSecret }));
@@ -23,7 +23,7 @@ public class TenantOidcSignInTests
         await Ok(await admin.PostAsync("/api/v1/sso/provider:activate", null));
     }
 
-    private static async Task<HttpResponseMessage> SignIn(HttpClient browser, string slug, FakeOidcIdp idp, string returnUrl = "")
+    internal static async Task<HttpResponseMessage> SignIn(HttpClient browser, string slug, FakeOidcIdp idp, string returnUrl = "")
     {
         var login = await browser.GetAsync($"/sso/{slug}/login{returnUrl}");
         Assert.Equal(HttpStatusCode.Redirect, login.StatusCode);

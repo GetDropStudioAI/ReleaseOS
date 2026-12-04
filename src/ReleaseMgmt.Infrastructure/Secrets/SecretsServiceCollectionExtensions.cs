@@ -29,6 +29,7 @@ public static class SecretsServiceCollectionExtensions
         services.TryAddSingleton<ISecretEnvelope, SecretEnvelope>();
         services.TryAddSingleton<SecretFileStore>();
         services.TryAddSingleton<SecretMigrator>();
+        services.TryAddSingleton<TenantSecretsAdminService>();
         services.TryAddEnumerable(ServiceDescriptor.Singleton<IHostedService, KmsProviderCheck>());
         return services;
     }

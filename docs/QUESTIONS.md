@@ -2418,3 +2418,34 @@ Postgres 16 was started from a temporary cluster under `/var/tmp` (the scratchpa
 - The webhook URL vault and the outbound webhook signing secrets (Q-202p).
 - The Postgres track: unchanged by this step (no schema change).
 
+## Q-202 (step 3) · REOS-202 · Per-tenant secrets: API and screen
+**Built to the following; say if any is wrong.** Design and the route table: `docs/TENANT_SECRETS_DESIGN.md`, "Step 3". Every item below was a judgment call.
+
+### Q-202s: the operator role is Admin (RTE and Release Manager)
+**Built:** the design says "operator-only" and the app has no platform-operator role. Every route is the existing `Admin` policy, the most restrictive role used for host and tenant administration (workspace creation and member changes use it; `ReleaseManager` alone is the Go/No-Go role, not an administration one). So an RTE can rotate, re-wrap, re-encrypt and **shred their own tenant**. The slug typed back, the mandatory reason, the confirmation dialog and the audit rows are the guard. If shredding should be narrower (Release Manager only, or a separate platform role), change the one policy on `/keys:shred`; the role matrix test then says who passes. Say if wrong.
+
+### Q-202t: the tenant is the session's, so there is no "shred another tenant"
+**Built:** no route takes a tenant; the API reads the tenant claim `WorkspaceResolution` set from the person's own account. That makes cross-tenant access impossible by construction (and the key service still refuses a foreign ambient tenant with `SecretTenantMismatchException`, mapped to 404, which a test proves with a substituted service). The cost: a hosting operator who administers many tenants has no screen for the others. That needs a platform-operator identity, which the app does not have; a later story.
+
+### Q-202u: the sweep is a service of its own, and its audit row says `Swept`
+**Built:** `SecretMigrator.ReencryptAsync` changes files, not rows, so it wrote no audit row. `TenantSecretsAdminService.SweepAsync` runs it and then writes one `AuditEvents` row (`TenantKeys`, `Swept`, after `{tenantId, reencrypted}`, filed host-wide like the other key rows) and one `SecretAccessLog` row (`tenant-secrets`, `Rotate`, `Ok`) in one transaction, with the actor. A failed file inside the sweep still raises its own alert and a `Failed` log row (step 2). The sweep is not behind `If-Match` (it acts on the whole tenant, like rewrap).
+
+### Q-202v: rotate needs an existing key, and the screen offers it only then
+**Built:** the service creates a first key on `rotate` when the tenant has none, but the UI offers Rotate only with an Active key (its `If-Match` is that key's `version`), and says "no key yet; the first one is created when the first secret is saved". Re-wrap, re-encrypt and shred are likewise disabled with a reason when they cannot apply. `If-Match` is required by default (428); a stale one is 409 with the current row, and the screen reloads and says so.
+
+### Q-202w: the access log shows a person by name, secrets by name only
+**Built:** `actorName` is the user's display name looked up for the page; reads by the stores carry no person (step 2, Q-202k), shown as "The system". The page lists the 50 most recent rows and has a Refresh; there is no paging, filter or export (the audit viewer covers the key rows too).
+
+### Q-202x: the e2e specs do not complete a shred
+**Built:** the Playwright shred test opens the dialog, proves the confirm button stays off until the slug is typed back and a reason is given, and cancels. The e2e database is shared and its default tenant holds the credentials the other specs use, so a completed shred would break the rest of the run, and no person of another tenant can be signed in. Completing a shred (state, audit and log rows, final, 422s) is proved in `TenantSecretsApiTests` against a second tenant.
+
+### Q-202y: test hosts get their own AI credentials directory
+**Built:** `ApiFactory` now sets `Ai:CredentialsDirectory` to a folder of the host's own. Before, every test host shared `bin/.../data/ai`; since the AI key is an envelope under the host's own tenant key, a file left by another host made the sweep fail authentication (and raise a SyncAlert) in `WorkspaceIsolationTests`, which now calls the new sweep route as every role. Production is unaffected (one database, one directory).
+
+### Q-202z: field limits of the shred body
+**Built:** `FieldLimits` gives `confirmSlug` 200 characters (like a name) and `reason` 500 (the key service's own limit), so an over-long value is 422 `FieldTooLong` before the handler runs and nothing is written. `FieldLimitTests` demanded the rows.
+
+### Not done (REOS-202 step 3)
+- Scheduling rewrap and the sweep; a platform-operator role and a multi-tenant operator screen (Q-202s, Q-202t).
+- The webhook URL vault (Q-202p), a real cloud KMS client and moving keys between providers (Q-202o): unchanged.
+

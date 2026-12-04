@@ -48,8 +48,10 @@ export function SearchField({ label, placeholder, value, onChange, shortcut, inp
  * modal: focus starts on Cancel (the safe choice), Escape cancels, and focus returns to the element that opened it. While `pending`, both
  * buttons are disabled so a double click cannot confirm twice.
  */
-export function ConfirmDialog({ open, title, children, confirmLabel, pendingLabel, destructive, pending, onConfirm, onCancel }: {
+export function ConfirmDialog({ open, title, children, confirmLabel, pendingLabel, destructive, pending, confirmDisabled, onConfirm, onCancel }: {
   open: boolean; title: string; children?: ReactNode; confirmLabel: string; pendingLabel?: string; destructive?: boolean; pending?: boolean
+  /** The confirm button stays off until the person has done what the dialog asks (typing a name back); the dialog's own text says what that is, so the button is described by it. */
+  confirmDisabled?: boolean
   onConfirm: () => void; onCancel: () => void
 }) {
   const ref = useRef<HTMLDialogElement>(null)
@@ -69,7 +71,7 @@ export function ConfirmDialog({ open, title, children, confirmLabel, pendingLabe
       {children && <div id={bodyId} className="os-dialog-body">{children}</div>}
       <div className="os-dialog-actions">
         <Button ref={cancel} variant="secondary" disabled={pending} onClick={onCancel}>Cancel</Button>
-        <Button variant={destructive ? 'destructive' : 'primary'} className={destructive ? 'filled' : undefined} disabled={pending} onClick={onConfirm}>
+        <Button variant={destructive ? 'destructive' : 'primary'} className={destructive ? 'filled' : undefined} disabled={pending || confirmDisabled} aria-describedby={confirmDisabled && children ? bodyId : undefined} onClick={onConfirm}>
           {pending ? (pendingLabel ?? 'Working…') : confirmLabel}
         </Button>
       </div>

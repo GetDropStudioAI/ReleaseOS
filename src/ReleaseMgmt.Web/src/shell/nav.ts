@@ -30,6 +30,7 @@ export const NAV: NavGroup[] = [
       { view: 'environments', label: 'Environments' },
       { view: 'admin', label: 'Teams & settings', need: 'admin' },
       { view: 'runtime-settings', label: 'Runtime settings', need: 'admin' },   // REOS-212: the PDF licence and the AI credential, Admin only
+      { view: 'tenant-secrets', label: 'Tenant secrets', need: 'admin' },   // REOS-202: the tenant's encryption keys (rotate, re-wrap, re-encrypt, shred) and who touched a secret; Admin only
       { view: 'data-quality', label: 'Data quality' },   // REOS-218: findings about missing or stale data; every role reads, the badge is for people who may act
       { view: 'templates', label: 'Templates' },
       { view: 'library', label: 'Comm library' },

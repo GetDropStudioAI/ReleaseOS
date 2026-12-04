@@ -27,6 +27,18 @@ public sealed class DbRuleExceptionHandler : IExceptionHandler
             await ctx.Response.WriteAsJsonAsync(new { guard = "NotFound", message = "Not found" }, ct);
             return true;
         }
+        if (ex is ReleaseMgmt.Domain.Secrets.SecretTenantMismatchException)   // REOS-202: a secret or key of another tenant is one that does not exist here
+        {
+            ctx.Response.StatusCode = StatusCodes.Status404NotFound;
+            await ctx.Response.WriteAsJsonAsync(new { guard = "NotFound", message = "Not found" }, ct);
+            return true;
+        }
+        if (ex is ReleaseMgmt.Domain.Secrets.TenantKeyDestroyedException or ReleaseMgmt.Domain.Secrets.SecretUnreadableException)   // REOS-202: readable, never a 500, never a value
+        {
+            ctx.Response.StatusCode = StatusCodes.Status422UnprocessableEntity;
+            await ctx.Response.WriteAsJsonAsync(new { guard = ex is ReleaseMgmt.Domain.Secrets.TenantKeyDestroyedException ? ReleaseMgmt.Domain.Secrets.SecretGuards.TenantKeyDestroyed : "SecretUnreadable", message = ex.Message }, ct);
+            return true;
+        }
         if (!DbRules.TryGetMessage(ex, out var message)) return false;
         ctx.Response.StatusCode = StatusCodes.Status422UnprocessableEntity;
         await ctx.Response.WriteAsJsonAsync(new { guard = Guards.DbRule, message }, ct);

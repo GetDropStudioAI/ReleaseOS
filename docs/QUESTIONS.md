@@ -2552,3 +2552,6 @@ Built to: the same code, `Jobs:Worker:Enabled` on, one host: nothing else to run
 - Built to: the doubled timeout budget (120 s test, 20 s expect) applies to the Windows CI runners as well as macOS (tests/e2e/playwright.config.ts). The Edge lane's cold sign-in exceeded 60 s in two different specs on two runs; a Windows Chrome spec (github viewer page) hit the 10 s expect once. Say if wrong: it is a budget, every assertion is unchanged.
 - Open, not reproduced: macOS Chrome showed a single 2-minute timeout in a different spec on three of the last runs (inbox, webhooks pause, analytics SVG download), each passing on the re-run. Cause is the slow runner (the lane takes about two hours); if it keeps up, shard the macOS e2e lane.
 - Firefox on macOS (non-gating, D65) still times out in one spec per run (csp, governance); unchanged.
+
+## Q-sprint-13-start: Sprint 12 closed, Sprint 13 started automatically (2026-12-04)
+Built to: Sprint 12 (502) closed 2026-12-04 after the exit checks passed; its 14 stories (all In Review, none signed off) were carried to Sprint 13 (503), which started the same minute with its goal kept and the same length, 14 days (to 2026-12-18). They stay In Review: Done waits for the owner's sign-off. Say if wrong: the carried In Review stories count against Sprint 13's load until signed off.

@@ -102,7 +102,9 @@ REOS-217 and REOS-216 both change the schema, so at most two schema sessions at 
 
 ### Sprint 12 status (2026-12-04)
 
-In Review, merged to `main` and `Team` in d1c1ca9 (tools/regress.sh 26 of 26, schema 103 tables, 261 triggers, 77 indexes, oracle 1066 cases): REOS-189, 190, 198 (not done: full regression on Postgres, no provider yet), 215, 216 (upgrade 024), 217 (upgrade 025), 218, 219. In progress on their own branches: REOS-169 (upgrade 026) and REOS-170 (upgrade 027). Held: REOS-199 (runs alone after 169 and 170 merge), then 200, 201, 202.
+All thirteen stories are built, merged to `main` and `Team` and In Review (Done waits for the owner's sign-off): REOS-169 (ServiceNow write-back, upgrade 026), 170 (GitHub App, 027), 189 (readiness summaries), 190 (read-only MCP server and query), 198 (Postgres trigger port batch 2; not done: the full .NET and Playwright regression on Postgres, the app has no Postgres provider yet), 199 (tenant model, 028), 200 (per-tenant SSO and SCIM, 029), 201 (durable job queue, 031), 202 (per-tenant secrets, 030), and the five stories the owner added: 215 (gate analytics), 216 (milestone slip, 024), 217 (scheduled reports, 025), 218 (data quality), 219 (Leadership page).
+Schema is 125 tables, 458 triggers, 98 indexes; the schema oracle has 1475 cases and every one passes on SQLite and on Postgres. `tools/regress.sh` was 26 of 26 on each pushed commit.
+Human checks waiting: a real Jira Cloud site (REOS-168), real mail clients (REOS-214, 217), a ServiceNow developer instance (REOS-169), a GitHub App install on a test repository (REOS-170), a real Entra ID and Okta or Keycloak trial (REOS-200), a real cloud KMS (REOS-202). Not migrated to the queue yet: see docs/QUESTIONS.md (REOS-201).
 
 ## Sprint 13: gates in GitHub, Microsoft 365, Slack, drafting, billing, regions (84 pts)
 

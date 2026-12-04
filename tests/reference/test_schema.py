@@ -1770,6 +1770,7 @@ check(db27, GP, False, "a pull request of a repository in another workspace", ('
 check(db27, "UPDATE GitHubPullRequests SET Number=99 WHERE Id='pr1'", False, "a merged pull request renumbered", expect="does not change")
 check(db27, "UPDATE GitHubPullRequests SET MergeCommitSha=? WHERE Id='pr1'", False, "a merge commit rewritten", (SHA2,), expect="does not change")
 check(db27, "UPDATE GitHubPullRequests SET Title='Add shopping cart', LastSeenAt=? WHERE Id='pr1'", True, "a title edited on GitHub is followed", (NOW,))
+check(db27, "UPDATE GitHubPullRequests SET WorkspaceId='w2' WHERE Id='pr1'", False, "a pull request moved to another workspace", expect="cannot move to another workspace")
 GT = "INSERT INTO GitHubTags(Id,WorkspaceId,RepositoryId,Name,CommitSha,CommitAt,FirstSeenAt,LastSeenAt) VALUES(?,?,?,?,?,?,?,?)"
 check(db27, GT, True, "a tag", ('tg1', 'default', 'gr1', 'v1.0.0', SHA1, NOW, NOW, NOW))
 check(db27, GT, False, "the same tag twice", ('tg2', 'default', 'gr1', 'v1.0.0', SHA2, NOW, NOW, NOW), expect="UNIQUE")
@@ -1777,6 +1778,7 @@ check(db27, GT, False, "a tag name with a space", ('tg2', 'default', 'gr1', 'v 1
 check(db27, GT, False, "a tag of a repository in another workspace", ('tg2', 'w2', 'gr1', 'v2.0.0', SHA2, NOW, NOW, NOW), expect="belongs to another workspace")
 check(db27, GT, True, "a second tag", ('tg3', 'default', 'gr1', 'v1.1.0', SHA3, NOW, NOW, NOW))
 check(db27, "UPDATE GitHubTags SET ReleaseName='Shop 1.1', ReleasePublishedAt=? WHERE Id='tg3'", True, "a release published on a tag", (NOW,))
+check(db27, "UPDATE GitHubTags SET WorkspaceId='w2' WHERE Id='tg3'", False, "a tag moved to another workspace", expect="cannot move to another workspace")
 GM = "INSERT INTO GitHubManifests(Id,WorkspaceId,ReleaseTrainId,RepositoryId,FromTag,ToTag,FromSha,ToSha,CommitCount,PullRequestCount,BuiltByUserId,BuiltAt) VALUES(?,?,?,?,?,?,?,?,?,?,'rte',?)"
 check(db27, GM, True, "a manifest between two tags, linked to a release", ('gm1', 'default', 't1', 'gr1', 'v1.0.0', 'v1.1.0', SHA1, SHA3, 4, 1, NOW))
 check(db27, GM, True, "a rebuild is a new manifest", ('gm2', 'default', 't1', 'gr1', 'v1.0.0', 'v1.1.0', SHA1, SHA3, 4, 1, NOW))

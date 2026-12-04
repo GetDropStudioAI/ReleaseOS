@@ -1,8 +1,8 @@
 # SQLite to Postgres migration report
 
-Source `big.db` into schema `mig_1550_8`
+Source `big.db` into schema `mig_861_8`
 
-**Result: zero differences.** 102146 rows in 99 tables; 261 of 261 foreign keys validated; 241 triggers; 222 indexes; 5 audit chain(s) verified on both engines.
+**Result: zero differences.** 22146 rows in 112 tables; 304 of 304 foreign keys validated; 292 triggers; 256 indexes; 5 audit chain(s) verified on both engines.
 
 | Table | Source rows | Target rows | Source digest | Target digest | Equal |
 |---|---:|---:|---|---|---|
@@ -18,9 +18,9 @@ Source `big.db` into schema `mig_1550_8`
 | ApprovalPolicyRequirements | 0 | 0 | `0000000000000000` | `0000000000000000` | yes |
 | Approvals | 0 | 0 | `0000000000000000` | `0000000000000000` | yes |
 | Attachments | 0 | 0 | `0000000000000000` | `0000000000000000` | yes |
-| AuditChainHeads | 2 | 2 | `3ee3e70ff383d451` | `3ee3e70ff383d451` | yes |
-| AuditEvents | 100476 | 100476 | `a0870a6e5b698d80` | `a0870a6e5b698d80` | yes |
-| Baselines | 40 | 40 | `3d7010c189816b8c` | `3d7010c189816b8c` | yes |
+| AuditChainHeads | 2 | 2 | `69788c33a6efefd1` | `69788c33a6efefd1` | yes |
+| AuditEvents | 20476 | 20476 | `6d6a6c332e2a283e` | `6d6a6c332e2a283e` | yes |
+| Baselines | 40 | 40 | `5dbf80503d0aaad7` | `5dbf80503d0aaad7` | yes |
 | Blockers | 9 | 9 | `16039b5c04fb4650` | `16039b5c04fb4650` | yes |
 | BundledProducts | 103 | 103 | `528456ea71cf2906` | `528456ea71cf2906` | yes |
 | CabAgendaItems | 0 | 0 | `0000000000000000` | `0000000000000000` | yes |
@@ -54,6 +54,12 @@ Source `big.db` into schema `mig_1550_8`
 | FreezeWindows | 3 | 3 | `405830df73c5687d` | `405830df73c5687d` | yes |
 | GateTransitions | 250 | 250 | `d57d08c62ddde5dd` | `d57d08c62ddde5dd` | yes |
 | GateWaivers | 5 | 5 | `8576c4f296d3c865` | `8576c4f296d3c865` | yes |
+| GitHubInstallations | 0 | 0 | `0000000000000000` | `0000000000000000` | yes |
+| GitHubManifestItems | 0 | 0 | `0000000000000000` | `0000000000000000` | yes |
+| GitHubManifests | 0 | 0 | `0000000000000000` | `0000000000000000` | yes |
+| GitHubPullRequests | 0 | 0 | `0000000000000000` | `0000000000000000` | yes |
+| GitHubRepositories | 0 | 0 | `0000000000000000` | `0000000000000000` | yes |
+| GitHubTags | 0 | 0 | `0000000000000000` | `0000000000000000` | yes |
 | GoNoGoConditions | 2 | 2 | `3a078fcab8176b6c` | `3a078fcab8176b6c` | yes |
 | GoNoGoDecisions | 38 | 38 | `825063c45402a6f3` | `825063c45402a6f3` | yes |
 | Holidays | 0 | 0 | `0000000000000000` | `0000000000000000` | yes |
@@ -69,17 +75,24 @@ Source `big.db` into schema `mig_1550_8`
 | MetricRollups | 0 | 0 | `0000000000000000` | `0000000000000000` | yes |
 | MetricSamples | 0 | 0 | `0000000000000000` | `0000000000000000` | yes |
 | MetricSnapshots | 0 | 0 | `0000000000000000` | `0000000000000000` | yes |
+| MilestoneDependencies | 0 | 0 | `0000000000000000` | `0000000000000000` | yes |
 | NotificationPreferences | 0 | 0 | `0000000000000000` | `0000000000000000` | yes |
 | Notifications | 0 | 0 | `0000000000000000` | `0000000000000000` | yes |
 | ParsePreviews | 0 | 0 | `0000000000000000` | `0000000000000000` | yes |
-| PirActions | 6 | 6 | `f8db74ea2289235a` | `f8db74ea2289235a` | yes |
-| PostImplementationReviews | 8 | 8 | `d1d5e1ce55b379c9` | `d1d5e1ce55b379c9` | yes |
+| PirActions | 6 | 6 | `583d14fd988a38ab` | `583d14fd988a38ab` | yes |
+| PostImplementationReviews | 8 | 8 | `ec45cd1d87bb47c9` | `ec45cd1d87bb47c9` | yes |
 | ReleaseClientDates | 18 | 18 | `fc455f9166635103` | `fc455f9166635103` | yes |
 | ReleaseTrains | 42 | 42 | `a28156772b79ef90` | `a28156772b79ef90` | yes |
 | ReleaseTypes | 12 | 12 | `764555c7543b16d3` | `764555c7543b16d3` | yes |
 | ReleaseVersions | 9 | 9 | `1345a0a8953a5cc6` | `1345a0a8953a5cc6` | yes |
 | RunbookRuns | 36 | 36 | `56d6384764b014a9` | `56d6384764b014a9` | yes |
 | RunbookSteps | 232 | 232 | `0d4960353b927321` | `0d4960353b927321` | yes |
+| ScheduledReportRecipients | 0 | 0 | `0000000000000000` | `0000000000000000` | yes |
+| ScheduledReportSends | 0 | 0 | `0000000000000000` | `0000000000000000` | yes |
+| ScheduledReports | 0 | 0 | `0000000000000000` | `0000000000000000` | yes |
+| ServiceNowCabObservations | 0 | 0 | `0000000000000000` | `0000000000000000` | yes |
+| ServiceNowChanges | 0 | 0 | `0000000000000000` | `0000000000000000` | yes |
+| ServiceNowWritebackSettings | 0 | 0 | `0000000000000000` | `0000000000000000` | yes |
 | SessionRevocations | 0 | 0 | `0000000000000000` | `0000000000000000` | yes |
 | StageGates | 132 | 132 | `3c6e6bcd91679442` | `3c6e6bcd91679442` | yes |
 | StepDependencies | 168 | 168 | `6efeaa255bc1a5fe` | `6efeaa255bc1a5fe` | yes |
@@ -104,12 +117,12 @@ Source `big.db` into schema `mig_1550_8`
 | WebhookSubscriptions | 0 | 0 | `0000000000000000` | `0000000000000000` | yes |
 | WorkspaceMembers | 15 | 15 | `ffd12c4f052fb0d4` | `ffd12c4f052fb0d4` | yes |
 | WorkspaceModules | 0 | 0 | `0000000000000000` | `0000000000000000` | yes |
-| Workspaces | 5 | 5 | `6a46c86eedd63773` | `6a46c86eedd63773` | yes |
+| Workspaces | 5 | 5 | `fe3ea638745390ec` | `fe3ea638745390ec` | yes |
 
 | Audit chain | Sealed rows | SQLite | Postgres |
 |---|---:|---|---|
 | default | 0 | Verified | Verified |
-| loadws | 100000 | Verified | Verified |
+| loadws | 20000 | Verified | Verified |
 | sealed1 | 300 | Verified | Verified |
 | ws-cards | 0 | Verified | Verified |
 | ws-pay | 0 | Verified | Verified |

@@ -272,6 +272,7 @@ def translate_sql(sql, idents, where="", todos=None):
     todos = todos if todos is not None else Todos()
     s = re.sub(r"strftime\(\s*'%Y-%m-%dT%H:%M:%SZ'\s*,\s*'now'\s*\)", "app_now()", sql)
     s = re.sub(r"lower\(\s*hex\(\s*randomblob\(\s*16\s*\)\s*\)\s*\)", "replace(gen_random_uuid()::text,'-','')", s)
+    s = re.sub(r"\bjson_each\(", "app_json_each(", s)                                        # REOS-170: the read-only permission rule iterates a JSON object's values
     s = re.sub(r"\bchar\(\s*(\d+)\s*\)", r"chr(\1)", s)                                 # char(10): one code point, as used in the CHECKs
     s = re.sub(r"printf\(\s*'%0(\d+)d'\s*,\s*([^()]+?)\s*\)", r"lpad((\2)::text,\1,'0')", s)   # oracle fixtures only
     s = re.sub(r"\b(AND|OR|WHERE|WHEN|NOT)\s+([01])(?![\w.])", lambda m: f"{m.group(1)} {'TRUE' if m.group(2) == '1' else 'FALSE'}", s)   # SQLite predicate constants 0/1 (REOS-198)
@@ -356,6 +357,14 @@ BEGIN
     IF t IS NULL THEN RETURN NULL; END IF;
     RETURN jsonb_typeof(t::jsonb);
 EXCEPTION WHEN others THEN RETURN NULL;
+END $f$"""),
+    ("function", "app_json_each", """CREATE OR REPLACE FUNCTION app_json_each(t text) RETURNS TABLE(value text) LANGUAGE plpgsql IMMUTABLE AS $f$
+BEGIN
+    -- json_each(): the values of a JSON object or the elements of a JSON array; nothing for text that is not JSON (a BEFORE trigger runs before the CHECK that refuses it)
+    IF t IS NULL OR NOT app_json_valid(t) THEN RETURN; END IF;
+    IF app_json_type(t) = 'object' THEN RETURN QUERY SELECT e.value FROM jsonb_each_text(t::jsonb) e;
+    ELSIF app_json_type(t) = 'array' THEN RETURN QUERY SELECT e FROM jsonb_array_elements_text(t::jsonb) e;
+    END IF;
 END $f$"""),
     ("function", "app_date", """CREATE OR REPLACE FUNCTION app_date(t text) RETURNS text LANGUAGE plpgsql IMMUTABLE AS $f$
 BEGIN

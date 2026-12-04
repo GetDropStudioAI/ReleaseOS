@@ -11,6 +11,7 @@ import { Webhooks } from '../webhooks/Webhooks.tsx'
 import { EmailDelivery } from '../email/EmailDelivery.tsx'
 import { ExecDigest } from '../execdigest/ExecDigest.tsx'
 import { ScheduledReports } from '../scheduledreports/ScheduledReports.tsx'
+import { ServiceNowWriteback } from '../servicenow/ServiceNowWriteback.tsx'
 import { Button, DataTable, EmptyState, ErrorState, LoadingState, MetricCard, NoPermissionState, Notice, PageHeading, Panel, StatusChip, TabPanel, Tabs, Time, TwoLine, type Column } from '../ui'
 import '../mgmt/mgmt.css'
 import '../tokens/tokens.css'
@@ -33,7 +34,7 @@ export function Integrations({ me }: { me: Me }) {
   return (
     <div className="os-page">
       <PageHeading trail={TRAIL} title="Integrations"
-        description="API tokens, signed webhooks, email delivery, the executive weekly digest and scheduled reports for the systems that call ReleaseOS or listen to it, with the health of every delivery." />
+        description="API tokens, signed webhooks, email delivery, the executive weekly digest, scheduled reports and ServiceNow change requests for the systems that call ReleaseOS or listen to it, with the health of every delivery." />
       <div className="int-page">
         <Tabs label="Integrations sections" group="integrations" value={tab} onChange={t => setTab(t as TabId)} tabs={TABS} />
         <TabPanel id="overview" group="integrations">{tab === 'overview' && <Overview onGo={setTab} />}</TabPanel>
@@ -42,6 +43,7 @@ export function Integrations({ me }: { me: Me }) {
         <TabPanel id="email" group="integrations">{tab === 'email' && <EmailDelivery />}</TabPanel>
         <TabPanel id="digest" group="integrations">{tab === 'digest' && <ExecDigest me={me} />}</TabPanel>
         <TabPanel id="scheduled" group="integrations">{tab === 'scheduled' && <ScheduledReports me={me} />}</TabPanel>
+        <TabPanel id="servicenow" group="integrations">{tab === 'servicenow' && <ServiceNowWriteback me={me} />}</TabPanel>
         <TabPanel id="docs" group="integrations">{tab === 'docs' && <DeveloperDocs />}</TabPanel>
       </div>
     </div>

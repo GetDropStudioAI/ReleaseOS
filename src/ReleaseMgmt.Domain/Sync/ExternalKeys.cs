@@ -17,6 +17,14 @@ public static partial class ExternalKeys
     /// <summary>REOS-168: the credential slot of Jira write-back. Not a source system (no connector, no links): only the credential store knows it, so a write token is never the read token and the two can be revoked apart.</summary>
     public const string JiraWriteSlot = "JiraWrite";
 
+    /// <summary>REOS-169: the credential slot of ServiceNow write-back (an OAuth client id and secret). Like <see cref="JiraWriteSlot"/> it is not a source system: the write client is never the read client, and the two can be revoked apart.</summary>
+    public const string ServiceNowWriteSlot = "ServiceNowWrite";
+
+    [GeneratedRegex(@"^CHG[0-9]{4,12}$")] private static partial Regex ServiceNowChange();
+
+    /// <summary>A change request number such as CHG0030001 (not a change task).</summary>
+    public static bool IsServiceNowChange(string key) => ServiceNowChange().IsMatch(key);
+
     public static bool IsJiraIssue(string key) => JiraIssue().IsMatch(key);
     public static bool IsJiraVersion(string key) => JiraVersion().IsMatch(key);
 

@@ -354,7 +354,7 @@ public class TriggerSuiteTests(TriggerSuiteFixture fx) : IClassFixture<TriggerSu
         string[] expectedRoots = ["Teams", "Holidays", "TrainTemplates", "CommTemplateLibrary", "ReleaseTrains", "FreezeWindows", "SyncAlerts", "WebhookDestinations",
             "Notifications", "ImportJobs", "ExportJobs", "IcsTokens", "ConnectorState", "AuditEvents",
             "ReleaseTypes", "ReleaseVersions", "Environments", "Clients", "ReleaseClientDates", "CatalogServices", "IngestKeys", "Deployments", "MetricSamples", "MetricRollups", "ThresholdBreaches", "DeploymentControlActions",
-            "ApprovalPolicies", "Approvals", "ApiTokens", "IdempotencyKeys", "WebhookSubscriptions", "WebhookDeliveries", "WebhookDeliveryAttempts", "ChangeRequests", "CabMeetings", "CabMeetingSeries", "AiActions", "EmailOutbox", "EmailSuppressions", "NotificationPreferences", "AiAllowancePeriods", "AiUsageLedger", "AiCreditPacks", "InboundWebhookEndpoints", "InboundWebhookDeliveries", "JiraWritebackSettings", "JiraWritebacks", "ExecDigestSettings", "ExecDigestRecipients", "ExecDigestSends", "ScheduledReports", "ScheduledReportRecipients", "ScheduledReportSends"];
+            "ApprovalPolicies", "Approvals", "ApiTokens", "IdempotencyKeys", "WebhookSubscriptions", "WebhookDeliveries", "WebhookDeliveryAttempts", "ChangeRequests", "CabMeetings", "CabMeetingSeries", "AiActions", "EmailOutbox", "EmailSuppressions", "NotificationPreferences", "AiAllowancePeriods", "AiUsageLedger", "AiCreditPacks", "InboundWebhookEndpoints", "InboundWebhookDeliveries", "JiraWritebackSettings", "JiraWritebacks", "ExecDigestSettings", "ExecDigestRecipients", "ExecDigestSends", "ScheduledReports", "ScheduledReportRecipients", "ScheduledReportSends", "ServiceNowWritebackSettings", "ServiceNowChanges", "ServiceNowCabObservations"];
         AssertTrue(roots.SequenceEqual(expectedRoots.Order()), "WorkspaceId on every root table, and only there", string.Join(",", roots));
         var moving = roots.Where(t => t != "AuditEvents" && Count(db6, "SELECT count(*) FROM sqlite_master WHERE type='trigger' AND name=?", $"trg_Ws_{t}_Update") == 0).ToList();
         AssertTrue(moving.Count == 0, "every root table but the append-only audit log refuses a change of workspace", string.Join(",", moving));
@@ -1114,4 +1114,63 @@ INSERT INTO TemplateTasks(Id,TemplateId,TemplateGateId,TaskDescription,SequenceO
         Check(db, "INSERT INTO EmailOutbox(Id,ToAddress,Category,Subject,BodyText,BodyHtml,Status,NextAttemptAt,CreatedAt) VALUES('eo2','ceo@example.com','Weekly','S','T','<p>H</p>','Pending',?,?)", false, "a category outside the list is still refused", [Now, Now], "CHECK");
     }
     // <<< UPGRADE 025 <<<
+
+    // >>> UPGRADE 026 (REOS-169, D61, D64): ServiceNow write-back and CAB approval evidence, ported from tests/reference/test_schema.py. >>>
+    [Fact]
+    public void ServiceNow_writeback_settings_change_requests_and_cab_evidence_with_the_rules_that_keep_it_off_until_asked()
+    {
+        using var db = fx.Fresh();
+        Exec(db, "INSERT INTO Workspaces(Id,Name,Slug,CreatedAt) VALUES('w2','Payments EU','payments-eu',?)", Now);
+        Exec(db, "INSERT INTO ReleaseTrains(Id,Title,TargetReleaseDate,CreatedAt,UpdatedAt,WorkspaceId) VALUES('tw2','EU release','2026-12-30',?,?,'w2')", Now, Now);
+        Exec(db, "INSERT INTO ReleaseTrains(Id,Title,TargetReleaseDate,CreatedAt,UpdatedAt) VALUES('t2','R26.11','2026-11-30',?,?),('t3','R26.12','2026-12-15',?,?)", Now, Now, Now, Now);
+        var model = new string('c', 32); var h = new string('a', 64); var h2 = new string('b', 64);
+        const string SC = "INSERT INTO ServiceNowChanges(Id,WorkspaceId,ReleaseTrainId,ChangeType,ChangeModel,Operation,ChangeNumber,SysId,CorrelationId,DesiredValue,DesiredHash,AppliedHash,Status,ApprovedByUserId,ApprovedAt,AppliedAt,ClosedAt,CreatedAt) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)";
+        object?[] Row(string id, string train = "t1", string typ = "normal", string op = "Create", string? num = null, string? sys = null, string status = "Pending", string? by = null, string? at = null, string? applied = null, string? appliedAt = null, string? closed = null, string value = "{}", string hash = "") =>
+            [id, "default", train, typ, model, op, num, sys, $"releaseos:{id}-xxxx", value, hash == "" ? h : hash, applied, status, by, at, appliedAt, closed, Now];
+
+        Check(db, "INSERT INTO ServiceNowWritebackSettings(WorkspaceId) VALUES('default')", true, "a settings row");
+        AssertTrue(Rows(db, "SELECT WriteEnabled, RequireApproval, ChangeType, ChangeModel FROM ServiceNowWritebackSettings").Single().SequenceEqual(new object?[] { 0L, 1L, null, null }), "the defaults: off, approval required, no change type, no change model");
+        Check(db, "UPDATE ServiceNowWritebackSettings SET WriteEnabled=1 WHERE WorkspaceId='default'", false, "write-back on without who and when", expect: "CHECK");
+        Check(db, "UPDATE ServiceNowWritebackSettings SET WriteEnabled=1, EnabledAt=?, EnabledByUserId='rte' WHERE WorkspaceId='default'", false, "write-back on without an explicit change type and model", [Now], "CHECK");
+        Check(db, "UPDATE ServiceNowWritebackSettings SET ChangeType='major' WHERE WorkspaceId='default'", false, "a change type outside the three", expect: "CHECK");
+        Check(db, "UPDATE ServiceNowWritebackSettings SET WriteEnabled=1, EnabledAt=?, EnabledByUserId='rte', ChangeType='standard', ChangeModel=? WHERE WorkspaceId='default'", false, "standard changes need the template", [Now, model], "CHECK");
+        Check(db, "UPDATE ServiceNowWritebackSettings SET WorkspaceId='w2' WHERE WorkspaceId='default'", false, "settings moved to another workspace", expect: "cannot move to another workspace");
+        Check(db, SC, true, "a Create queued Pending", Row("s1"));
+        Check(db, SC, false, "a second change request for one release", Row("s2"), "UNIQUE");
+        Check(db, SC, false, "an Update for a change request that does not exist yet", Row("s3", train: "t2", op: "Update"), "CHECK");
+        Check(db, SC, false, "a number without a sys_id", Row("s3", train: "t2", num: "CHG0030001"), "CHECK");
+        Check(db, SC, false, "a standard change without its template", Row("s3", train: "t2", typ: "standard"), "CHECK");
+        Check(db, SC, false, "a desired value that is not JSON", Row("s3", train: "t2", value: "{nope"), "CHECK");
+        Check(db, SC, false, "Pending but already approved", Row("s3", train: "t2", by: "rte", at: Now), "CHECK");
+        Check(db, SC, false, "Applied without a change number", Row("s3", train: "t2", status: "Applied", by: "rte", at: Now, applied: h, appliedAt: Now), "CHECK");
+        Check(db, SC, false, "a change request for a release of another workspace", Row("s3", train: "tw2"), "belongs to another workspace");
+        Check(db, "UPDATE ServiceNowChanges SET ReleaseTrainId='t2' WHERE Id='s1'", false, "a change request moved to another release", expect: "keeps its release, its number and its sys_id");
+        Check(db, "UPDATE ServiceNowChanges SET Status='Approved', ApprovedByUserId='rm', ApprovedAt=? WHERE Id='s1'", true, "a person approves the Create", [Now]);
+        Check(db, "UPDATE ServiceNowChanges SET Status='Applied', AppliedHash=DesiredHash, AppliedAt=?, ChangeNumber='CHG0030001', SysId=? WHERE Id='s1'", false, "applied while write-back is OFF", [Now, model], "switched off");
+        Exec(db, "UPDATE ServiceNowWritebackSettings SET WriteEnabled=1, EnabledAt=?, EnabledByUserId='rte', ChangeType='normal', ChangeModel=? WHERE WorkspaceId='default'", Now, model);
+        Check(db, SC, true, "a second release's Create queued Pending", Row("s4", train: "t2"));
+        Check(db, "UPDATE ServiceNowChanges SET Status='Applied', AppliedHash=DesiredHash, AppliedAt=? WHERE Id='s4'", false, "applied without ever being approved", [Now], "only after it was approved");
+        Check(db, "UPDATE ServiceNowChanges SET Status='Applied', AppliedHash=DesiredHash, AppliedAt=?, ChangeNumber='CHG0030001', SysId=? WHERE Id='s1'", true, "an approved Create applied once write-back is ON", [Now, model]);
+        Check(db, "UPDATE ServiceNowChanges SET ChangeNumber='CHG0030002' WHERE Id='s1'", false, "the change number rewritten", expect: "keeps its release, its number and its sys_id");
+        Check(db, "UPDATE ServiceNowChanges SET Operation='Update', Status='Pending', ApprovedAt=NULL, ApprovedByUserId=NULL, DesiredHash=?, DesiredValue='{\"a\":1}' WHERE Id='s1'", true, "a later desired value is queued as an Update, Pending again", [h2]);
+        Check(db, "UPDATE ServiceNowChanges SET Status='Approved', ApprovedAt=?, ApprovedByUserId=NULL WHERE Id='s1'", false, "approved with no person while approval is required", [Now], "requires a person to approve");
+        Check(db, SC, false, "queued Approved without a person while approval is required", Row("s5", train: "t3", status: "Approved", at: Now), "requires a person to approve");
+        Exec(db, "UPDATE ServiceNowWritebackSettings SET RequireApproval=0 WHERE WorkspaceId='default'");
+        Check(db, "UPDATE ServiceNowChanges SET Status='Approved', ApprovedAt=?, ApprovedByUserId=NULL WHERE Id='s1'", true, "approved with no person once approval is switched off", [Now]);
+        Check(db, "UPDATE ServiceNowChanges SET Operation='Close', Status='Pending', ApprovedAt=NULL, ApprovedByUserId=NULL, DesiredHash=?, DesiredValue='{\"state\":\"3\"}' WHERE Id='s1'", true, "the release completes: a Close is queued", [new string('e', 64)]);
+        Check(db, "UPDATE ServiceNowChanges SET Status='Approved', ApprovedAt=?, ApprovedByUserId='rte' WHERE Id='s1'", true, "a person approves the Close", [Now]);
+        Check(db, "UPDATE ServiceNowChanges SET Status='Applied', AppliedHash=DesiredHash, AppliedAt=?, ClosedAt=? WHERE Id='s1'", true, "the Close is applied", [Now, Now]);
+        Check(db, "UPDATE ServiceNowChanges SET Operation='Update', Status='Pending', ApprovedAt=NULL, ApprovedByUserId=NULL WHERE Id='s1'", false, "a closed change request written again", expect: "closed ServiceNow change request is not written again");
+
+        const string CO = "INSERT INTO ServiceNowCabObservations(Id,WorkspaceId,ReleaseTrainId,StageGateId,ChangeNumber,Approval,RawApproval,ChangeState,EvidenceHash,ObservedAt) VALUES(?,?,?,?,?,?,?,?,?,?)";
+        Check(db, CO, true, "a CAB approval observed against the release", ["o1", "default", "t1", null, "CHG0030001", "Approved", "approved", "Scheduled", h, Now]);
+        Check(db, CO, true, "a CAB approval observed against a gate of that release", ["o2", "default", "t1", "g1", "CHG0030001", "Requested", "requested", "Authorize", h2, Now]);
+        Check(db, CO, false, "an approval outside the four", ["o3", "default", "t1", null, "CHG0030001", "Maybe", "maybe", null, h, Now], "CHECK");
+        Check(db, CO, false, "an observation for a release of another workspace", ["o3", "default", "tw2", null, "CHG0030001", "Approved", "approved", null, h, Now], "belongs to another workspace");
+        Check(db, CO, false, "an observation against a gate of another release", ["o3", "default", "t2", "g1", "CHG0030001", "Approved", "approved", null, h, Now], "gate belongs to another release");
+        Check(db, "UPDATE ServiceNowCabObservations SET Approval='Rejected' WHERE Id='o1'", false, "an observation edited (it is evidence)", expect: "evidence and is never changed");
+        AssertTrue(Rows(db, "SELECT Id, Status FROM StageGates WHERE ReleaseTrainId='t1' ORDER BY Id").Select(r => ((string)r[0]!, (string)r[1]!)).SequenceEqual([("g1", "Pending"), ("g2", "InProgress")]), "an Approved CAB observation left every gate as it was (an input, never a certification)");
+        Check(db, "DELETE FROM ReleaseTrains WHERE Id='tw2'", true, "deleting a release removes its change request rows");
+    }
+    // <<< UPGRADE 026 <<<
 }

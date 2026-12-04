@@ -1,0 +1,9 @@
+/* ServiceNow write-back (REOS-169). Layout from mgmt.css and ui.css; tokens only (docs/ui/tokens.css). */
+.sn-page { display: flex; flex-direction: column; gap: var(--gap-lg); }
+.sn-metrics { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: var(--gap-md); }
+.sn-form { display: grid; grid-template-columns: repeat(auto-fit, minmax(16rem, 1fr)); gap: var(--gap-md); align-items: end; }
+.sn-inline { display: flex; flex-wrap: wrap; align-items: end; gap: var(--gap-md); }
+.sn-inline .mg-field { flex: 1 1 14rem; }
+.sn-actions { display: flex; flex-wrap: wrap; gap: var(--gap-md); align-items: flex-start; }
+.sn-hash { font-family: var(--font-mono); font-size: var(--type-mono-small); word-break: break-all; }
+.sn-note { color: var(--color-text-secondary); font-size: var(--type-small); }

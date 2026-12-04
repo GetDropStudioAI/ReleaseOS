@@ -76,6 +76,9 @@ public class ReleaseDbContext(DbContextOptions options) : AppDbContext(options)
         b.Entity<ScheduledReports>().HasQueryFilter(e => WorkspaceId == null || e.WorkspaceId == WorkspaceId);   // REOS-217
         b.Entity<ScheduledReportRecipients>().HasQueryFilter(e => WorkspaceId == null || e.WorkspaceId == WorkspaceId);
         b.Entity<ScheduledReportSends>().HasQueryFilter(e => WorkspaceId == null || e.WorkspaceId == WorkspaceId);
+        b.Entity<ServiceNowWritebackSettings>().HasQueryFilter(e => WorkspaceId == null || e.WorkspaceId == WorkspaceId);   // REOS-169
+        b.Entity<ServiceNowChanges>().HasQueryFilter(e => WorkspaceId == null || e.WorkspaceId == WorkspaceId);
+        b.Entity<ServiceNowCabObservations>().HasQueryFilter(e => WorkspaceId == null || e.WorkspaceId == WorkspaceId);
         // REOS-175/177 (CAB module): two roots; the agenda, attendees and decisions follow their parent
         b.Entity<ChangeRequests>().HasQueryFilter(e => WorkspaceId == null || e.WorkspaceId == WorkspaceId);
         b.Entity<CabMeetings>().HasQueryFilter(e => WorkspaceId == null || e.WorkspaceId == WorkspaceId);

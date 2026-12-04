@@ -1,3 +1,4 @@
+import { CabInputPanel } from '../servicenow/CabInputPanel.tsx'
 import { useEffect, useMemo, useState } from 'react'
 import { CircleAlert, CircleCheck, CircleDashed, CircleX, type LucideIcon } from 'lucide-react'
 import {
@@ -187,6 +188,7 @@ export function ReleaseDetail(p: ReleaseDetailProps) {
         <div className="rd-stack">
           <OpenDecisions rows={decisionsOpen} loaded={!!decisions.data} error={decisions.error} onRetry={decisions.reload}
             onOpen={row => { if (row.gateId) { setTab('overview'); p.onPickGate(row.gateId) } else if (row.kind === 'GoNoGo' && canDecide) recordGo() }} />
+          <CabInputPanel trainId={t.id} refreshKey={refreshKey} />
           <GoNoGo trainId={t.id} trainVersion={t.version} canDecide={canDecide} refreshKey={refreshKey} onChanged={onChanged} />
           <ChangeRecordPanel trainId={t.id} canEdit={canPlan} refreshKey={refreshKey} onChanged={onChanged} />
           <FreezesPanel trainId={t.id} refreshKey={refreshKey} onChanged={onChanged} />

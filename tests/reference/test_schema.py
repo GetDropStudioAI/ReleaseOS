@@ -272,7 +272,7 @@ assert_true(sorted(roots) == sorted(['Teams','Holidays','TrainTemplates','CommTe
             'Notifications','ImportJobs','ExportJobs','IcsTokens','ConnectorState','AuditEvents',
             'ReleaseTypes','ReleaseVersions','Environments','CatalogServices','Clients','ReleaseClientDates','IngestKeys','Deployments','MetricSamples','MetricRollups','ThresholdBreaches','DeploymentControlActions',
             'ApprovalPolicies','Approvals','ApiTokens','IdempotencyKeys','WebhookSubscriptions','WebhookDeliveries','WebhookDeliveryAttempts','ChangeRequests','CabMeetings','CabMeetingSeries',
-            'AiActions','AiAllowancePeriods','AiUsageLedger','AiCreditPacks','EmailOutbox','EmailSuppressions','NotificationPreferences','InboundWebhookEndpoints','InboundWebhookDeliveries','JiraWritebackSettings','JiraWritebacks','ExecDigestSettings','ExecDigestRecipients','ExecDigestSends','ScheduledReports','ScheduledReportRecipients','ScheduledReportSends']), "WorkspaceId on every root table, and only there", str(sorted(roots)))
+            'AiActions','AiAllowancePeriods','AiUsageLedger','AiCreditPacks','EmailOutbox','EmailSuppressions','NotificationPreferences','InboundWebhookEndpoints','InboundWebhookDeliveries','JiraWritebackSettings','JiraWritebacks','ExecDigestSettings','ExecDigestRecipients','ExecDigestSends','ScheduledReports','ScheduledReportRecipients','ScheduledReportSends','ServiceNowWritebackSettings','ServiceNowChanges','ServiceNowCabObservations']), "WorkspaceId on every root table, and only there", str(sorted(roots)))
 moving = [t for t in roots if t != 'AuditEvents' and not db6.execute(f"SELECT 1 FROM sqlite_master WHERE type='trigger' AND name='trg_Ws_{t}_Update'").fetchone()]
 assert_true(moving == [], "every root table but the append-only audit log refuses a change of workspace", str(moving))
 check(db6, "INSERT INTO Workspaces(Id,Name,Slug,CreatedAt) VALUES('w3','X','Payments-EU',?)", False, "workspace slug with capitals", (NOW,), expect="CHECK")
@@ -1535,6 +1535,78 @@ check(db23, "INSERT INTO EmailOutbox(Id,ToAddress,Category,Subject,BodyText,Body
 check(db23, "INSERT INTO EmailOutbox(Id,ToAddress,Category,Subject,BodyText,BodyHtml,Status,NextAttemptAt,CreatedAt) VALUES('eo2','ceo@example.com','MonthlyDigest','S','T','<p>H</p>','Pending',?,?)", False, "a category outside the list is still refused", (NOW, NOW), expect="CHECK")
 check(db23, "INSERT INTO EmailOutbox(Id,ToAddress,Category,Subject,BodyText,BodyHtml,DedupKey,Status,NextAttemptAt,CreatedAt) VALUES('eo3','ceo@example.com','ExecDigest','S','T','<p>H</p>','execdigest:s1:r2','Pending',?,?)", False, "the same digest copy queued twice (the outbox dedup key)", (NOW, NOW), expect="UNIQUE")
 # <<< UPGRADE 023 <<<
+# >>> UPGRADE 026 (REOS-169, D61, D64): ServiceNow write-back. Own block so a merge with another session's tests is a paste. >>>
+print("\nServiceNow write-back: settings, the change-request ledger and CAB approval as append-only evidence (D61/D64, REOS-169)")
+db26 = db_fresh()
+db26.executescript(f"""
+INSERT INTO Workspaces(Id,Name,Slug,CreatedAt) VALUES('w2','EU','eu','{NOW}');
+INSERT INTO ReleaseTrains(Id,Title,TargetReleaseDate,CreatedAt,UpdatedAt,WorkspaceId) VALUES('tw2','EU release','2026-12-30','{NOW}','{NOW}','w2');
+INSERT INTO ReleaseTrains(Id,Title,TargetReleaseDate,CreatedAt,UpdatedAt) VALUES('t2','R26.11','2026-11-30','{NOW}','{NOW}'),('t3','R26.12','2026-12-15','{NOW}','{NOW}');
+""")
+M26 = 'c' * 32
+H26, H26B = 'a' * 64, 'b' * 64
+SC = ("INSERT INTO ServiceNowChanges(Id,WorkspaceId,ReleaseTrainId,ChangeType,ChangeModel,StandardTemplateId,Operation,ChangeNumber,SysId,CorrelationId,DesiredValue,DesiredHash,AppliedHash,Status,ApprovedByUserId,ApprovedAt,AppliedAt,ClosedAt,CreatedAt) "
+      "VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)")
+def sc(i, train='t1', ws='default', typ='normal', op='Create', num=None, sysid=None, status='Pending', by=None, at=None, applied=None, applied_at=None, closed=None, value='{"short_description":"R"}', h=H26, corr=None, tmpl=None):
+    return (i, ws, train, typ, M26, tmpl, op, num, sysid, corr or f'releaseos:{i}-xxxx', value, h, applied, status, by, at, applied_at, closed, NOW)
+check(db26, "INSERT INTO ServiceNowWritebackSettings(WorkspaceId) VALUES('default')", True, "a settings row defaults to write-back OFF with approval required and no change model")
+assert_true(db26.execute("SELECT WriteEnabled, RequireApproval, ChangeType, ChangeModel FROM ServiceNowWritebackSettings").fetchone() == (0, 1, None, None), "the defaults: off, approval required, no change type, no change model")
+check(db26, "UPDATE ServiceNowWritebackSettings SET WriteEnabled=1 WHERE WorkspaceId='default'", False, "write-back on without who and when", expect="CHECK")
+check(db26, "UPDATE ServiceNowWritebackSettings SET WriteEnabled=1, EnabledAt=?, EnabledByUserId='rte' WHERE WorkspaceId='default'", False, "write-back on without an explicit change type and model", (NOW,), expect="CHECK")
+check(db26, "UPDATE ServiceNowWritebackSettings SET ChangeType='major' WHERE WorkspaceId='default'", False, "a change type outside normal/standard/emergency", expect="CHECK")
+check(db26, "UPDATE ServiceNowWritebackSettings SET ChangeModel='not-a-sys-id' WHERE WorkspaceId='default'", False, "a change model that is not a sys_id", expect="CHECK")
+check(db26, "UPDATE ServiceNowWritebackSettings SET WriteEnabled=1, EnabledAt=?, EnabledByUserId='rte', ChangeType='standard', ChangeModel=? WHERE WorkspaceId='default'", False, "standard changes need the template", (NOW, M26), expect="CHECK")
+check(db26, "UPDATE ServiceNowWritebackSettings SET RequireApproval=2 WHERE WorkspaceId='default'", False, "approval flag outside 0/1", expect="CHECK")
+check(db26, "UPDATE ServiceNowWritebackSettings SET WorkspaceId='w2' WHERE WorkspaceId='default'", False, "settings moved to another workspace", expect="cannot move to another workspace")
+check(db26, SC, True, "a Create queued Pending", sc('s1'))
+check(db26, SC, False, "a second change request for one release", sc('s2'), expect="UNIQUE")
+check(db26, SC, False, "an Update for a change request that does not exist yet", sc('s3', train='t2', op='Update'), expect="CHECK")
+check(db26, SC, False, "a number without a sys_id", sc('s3', train='t2', num='CHG0030001'), expect="CHECK")
+check(db26, SC, False, "a change number that is not CHG...", sc('s3', train='t2', num='INC0030001', sysid=M26), expect="CHECK")
+check(db26, SC, False, "a standard change without its template", sc('s3', train='t2', typ='standard'), expect="CHECK")
+check(db26, SC, False, "a desired value that is not JSON", sc('s3', train='t2', value='{nope'), expect="CHECK")
+check(db26, SC, False, "a hash that is not 64 hex", sc('s3', train='t2', h='zz'), expect="CHECK")
+check(db26, SC, False, "Pending but already approved", sc('s3', train='t2', by='rte', at=NOW), expect="CHECK")
+check(db26, SC, False, "Approved without an approval time", sc('s3', train='t2', status='Approved', by='rte'), expect="CHECK")
+check(db26, SC, False, "Applied with another hash than the desired one", sc('s3', train='t2', status='Applied', by='rte', at=NOW, applied=H26B, applied_at=NOW, num='CHG0030001', sysid=M26), expect="CHECK")
+check(db26, SC, False, "Applied without a change number", sc('s3', train='t2', status='Applied', by='rte', at=NOW, applied=H26, applied_at=NOW), expect="CHECK")
+check(db26, SC, False, "closed without a Close", sc('s3', train='t2', op='Update', num='CHG0030001', sysid=M26, status='Applied', by='rte', at=NOW, applied=H26, applied_at=NOW, closed=NOW), expect="CHECK")
+check(db26, SC, False, "a change request for a release of another workspace", sc('s3', train='tw2'), expect="belongs to another workspace")
+check(db26, "UPDATE ServiceNowChanges SET ReleaseTrainId='t2' WHERE Id='s1'", False, "a change request moved to another release", expect="keeps its release, its number and its sys_id")
+check(db26, "UPDATE ServiceNowChanges SET WorkspaceId='w2' WHERE Id='s1'", False, "a change request moved to another workspace", expect="cannot move to another workspace")
+check(db26, "UPDATE ServiceNowChanges SET Status='Approved', ApprovedByUserId='rm', ApprovedAt=? WHERE Id='s1'", True, "a person approves the Create", (NOW,))
+check(db26, "UPDATE ServiceNowChanges SET Status='Applied', AppliedHash=DesiredHash, AppliedAt=?, ChangeNumber='CHG0030001', SysId=? WHERE Id='s1'", False, "applied while write-back is OFF", (NOW, M26), expect="switched off")
+db26.execute("UPDATE ServiceNowWritebackSettings SET WriteEnabled=1, EnabledAt=?, EnabledByUserId='rte', ChangeType='normal', ChangeModel=? WHERE WorkspaceId='default'", (NOW, M26))
+check(db26, SC, True, "a second release's Create queued Pending", sc('s4', train='t2'))
+check(db26, "UPDATE ServiceNowChanges SET Status='Applied', AppliedHash=DesiredHash, AppliedAt=? WHERE Id='s4'", False, "applied without ever being approved", (NOW,), expect="only after it was approved")
+check(db26, "UPDATE ServiceNowChanges SET Status='Applied', AppliedHash=DesiredHash, AppliedAt=?, ChangeNumber='CHG0030001', SysId=? WHERE Id='s1'", True, "an approved Create applied once write-back is ON: ServiceNow's number is recorded", (NOW, M26))
+check(db26, "UPDATE ServiceNowChanges SET ChangeNumber='CHG0030002' WHERE Id='s1'", False, "the change number rewritten", expect="keeps its release, its number and its sys_id")
+check(db26, "UPDATE ServiceNowChanges SET SysId=? WHERE Id='s1'", False, "the sys_id rewritten", ('d' * 32,), expect="keeps its release, its number and its sys_id")
+check(db26, "UPDATE ServiceNowChanges SET Operation='Update', Status='Pending', ApprovedAt=NULL, ApprovedByUserId=NULL, DesiredHash=?, DesiredValue='{\"short_description\":\"R2\"}' WHERE Id='s1'", True, "a later desired value is queued as an Update, Pending again (the applied hash stays)", (H26B,))
+check(db26, "UPDATE ServiceNowChanges SET Status='Approved', ApprovedAt=?, ApprovedByUserId=NULL WHERE Id='s1'", False, "approved with no person while approval is required", (NOW,), expect="requires a person to approve")
+check(db26, SC, False, "queued Approved without a person while approval is required", sc('s5', train='t3', status='Approved', at=NOW), expect="requires a person to approve")
+db26.execute("UPDATE ServiceNowWritebackSettings SET RequireApproval=0 WHERE WorkspaceId='default'")
+check(db26, "UPDATE ServiceNowChanges SET Status='Approved', ApprovedAt=?, ApprovedByUserId=NULL WHERE Id='s1'", True, "approved with no person once approval is switched off", (NOW,))
+check(db26, "UPDATE ServiceNowChanges SET Operation='Close', Status='Pending', ApprovedAt=NULL, ApprovedByUserId=NULL, DesiredHash=?, DesiredValue='{\"state\":\"3\"}' WHERE Id='s1'", True, "the release completes: a Close is queued", ('e' * 64,))
+check(db26, "UPDATE ServiceNowChanges SET Status='Approved', ApprovedAt=?, ApprovedByUserId='rte' WHERE Id='s1'", True, "a person approves the Close", (NOW,))
+check(db26, "UPDATE ServiceNowChanges SET Status='Applied', AppliedHash=DesiredHash, AppliedAt=?, ClosedAt=? WHERE Id='s1'", True, "the Close is applied", (NOW, NOW))
+check(db26, "UPDATE ServiceNowChanges SET Operation='Update', Status='Pending', ApprovedAt=NULL, ApprovedByUserId=NULL WHERE Id='s1'", False, "a closed change request written again", expect="closed ServiceNow change request is not written again")
+check(db26, "UPDATE ServiceNowChanges SET Status='Approved', ApprovedAt=? WHERE Id='s4'", True, "a write queued with no approval needed is approved by the system", (NOW,))
+check(db26, "UPDATE ServiceNowChanges SET Status='Failed', LastError='ServiceNow answered with HTTP 400' WHERE Id='s4'", True, "a write ServiceNow refused for good")
+CO = "INSERT INTO ServiceNowCabObservations(Id,WorkspaceId,ReleaseTrainId,StageGateId,ChangeNumber,Approval,RawApproval,ChangeState,EvidenceHash,ObservedAt) VALUES(?,?,?,?,?,?,?,?,?,?)"
+check(db26, CO, True, "a CAB approval observed against the release", ('o1', 'default', 't1', None, 'CHG0030001', 'Approved', 'approved', 'Scheduled', H26, NOW))
+check(db26, CO, True, "a CAB approval observed against a gate of that release", ('o2', 'default', 't1', 'g1', 'CHG0030001', 'Requested', 'requested', 'Authorize', H26B, NOW))
+check(db26, CO, False, "an approval outside the four", ('o3', 'default', 't1', None, 'CHG0030001', 'Maybe', 'maybe', None, H26, NOW), expect="CHECK")
+check(db26, CO, False, "a blank raw approval", ('o3', 'default', 't1', None, 'CHG0030001', 'Approved', '', None, H26, NOW), expect="CHECK")
+check(db26, CO, False, "an evidence hash that is not 64 hex", ('o3', 'default', 't1', None, 'CHG0030001', 'Approved', 'approved', None, 'zz', NOW), expect="CHECK")
+check(db26, CO, False, "a change number that is not CHG...", ('o3', 'default', 't1', None, 'X1', 'Approved', 'approved', None, H26, NOW), expect="CHECK")
+check(db26, CO, False, "an observation for a release of another workspace", ('o3', 'default', 'tw2', None, 'CHG0030001', 'Approved', 'approved', None, H26, NOW), expect="belongs to another workspace")
+check(db26, CO, False, "an observation against a gate of another release", ('o3', 'default', 't2', 'g1', 'CHG0030001', 'Approved', 'approved', None, H26, NOW), expect="gate belongs to another release")
+check(db26, "UPDATE ServiceNowCabObservations SET Approval='Rejected' WHERE Id='o1'", False, "an observation edited (it is evidence)", expect="evidence and is never changed")
+check(db26, "UPDATE ServiceNowCabObservations SET WorkspaceId='w2' WHERE Id='o1'", False, "an observation moved to another workspace (the evidence rule is written later, so it is the one reported)", expect="evidence and is never changed")
+assert_true(db26.execute("SELECT Id, Status FROM StageGates WHERE ReleaseTrainId='t1' ORDER BY Id").fetchall() == [('g1', 'Pending'), ('g2', 'InProgress')], "an Approved CAB observation left every gate of the release as it was (an input, never a certification)")
+check(db26, "INSERT INTO SyncAlerts(Id,SourceSystem,Kind,Fingerprint,ErrorMessage,FirstOccurredAt,LastOccurredAt) VALUES('al26','ServiceNow','RateLimited','fp26','ServiceNow is rate limiting write-back requests',?,?)", True, "a throttled ServiceNow write can be raised as an alert", (NOW, NOW))
+# <<< UPGRADE 026 <<<
 
 # >>> UPGRADE 024 (REOS-216): milestone slip tracking. Own block so a merge with another session's tests is a paste. >>>
 print("\nMilestone dependencies: same workspace only, no cycles, identity fixed (REOS-216)")

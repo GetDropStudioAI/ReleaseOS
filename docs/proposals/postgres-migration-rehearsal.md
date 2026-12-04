@@ -1,8 +1,8 @@
 # SQLite to Postgres migration report
 
-Source `big.db` into schema `mig_1550_8`
+Source `big.db` into schema `mig_2818_8`
 
-**Result: zero differences.** 102146 rows in 99 tables; 261 of 261 foreign keys validated; 241 triggers; 222 indexes; 5 audit chain(s) verified on both engines.
+**Result: zero differences.** 22147 rows in 121 tables; 391 of 391 foreign keys validated; 441 triggers; 280 indexes; 5 audit chain(s) verified on both engines.
 
 | Table | Source rows | Target rows | Source digest | Target digest | Equal |
 |---|---:|---:|---|---|---|
@@ -18,9 +18,9 @@ Source `big.db` into schema `mig_1550_8`
 | ApprovalPolicyRequirements | 0 | 0 | `0000000000000000` | `0000000000000000` | yes |
 | Approvals | 0 | 0 | `0000000000000000` | `0000000000000000` | yes |
 | Attachments | 0 | 0 | `0000000000000000` | `0000000000000000` | yes |
-| AuditChainHeads | 2 | 2 | `3ee3e70ff383d451` | `3ee3e70ff383d451` | yes |
-| AuditEvents | 100476 | 100476 | `a0870a6e5b698d80` | `a0870a6e5b698d80` | yes |
-| Baselines | 40 | 40 | `3d7010c189816b8c` | `3d7010c189816b8c` | yes |
+| AuditChainHeads | 2 | 2 | `69788c33a6efefd1` | `69788c33a6efefd1` | yes |
+| AuditEvents | 20476 | 20476 | `f988557301b79a3f` | `f988557301b79a3f` | yes |
+| Baselines | 40 | 40 | `e2b21796a0368e26` | `e2b21796a0368e26` | yes |
 | Blockers | 9 | 9 | `16039b5c04fb4650` | `16039b5c04fb4650` | yes |
 | BundledProducts | 103 | 103 | `528456ea71cf2906` | `528456ea71cf2906` | yes |
 | CabAgendaItems | 0 | 0 | `0000000000000000` | `0000000000000000` | yes |
@@ -28,11 +28,11 @@ Source `big.db` into schema `mig_1550_8`
 | CabDecisions | 0 | 0 | `0000000000000000` | `0000000000000000` | yes |
 | CabMeetingSeries | 0 | 0 | `0000000000000000` | `0000000000000000` | yes |
 | CabMeetings | 0 | 0 | `0000000000000000` | `0000000000000000` | yes |
-| CatalogServices | 3 | 3 | `848683b6fe4a44d1` | `848683b6fe4a44d1` | yes |
+| CatalogServices | 3 | 3 | `51d067a90026ddd9` | `51d067a90026ddd9` | yes |
 | ChangeRecords | 0 | 0 | `0000000000000000` | `0000000000000000` | yes |
 | ChangeRequests | 0 | 0 | `0000000000000000` | `0000000000000000` | yes |
 | ChecklistTasks | 133 | 133 | `57f2b80f072c2b41` | `57f2b80f072c2b41` | yes |
-| Clients | 12 | 12 | `9c3cfa48359c89ba` | `9c3cfa48359c89ba` | yes |
+| Clients | 12 | 12 | `306fa13c5767a328` | `306fa13c5767a328` | yes |
 | CommDispatches | 0 | 0 | `0000000000000000` | `0000000000000000` | yes |
 | CommSchedule | 66 | 66 | `dfc5efac107b72d4` | `dfc5efac107b72d4` | yes |
 | CommTemplateLibrary | 0 | 0 | `0000000000000000` | `0000000000000000` | yes |
@@ -41,19 +41,25 @@ Source `big.db` into schema `mig_1550_8`
 | DeploymentControlActions | 0 | 0 | `0000000000000000` | `0000000000000000` | yes |
 | DeploymentEvents | 0 | 0 | `0000000000000000` | `0000000000000000` | yes |
 | DeploymentWindows | 0 | 0 | `0000000000000000` | `0000000000000000` | yes |
-| Deployments | 8 | 8 | `0ef19a1a5d1e4d74` | `0ef19a1a5d1e4d74` | yes |
+| Deployments | 8 | 8 | `873aadb70d1d24ff` | `873aadb70d1d24ff` | yes |
 | EmailOutbox | 0 | 0 | `0000000000000000` | `0000000000000000` | yes |
 | EmailSuppressions | 0 | 0 | `0000000000000000` | `0000000000000000` | yes |
-| Environments | 6 | 6 | `e8bad3502ddff965` | `e8bad3502ddff965` | yes |
+| Environments | 6 | 6 | `b1caf5cffd5f7f59` | `b1caf5cffd5f7f59` | yes |
 | ExecDigestRecipients | 0 | 0 | `0000000000000000` | `0000000000000000` | yes |
 | ExecDigestSends | 0 | 0 | `0000000000000000` | `0000000000000000` | yes |
 | ExecDigestSettings | 0 | 0 | `0000000000000000` | `0000000000000000` | yes |
 | ExportJobs | 0 | 0 | `0000000000000000` | `0000000000000000` | yes |
 | ExternalLinks | 6 | 6 | `1480eff3fba4b0e0` | `1480eff3fba4b0e0` | yes |
 | FreezeOverrides | 2 | 2 | `2f70fbcca6f2cc42` | `2f70fbcca6f2cc42` | yes |
-| FreezeWindows | 3 | 3 | `405830df73c5687d` | `405830df73c5687d` | yes |
+| FreezeWindows | 3 | 3 | `d7cd2670fe61736f` | `d7cd2670fe61736f` | yes |
 | GateTransitions | 250 | 250 | `d57d08c62ddde5dd` | `d57d08c62ddde5dd` | yes |
 | GateWaivers | 5 | 5 | `8576c4f296d3c865` | `8576c4f296d3c865` | yes |
+| GitHubInstallations | 0 | 0 | `0000000000000000` | `0000000000000000` | yes |
+| GitHubManifestItems | 0 | 0 | `0000000000000000` | `0000000000000000` | yes |
+| GitHubManifests | 0 | 0 | `0000000000000000` | `0000000000000000` | yes |
+| GitHubPullRequests | 0 | 0 | `0000000000000000` | `0000000000000000` | yes |
+| GitHubRepositories | 0 | 0 | `0000000000000000` | `0000000000000000` | yes |
+| GitHubTags | 0 | 0 | `0000000000000000` | `0000000000000000` | yes |
 | GoNoGoConditions | 2 | 2 | `3a078fcab8176b6c` | `3a078fcab8176b6c` | yes |
 | GoNoGoDecisions | 38 | 38 | `825063c45402a6f3` | `825063c45402a6f3` | yes |
 | Holidays | 0 | 0 | `0000000000000000` | `0000000000000000` | yes |
@@ -69,47 +75,63 @@ Source `big.db` into schema `mig_1550_8`
 | MetricRollups | 0 | 0 | `0000000000000000` | `0000000000000000` | yes |
 | MetricSamples | 0 | 0 | `0000000000000000` | `0000000000000000` | yes |
 | MetricSnapshots | 0 | 0 | `0000000000000000` | `0000000000000000` | yes |
+| MilestoneDependencies | 0 | 0 | `0000000000000000` | `0000000000000000` | yes |
 | NotificationPreferences | 0 | 0 | `0000000000000000` | `0000000000000000` | yes |
 | Notifications | 0 | 0 | `0000000000000000` | `0000000000000000` | yes |
 | ParsePreviews | 0 | 0 | `0000000000000000` | `0000000000000000` | yes |
-| PirActions | 6 | 6 | `f8db74ea2289235a` | `f8db74ea2289235a` | yes |
-| PostImplementationReviews | 8 | 8 | `d1d5e1ce55b379c9` | `d1d5e1ce55b379c9` | yes |
-| ReleaseClientDates | 18 | 18 | `fc455f9166635103` | `fc455f9166635103` | yes |
-| ReleaseTrains | 42 | 42 | `a28156772b79ef90` | `a28156772b79ef90` | yes |
-| ReleaseTypes | 12 | 12 | `764555c7543b16d3` | `764555c7543b16d3` | yes |
-| ReleaseVersions | 9 | 9 | `1345a0a8953a5cc6` | `1345a0a8953a5cc6` | yes |
+| PirActions | 6 | 6 | `11968eece496ba46` | `11968eece496ba46` | yes |
+| PostImplementationReviews | 8 | 8 | `9f5a8aa97b174782` | `9f5a8aa97b174782` | yes |
+| ReleaseClientDates | 18 | 18 | `8b262918182dac98` | `8b262918182dac98` | yes |
+| ReleaseTrains | 42 | 42 | `20cde0aa219dc796` | `20cde0aa219dc796` | yes |
+| ReleaseTypes | 12 | 12 | `a5d0c57807bb9db8` | `a5d0c57807bb9db8` | yes |
+| ReleaseVersions | 9 | 9 | `91373993e7597a7f` | `91373993e7597a7f` | yes |
 | RunbookRuns | 36 | 36 | `56d6384764b014a9` | `56d6384764b014a9` | yes |
 | RunbookSteps | 232 | 232 | `0d4960353b927321` | `0d4960353b927321` | yes |
+| ScheduledReportRecipients | 0 | 0 | `0000000000000000` | `0000000000000000` | yes |
+| ScheduledReportSends | 0 | 0 | `0000000000000000` | `0000000000000000` | yes |
+| ScheduledReports | 0 | 0 | `0000000000000000` | `0000000000000000` | yes |
+| ScimGroupMembers | 0 | 0 | `0000000000000000` | `0000000000000000` | yes |
+| ScimGroups | 0 | 0 | `0000000000000000` | `0000000000000000` | yes |
+| ScimTokens | 0 | 0 | `0000000000000000` | `0000000000000000` | yes |
+| ScimUsers | 0 | 0 | `0000000000000000` | `0000000000000000` | yes |
+| ServiceNowCabObservations | 0 | 0 | `0000000000000000` | `0000000000000000` | yes |
+| ServiceNowChanges | 0 | 0 | `0000000000000000` | `0000000000000000` | yes |
+| ServiceNowWritebackSettings | 0 | 0 | `0000000000000000` | `0000000000000000` | yes |
 | SessionRevocations | 0 | 0 | `0000000000000000` | `0000000000000000` | yes |
+| SsoAssertionReplays | 0 | 0 | `0000000000000000` | `0000000000000000` | yes |
 | StageGates | 132 | 132 | `3c6e6bcd91679442` | `3c6e6bcd91679442` | yes |
 | StepDependencies | 168 | 168 | `6efeaa255bc1a5fe` | `6efeaa255bc1a5fe` | yes |
 | StepExecutions | 216 | 216 | `703abcbcb46b359d` | `703abcbcb46b359d` | yes |
-| SyncAlerts | 1 | 1 | `b027a718d7032a98` | `b027a718d7032a98` | yes |
+| SyncAlerts | 1 | 1 | `45b5b4a8089d0807` | `45b5b4a8089d0807` | yes |
 | TeamMembers | 0 | 0 | `0000000000000000` | `0000000000000000` | yes |
-| Teams | 6 | 6 | `e377aa83e0316d19` | `e377aa83e0316d19` | yes |
+| Teams | 6 | 6 | `a77e26d6625bc075` | `a77e26d6625bc075` | yes |
 | TemplateCommSchedule | 0 | 0 | `0000000000000000` | `0000000000000000` | yes |
 | TemplateGates | 0 | 0 | `0000000000000000` | `0000000000000000` | yes |
 | TemplateMilestones | 0 | 0 | `0000000000000000` | `0000000000000000` | yes |
 | TemplateSteps | 0 | 0 | `0000000000000000` | `0000000000000000` | yes |
 | TemplateTasks | 0 | 0 | `0000000000000000` | `0000000000000000` | yes |
-| ThresholdBreaches | 5 | 5 | `63a87234b84f6394` | `63a87234b84f6394` | yes |
+| TenantGroupRoleMappings | 0 | 0 | `0000000000000000` | `0000000000000000` | yes |
+| TenantIdentityProviders | 0 | 0 | `0000000000000000` | `0000000000000000` | yes |
+| TenantIdpCertificates | 0 | 0 | `0000000000000000` | `0000000000000000` | yes |
+| Tenants | 1 | 1 | `c4688d30244ae42c` | `c4688d30244ae42c` | yes |
+| ThresholdBreaches | 5 | 5 | `ebb2fa339e91908d` | `ebb2fa339e91908d` | yes |
 | TrainEnvironments | 0 | 0 | `0000000000000000` | `0000000000000000` | yes |
 | TrainMilestones | 0 | 0 | `0000000000000000` | `0000000000000000` | yes |
 | TrainTemplates | 0 | 0 | `0000000000000000` | `0000000000000000` | yes |
 | UserSessionState | 0 | 0 | `0000000000000000` | `0000000000000000` | yes |
-| Users | 5 | 5 | `e5c0e12b26547479` | `e5c0e12b26547479` | yes |
+| Users | 5 | 5 | `16c35186d99c2cf4` | `16c35186d99c2cf4` | yes |
 | WebhookDeliveries | 0 | 0 | `0000000000000000` | `0000000000000000` | yes |
 | WebhookDeliveryAttempts | 0 | 0 | `0000000000000000` | `0000000000000000` | yes |
 | WebhookDestinations | 0 | 0 | `0000000000000000` | `0000000000000000` | yes |
 | WebhookSubscriptions | 0 | 0 | `0000000000000000` | `0000000000000000` | yes |
-| WorkspaceMembers | 15 | 15 | `ffd12c4f052fb0d4` | `ffd12c4f052fb0d4` | yes |
+| WorkspaceMembers | 15 | 15 | `da4f88061af4402d` | `da4f88061af4402d` | yes |
 | WorkspaceModules | 0 | 0 | `0000000000000000` | `0000000000000000` | yes |
-| Workspaces | 5 | 5 | `6a46c86eedd63773` | `6a46c86eedd63773` | yes |
+| Workspaces | 5 | 5 | `68066a35eebbd36b` | `68066a35eebbd36b` | yes |
 
 | Audit chain | Sealed rows | SQLite | Postgres |
 |---|---:|---|---|
 | default | 0 | Verified | Verified |
-| loadws | 100000 | Verified | Verified |
+| loadws | 20000 | Verified | Verified |
 | sealed1 | 300 | Verified | Verified |
 | ws-cards | 0 | Verified | Verified |
 | ws-pay | 0 | Verified | Verified |

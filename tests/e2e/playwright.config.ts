@@ -8,7 +8,9 @@ const crossBrowser = process.env.E2E_CROSS_BROWSER === '1'
 // The macOS CI runner is two to three times slower than Chromium elsewhere (the same reason WebKit has a larger budget below), and its Chromium lane has hit the 60 s default
 // in a different spec on each of several runs (template-governance, cab-qa, the inbox) with nothing wrong in the app. So there, and only there, the budgets are doubled. It is a
 // budget for that machine, not a skip: every assertion is unchanged, and the Linux gate and developer machines keep 60 s and 10 s.
-const slowMacRunner = !!process.env.CI && process.platform === 'darwin'
+// The Windows runners show the same thing in the Edge lane: the sign-in page did not render within 60 s on a cold start in two different specs on two different runs (versions, leadership),
+// each passing on the next run. The same doubled budget applies there (CI on Windows only).
+const slowMacRunner = !!process.env.CI && (process.platform === 'darwin' || process.platform === 'win32')
 
 export default defineConfig({
   testDir: './specs',

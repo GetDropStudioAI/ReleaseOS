@@ -1790,3 +1790,110 @@ public class GitHubManifestItems
     public string MergeCommitSha { get; set; } = "";
     public string TenantId { get; set; } = "default";
 }
+
+public class TenantIdentityProviders
+{
+    public string Id { get; set; } = Ids.New();
+    public string Protocol { get; set; } = "";
+    public string Status { get; set; } = "Draft";
+    public string DisplayName { get; set; } = "";
+    public string? Issuer { get; set; }
+    public string? ClientId { get; set; }
+    public string? SsoUrl { get; set; }
+    public string GroupClaim { get; set; } = "groups";
+    public bool EnforceSso { get; set; } = false;
+    public int ClockSkewSeconds { get; set; } = 120;
+    public string? DefaultWorkspaceId { get; set; }
+    public DateTime? SecretSetAt { get; set; }
+    public string CreatedByUserId { get; set; } = "";
+    public DateTime CreatedAt { get; set; }
+    public string? LastChangedByUserId { get; set; }
+    public DateTime? LastChangedAt { get; set; }
+    public int Version { get; set; } = 1;
+    public string TenantId { get; set; } = "";
+}
+
+public class TenantIdpCertificates
+{
+    public string Id { get; set; } = Ids.New();
+    public string ProviderId { get; set; } = "";
+    public string ThumbprintSha256 { get; set; } = "";
+    public string CertificatePem { get; set; } = "";
+    public string? Subject { get; set; }
+    public DateTime NotBeforeAt { get; set; }
+    public DateTime NotAfterAt { get; set; }
+    public string Status { get; set; } = "Active";
+    public string AddedByUserId { get; set; } = "";
+    public DateTime AddedAt { get; set; }
+    public DateTime? RetiredAt { get; set; }
+    public string? RetiredByUserId { get; set; }
+    public int Version { get; set; } = 1;
+    public string TenantId { get; set; } = "";
+}
+
+public class TenantGroupRoleMappings
+{
+    public string Id { get; set; } = Ids.New();
+    public string ExternalGroup { get; set; } = "";
+    public string Role { get; set; } = "";
+    public string CreatedByUserId { get; set; } = "";
+    public DateTime CreatedAt { get; set; }
+    public int Version { get; set; } = 1;
+    public string TenantId { get; set; } = "";
+}
+
+public class ScimTokens
+{
+    public string Id { get; set; } = Ids.New();
+    public string Name { get; set; } = "";
+    public string TokenPrefix { get; set; } = "";
+    public string TokenSha256 { get; set; } = "";
+    public DateTime? ExpiresAt { get; set; }
+    public string CreatedByUserId { get; set; } = "";
+    public DateTime CreatedAt { get; set; }
+    public DateTime? LastUsedAt { get; set; }
+    public DateTime? RevokedAt { get; set; }
+    public string? RevokedByUserId { get; set; }
+    public int Version { get; set; } = 1;
+    public string TenantId { get; set; } = "";
+}
+
+public class ScimUsers
+{
+    public string UserId { get; set; } = "";
+    public string UserName { get; set; } = "";
+    public string? ExternalId { get; set; }
+    public bool Active { get; set; } = true;
+    public DateTime ProvisionedAt { get; set; }
+    public DateTime? DeprovisionedAt { get; set; }
+    public DateTime LastSyncedAt { get; set; }
+    public int Version { get; set; } = 1;
+    public string TenantId { get; set; } = "";
+}
+
+public class ScimGroups
+{
+    public string Id { get; set; } = Ids.New();
+    public string DisplayName { get; set; } = "";
+    public string? ExternalId { get; set; }
+    public DateTime CreatedAt { get; set; }
+    public DateTime LastChangedAt { get; set; }
+    public int Version { get; set; } = 1;
+    public string TenantId { get; set; } = "";
+}
+
+public class ScimGroupMembers
+{
+    public string GroupId { get; set; } = "";
+    public string UserId { get; set; } = "";
+    public DateTime AddedAt { get; set; }
+    public string TenantId { get; set; } = "";
+}
+
+public class SsoAssertionReplays
+{
+    public string TenantId { get; set; } = "";
+    public string AssertionId { get; set; } = "";
+    public DateTime SeenAt { get; set; }
+    public DateTime ExpiresAt { get; set; }
+}

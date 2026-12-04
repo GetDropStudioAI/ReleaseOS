@@ -100,6 +100,10 @@ REOS-217 and REOS-216 both change the schema, so at most two schema sessions at 
 | REOS-201 | Durable job queue | 160 | 13 |
 | REOS-202 | Per-tenant secrets and KMS | 160 | 8 |
 
+### Sprint 12 status (2026-12-04)
+
+In Review, merged to `main` and `Team` in d1c1ca9 (tools/regress.sh 26 of 26, schema 103 tables, 261 triggers, 77 indexes, oracle 1066 cases): REOS-189, 190, 198 (not done: full regression on Postgres, no provider yet), 215, 216 (upgrade 024), 217 (upgrade 025), 218, 219. In progress on their own branches: REOS-169 (upgrade 026) and REOS-170 (upgrade 027). Held: REOS-199 (runs alone after 169 and 170 merge), then 200, 201, 202.
+
 ## Sprint 13: gates in GitHub, Microsoft 365, Slack, drafting, billing, regions (84 pts)
 
 | Key | Story | Epic | Pts |

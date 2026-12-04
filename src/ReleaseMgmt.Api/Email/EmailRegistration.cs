@@ -27,6 +27,12 @@ public static class EmailRegistration
         services.AddSingleton<EmailEventService>();
         services.AddSingleton<EmailDeliveryProcessor>();
         services.AddSingleton<EmailDigestService>();
+        // REOS-201: one pass of the sender, run by the in-process loop or (Jobs:Queue:Email) by the durable queue
+        services.TryAddSingleton(ReleaseMgmt.Infrastructure.JobQueue.JobOptions.From(config));
+        services.AddSingleton<EmailPass>();
+        services.AddSingleton<EmailPassHandler>();
+        services.AddSingleton<ReleaseMgmt.Infrastructure.JobQueue.IJobHandler>(sp => sp.GetRequiredService<EmailPassHandler>());
+        services.AddSingleton<ReleaseMgmt.Infrastructure.JobQueue.IJobScheduleSource>(sp => sp.GetRequiredService<EmailPassHandler>());
         services.AddHostedService<EmailDeliveryWorker>();
         // REOS-214: the executive weekly digest (opt-in per workspace; nothing happens while email is off)
         services.AddSingleton(ExecDigestOptions.From(config));

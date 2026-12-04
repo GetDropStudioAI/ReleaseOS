@@ -949,6 +949,36 @@ except sqlite3.IntegrityError:
     again30.execute("ROLLBACK") if again30.in_transaction else None
     check(shape(again30) == before30b, "030: running the script twice is refused and changes nothing")
 # <<< UPGRADE 030 <<<
+# >>> UPGRADE 031 (REOS-201): the two job-queue tables are new and EMPTY (nothing is queued until a handler is switched to the queue), 5 triggers and 5 indexes are added, and nothing existing changes >>>
+t31 = baseline_db()
+for s in SCRIPTS:
+    if s.name[:3] >= "031":
+        break
+    t31.executescript(s.read_text())
+before31 = shape(t31)
+rows31 = {t: t31.execute(f"SELECT COUNT(*) FROM {t}").fetchone()[0] for t in ("Users", "ReleaseTrains", "AuditEvents", "Tenants", "Workspaces", "EmailOutbox", "ExportJobs")}
+for s in SCRIPTS:
+    if s.name.startswith("031_"):
+        t31.executescript(s.read_text())
+check(all(t31.execute(f"SELECT COUNT(*) FROM {t}").fetchone() == (0,) for t in ("Jobs", "JobSchedules")), "031: the job tables start empty (nothing is queued after the upgrade)")
+check({t: t31.execute(f"SELECT COUNT(*) FROM {t}").fetchone()[0] for t in rows31} == rows31, "031: existing rows are untouched")
+check(t31.execute("SELECT COUNT(*) FROM sqlite_master WHERE type='trigger' AND (name LIKE 'trg_Job_%' OR name LIKE 'trg_JobSchedule_%')").fetchone() == (5,), "031: the five job triggers exist")
+check(t31.execute("SELECT COUNT(*) FROM sqlite_master WHERE type='index' AND (name LIKE 'UX_Jobs_%' OR name LIKE 'IX_Jobs_%' OR name LIKE 'IX_JobSchedules_%')").fetchone() == (5,), "031: and its five indexes")
+after31 = shape(t31)
+check({k: v for k, v in after31.items() if k in before31} == before31, "031: no existing table, index or trigger changes")
+t31.execute("PRAGMA foreign_keys=ON")
+for sql, want, label in [
+    ("INSERT INTO Jobs (Id, Type, IdempotencyKey, RunAt, CreatedAt) VALUES ('j1', 'email.pass', 'k1', '2026-12-04T00:00:00Z', '2026-12-04T00:00:00Z')", None, "031: a job can be queued (tenant defaults to the default tenant)"),
+    ("INSERT INTO Jobs (Id, Type, IdempotencyKey, RunAt, CreatedAt) VALUES ('j2', 'email.pass', 'k1', '2026-12-04T00:00:00Z', '2026-12-04T00:00:00Z')", "UNIQUE", "031: the same key twice is one job"),
+    ("UPDATE Jobs SET TenantId = 'nobody' WHERE Id = 'j1'", "cannot move to another tenant", "031: a job never changes tenant"),
+    ("UPDATE Jobs SET Status = 'Running' WHERE Id = 'j1'", "CHECK", "031: a running job needs its lease"),
+]:
+    try:
+        t31.execute(sql)
+        check(want is None, label)
+    except sqlite3.DatabaseError as e:
+        check(want is not None and want in str(e), label + f" ({e})")
+# <<< UPGRADE 031 <<<
 again = baseline_db()
 for s in SCRIPTS:
     again.executescript(s.read_text())

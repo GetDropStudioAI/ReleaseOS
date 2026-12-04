@@ -165,6 +165,7 @@ var keyRing = KeyRingEncryption.Configure(builder.Services.AddDataProtection(), 
 builder.Services.AddSingleton<AdvisoryService>(); builder.Services.AddSingleton<CalendarService>(); builder.Services.AddSingleton<IcsFeedService>(); builder.Services.AddSingleton<IcsTokenService>();   // REOS-51 calendar + ICS feeds
 builder.Services.AddSingleton<OverviewService>();   // REOS-108 overview (B2)
 builder.Services.AddPdfExports(config, builder.Environment.IsDevelopment());   // REOS-50: PDF export jobs + worker (QuestPDF)
+ReleaseMgmt.Api.Jobs.JobQueueRegistration.AddJobQueue(builder.Services, config);   // REOS-201: the durable job queue; the email sender and export renderer move onto it with Jobs:Queue:Email / Jobs:Queue:Exports (off by default)
 builder.Services.AddProxyHeaders(config);   // SEC-E5: X-Forwarded-For/Proto from trusted proxies only
 builder.Services.AddExceptionHandler<DbRuleExceptionHandler>();
 builder.Services.AddProblemDetails();
@@ -341,6 +342,7 @@ api.MapInboundWebhookAdmin();   // REOS-166
 api.MapJiraWriteback();   // REOS-168: Jira write-back settings, approval queue, OAuth 3LO
 api.MapServiceNowWriteback();   // REOS-169: ServiceNow write-back settings, change requests, approval queue, CAB approval as a gate input
 api.MapSsoAdmin();   // REOS-200: the tenant's single sign-on and SCIM settings
+api.MapJobs();   // REOS-201: the durable job queue's operations screen (depth, running, retrying, dead letters; requeue and discard)
 api.MapGitHub();   // REOS-170: the read-only GitHub App (installations, linked repositories, release manifests)
 app.MapInboundReceiver();   // REOS-166: anonymous on purpose, the signature is the credential
 api.MapEmail();   // REOS-167

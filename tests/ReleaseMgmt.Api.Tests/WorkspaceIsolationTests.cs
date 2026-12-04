@@ -154,6 +154,8 @@ public class WorkspaceIsolationTests
               // REOS-175 CAB module
             // REOS-200: single sign-on and SCIM settings belong to the tenant, above its workspaces, so no row of them is workspace A's: these ids name nothing (ScimTests and TenantOidcSignInTests prove the tenant boundary)
             ["mappings"] = "none-such", ["scim-tokens"] = "none-such", ["certificates"] = "none-such",
+            // REOS-201: background jobs belong to the tenant, not to a workspace, so no job is workspace A's: this id names nothing (JobEndpointsTests proves the tenant boundary: another tenant's job answers 404)
+            ["jobs"] = "none-such",
             ["ciId"] = "cia", ["issueId"] = "kia", ["stepId"] = "sa", ["jobId"] = "ija", ["trainId"] = "ta", ["day"] = "2026-12-24",
             ["audit"] = Scalar(f, "SELECT Id FROM AuditEvents WHERE ReleaseTrainId='ta' AND EntityType='Train'"),   // GET /audit/{id}: one of A's events
         };

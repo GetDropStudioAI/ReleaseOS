@@ -2498,3 +2498,52 @@ Postgres 16 was started from a temporary cluster under `/var/tmp` (the scratchpa
 - Scheduling rewrap and the sweep; a platform-operator role and a multi-tenant operator screen (Q-202s, Q-202t).
 - The webhook URL vault (Q-202p), a real cloud KMS client and moving keys between providers (Q-202o): unchanged.
 
+
+## REOS-201: durable job queue replacing in-process background services
+
+**Built to the following; say if any is wrong.** Upgrade **031** (`db/upgrades/031_job_queue.sql`), written against the state after 029 (guard `20261204061411_Schema` + `20261204061423_Triggers`, result `20261204124751_Schema` + `20261204124803_Triggers`; **the coordinator re-chains it** after whichever of 030 (REOS-202) and 031 merges first: CHAIN 1/2/3). 2 new tables (`Jobs`, `JobSchedules`), 5 triggers, 5 indexes; **123 tables, 446 triggers, 96 indexes** after (REOS-202's tables are not in these counts). The design is `docs/JOB_QUEUE.md`.
+
+### Q-201a: services move one at a time, default OFF for the two that exist
+Built to: `Jobs:Queue:Email` and `Jobs:Queue:Exports` are **false** by default, so every existing host runs exactly the loop it runs today and every existing test is unchanged; with a key on, the legacy loop returns at once and the queue does the work. "Default: the queue for new types" holds (a type new with the queue has no legacy loop); the two existing types are migrated and proved, not switched. Say if either should default on (a one-word change in `JobOptions`).
+
+### Q-201b: the worker starts only when something runs on the queue
+Built to: `Jobs:Worker:Enabled` defaults to on only when a `Jobs:Queue:*` key is on, so a host that uses none of it does no queue work (no poll, no schedule row, no `jobs.maintenance` job). Say if the worker should always run.
+
+### Q-201c: at-least-once execution, once completion
+Built to: a handler runs at least once and the job is completed once (every state change compares the lease). "Killing a worker mid-job … runs the job once" is therefore true of the record and of every handler that is idempotent: the email outbox row and the export file are (`EmailOutbox` keeps its own `Pending` → `Sent` state, an export is written to a temporary name and moved; a repeat renders the same bytes). A handler whose effect is not idempotent must not be moved onto the queue without making it so.
+
+### Q-201d: the email pass is one job per poll slot, so mail waits up to the poll interval
+Built to: with `Jobs:Queue:Email`, `EmailSignal` (the in-process "mail was queued, send now" wake-up) is not used: the pass runs once per `Notifications:Email:PollSeconds` slot (default 30 s), so a message queued just after a slot waits for the next. The pass, the outbox row states, the backoff and the alerts are the existing ones (`EmailPass` is shared by the loop and the handler). A pass that fails raises the same `email-worker` alert and is also retried by the queue. A cross-host wake-up needs a notification channel (the SignalR backplane, below).
+
+### Q-201e: the exports retention purge and the temp sweep run as an hourly job
+Built to: `export.maintenance` (host-wide, hourly) runs `PurgeExpiredAsync` and deletes temporary render files **older than `Exports:StaleRunningSeconds`**. The in-process loop also deleted every temporary file at start-up (nothing else could be rendering); with several hosts that is unsafe, so the queue's sweep uses the age. A render left Running by a dead host is re-rendered by the next worker (`ClaimByIdAsync`, audit action `Resume`); out of attempts (`Exports:MaxAttempts`) the export row is marked Failed with the alert, as the in-process recovery does.
+
+### Q-201f: a dead letter's alert reuses existing alert sources and kinds
+Built to: `SyncAlerts.SourceSystem` and `Kind` are CHECK lists, and extending them rebuilds the table (and would collide with REOS-202's work on the same table). So a dead letter raises `Export/ExportFailed` for `export.*`, `Notifications/DeliveryFailed` for `email.*` and `SyncEngine/Stalled` for anything else, keyed `job:<id>`, with the job's type in the message. The worker's own failures are `SyncEngine/Stalled` keyed `job-worker`. A dedicated `Jobs` source is a schema change in a later story.
+
+### Q-201g: a tenant job's alert is filed in the workspace named by its payload, else host-wide
+Built to: a payload with `workspaceId` (exports) files the alert in that workspace and tenant; a job without one (the schedule-driven host-wide jobs) raises a host-wide alert, which the default tenant's administrators see. A tenant-owned job with no workspace (none exists yet) would raise its alert in the default tenant: such a type should name a workspace in its payload.
+
+### Q-201h: what is audited
+Built to: dead letters, lease reclaims, requeues, discards and pruning write an audit row in the same transaction (rule 3); **enqueue, claim, retry and done do not** (a schedule enqueues every poll; they would bury the audit chain). Those transitions are the job row's own history (`Version`, `AttemptCount`, `StartedAt`, `FinishedAt`, `LastError`). Say if enqueue should be audited for jobs queued by a person.
+
+### Q-201i: fairness is "served longest ago", not weighted
+Built to: the tenant with the oldest `StartedAt` among those with eligible work goes next (never-served first), under per-tenant and per-type ceilings. No per-tenant weights or rate limits yet. **Per-installation integration quotas** (a Jira/GitHub/ServiceNow installation's own rate limit shared across tenants' jobs) are not built: a handler that is rate-limited says so with `JobRetryException(retryAfter)`, which lengthens that job's backoff, but nothing yet slows the installation's other jobs.
+
+### Q-201j: the claim is a write transaction (SQLite) and the Postgres claim is not written
+Built to: a claim is one `BEGIN IMMEDIATE` transaction (EF's SQLite default), so two hosts cannot take one row; an idle poll does a read first and takes no write lock. The Postgres edition needs `FOR UPDATE SKIP LOCKED`; the schema and its rules are generated and proven (oracle, parity), the claim query is not ported (the app does not run on Postgres yet, Q-199f).
+
+### Q-201k: the load test is a bound, not a benchmark
+Built: a 200-job flood from one tenant against one job from another with the one-turn bound asserted (`JobQueueTests`). Not built: the multi-process, thousands-of-jobs load run (`docs/LOAD_TEST.md`'s harness) and a measured claim rate; the claim reads up to `Jobs:ClaimWindow` (500) due rows per call, so a queue far deeper than that with one tenant ahead of everyone could starve a tenant whose jobs are beyond the window (the window is ordered oldest first). A per-tenant claim query would remove that; say if the depth is expected.
+
+### Q-201l: single-process mode
+Built to: the same code, `Jobs:Worker:Enabled` on, one host: nothing else to run (SQLite, no broker). That is the "single-process mode for local and self-hosted use".
+
+### Q-201m: counts changed by this story
+`SchemaContractTests` (446 triggers, 123 tables, 96 indexes), `DisasterRecoveryDrill` (446), `tools/patch_migrations.py`, `test_schema.py` (1420 cases), `test_rls.py` (123 tables), `test_upgrades.py` (a 031 block), `TriggerSuiteTests` (a 031 port), `EndpointRoleMatrixTests` (four `Admin` routes), CLAUDE.md, README, PROJECT_SCOPE, HANDOFF, the Postgres reports (`docs/proposals/postgres-*.md`, regenerated), `tests/reference/fixtures/seed.db`. `docs/RUNBOOK_OPERATIONS.md` section 8 lists the script.
+
+### Not done (REOS-201)
+- **Services not yet on the queue** (each keeps its in-process loop, unchanged): the sync poller and watchdog (`SyncPollerService`, `SyncWatchdogService`), the notification scheduler (`NotificationScheduler`), the executive digest and scheduled report schedulers (`ExecDigestWorker`, `ScheduledReportWorker`), outbound webhook delivery (`WebhookDeliveryWorker`) and inbound (`InboundWebhookWorker`), the Jira and ServiceNow write-back workers, the backup (`BackupService`), the audit-chain sealer (`AuditChainWorker`), telemetry maintenance (`TelemetryMaintenanceWorker`), the session state janitor, and GitHub event sync (inside the poller). The three per-process ones (`ServerTimeBroadcaster`, `HubSessionMonitor`, `SessionStateJanitor`) are about this process's own SignalR connections and should stay in-process. Each needs its loop body extracted and its own once-only claim replaced or kept as a second line (`docs/JOB_QUEUE.md`, "Adding a service").
+- **The SignalR backplane and tenant-scoped groups** (the story's scope): not built. With more than one host a push reaches only the clients of the host that made it. Needs a shared channel (Redis or the Postgres edition's `LISTEN/NOTIFY`).
+- **Per-installation quotas** (Q-201i), the **Postgres claim** (Q-201j) and the **large load test** (Q-201k).
+- **Running a second real host against one SQLite file** is covered in tests by two service instances over one database, not by two OS processes.

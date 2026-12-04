@@ -23,6 +23,7 @@
   </ItemGroup>
 
   <ItemGroup>
+    <Compile Include="..\ReleaseMgmt.Infrastructure.Tests\RecordedGitHub.cs" Link="RecordedGitHub.cs" />
     <ProjectReference Include="..\..\src\ReleaseMgmt.Api\ReleaseMgmt.Api.csproj" />
   </ItemGroup>
 

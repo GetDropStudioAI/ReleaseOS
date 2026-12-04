@@ -4,6 +4,7 @@ using Microsoft.AspNetCore.DataProtection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using ReleaseMgmt.Domain.Sync;
 using ReleaseMgmt.Infrastructure.Comms;
+using ReleaseMgmt.Infrastructure.GitHub;
 using ReleaseMgmt.Infrastructure.Reminders;
 using ReleaseMgmt.Infrastructure.Sync;
 
@@ -62,6 +63,15 @@ public static class SyncRegistration
         services.AddSingleton<JiraWritebackService>();
         services.AddHostedService<JiraWritebackWorker>();
         services.AddSingleton<JiraInboundSync>();
+        // REOS-170 (D61): the GitHub App, read-only. The REST client uses the same SSRF-guarded HTTP client as the connectors; its host (api.github.com by default) is on its own list, GitHub:AllowedHosts.
+        var gh = GitHubOptions.From(config);
+        if (ConnectorUrlPolicy.Validate(gh.ApiBase.ToString(), isDevelopment, options.AllowPrivateTargets, gh.AllowedHosts, null, new UrlLabels("GitHub:ApiBaseUrl", "https://api.github.com", "GitHub:AllowedHosts", "Sync:AllowPrivateTargets")) is { } ghProblem)
+            throw new InvalidOperationException(ghProblem);
+        services.AddSingleton(gh);
+        services.AddSingleton<IGitHubAppCredentials, DataProtectionGitHubAppCredentials>();
+        services.AddSingleton<IGitHubApi>(sp => new GitHubRestApi(sp.GetRequiredService<IHttpClientFactory>(), gh, sp.GetRequiredService<IGitHubAppCredentials>(), sp.GetRequiredService<TimeProvider>()));
+        services.AddSingleton<GitHubAppService>();
+        services.AddSingleton<GitHubEventSync>();
         services.AddSingleton<SyncPollerService>();
         services.AddHostedService(sp => sp.GetRequiredService<SyncPollerService>());
         services.AddSingleton<SyncWatchdogService>();

@@ -354,7 +354,8 @@ public class TriggerSuiteTests(TriggerSuiteFixture fx) : IClassFixture<TriggerSu
         string[] expectedRoots = ["Teams", "Holidays", "TrainTemplates", "CommTemplateLibrary", "ReleaseTrains", "FreezeWindows", "SyncAlerts", "WebhookDestinations",
             "Notifications", "ImportJobs", "ExportJobs", "IcsTokens", "ConnectorState", "AuditEvents",
             "ReleaseTypes", "ReleaseVersions", "Environments", "Clients", "ReleaseClientDates", "CatalogServices", "IngestKeys", "Deployments", "MetricSamples", "MetricRollups", "ThresholdBreaches", "DeploymentControlActions",
-            "ApprovalPolicies", "Approvals", "ApiTokens", "IdempotencyKeys", "WebhookSubscriptions", "WebhookDeliveries", "WebhookDeliveryAttempts", "ChangeRequests", "CabMeetings", "CabMeetingSeries", "AiActions", "EmailOutbox", "EmailSuppressions", "NotificationPreferences", "AiAllowancePeriods", "AiUsageLedger", "AiCreditPacks", "InboundWebhookEndpoints", "InboundWebhookDeliveries", "JiraWritebackSettings", "JiraWritebacks", "ExecDigestSettings", "ExecDigestRecipients", "ExecDigestSends"];
+            "ApprovalPolicies", "Approvals", "ApiTokens", "IdempotencyKeys", "WebhookSubscriptions", "WebhookDeliveries", "WebhookDeliveryAttempts", "ChangeRequests", "CabMeetings", "CabMeetingSeries", "AiActions", "EmailOutbox", "EmailSuppressions", "NotificationPreferences", "AiAllowancePeriods", "AiUsageLedger", "AiCreditPacks", "InboundWebhookEndpoints", "InboundWebhookDeliveries", "JiraWritebackSettings", "JiraWritebacks", "ExecDigestSettings", "ExecDigestRecipients", "ExecDigestSends",
+            "GitHubInstallations", "GitHubRepositories", "GitHubPullRequests", "GitHubTags", "GitHubManifests", "GitHubManifestItems"];
         AssertTrue(roots.SequenceEqual(expectedRoots.Order()), "WorkspaceId on every root table, and only there", string.Join(",", roots));
         var moving = roots.Where(t => t != "AuditEvents" && Count(db6, "SELECT count(*) FROM sqlite_master WHERE type='trigger' AND name=?", $"trg_Ws_{t}_Update") == 0).ToList();
         AssertTrue(moving.Count == 0, "every root table but the append-only audit log refuses a change of workspace", string.Join(",", moving));
@@ -1033,4 +1034,69 @@ INSERT INTO TemplateTasks(Id,TemplateId,TemplateGateId,TaskDescription,SequenceO
         Check(db, "INSERT INTO EmailOutbox(Id,ToAddress,Category,Subject,BodyText,BodyHtml,DedupKey,Status,NextAttemptAt,CreatedAt) VALUES('eo3','ceo@example.com','ExecDigest','S','T','<p>H</p>','execdigest:s1:r2','Pending',?,?)", false, "the same digest copy queued twice (the outbox dedup key)", [Now, Now], "UNIQUE");
     }
     // <<< UPGRADE 023 <<<
+
+    // >>> UPGRADE 027 (REOS-170, D61): the read-only GitHub App, ported from tests/reference/test_schema.py. >>>
+    [Fact]
+    public void Github_app_installations_repositories_pull_requests_tags_and_the_release_manifest_snapshot()
+    {
+        using var db = fx.Fresh();
+        Exec(db, "INSERT INTO Workspaces(Id,Name,Slug,CreatedAt) VALUES('w2','EU','eu',?)", Now);
+        string Sha1 = new('a', 40), Sha2 = new('b', 40), Sha3 = new('c', 40);
+        const string GI = "INSERT INTO GitHubInstallations(Id,WorkspaceId,InstallationId,AppId,AccountLogin,Status,GrantedPermissions,CreatedByUserId,CreatedAt) VALUES(?,?,?,?,?,?,?,'rte',?)";
+        const string RO = "{\"metadata\":\"read\",\"pull_requests\":\"read\",\"contents\":\"read\"}";
+        const string GR = "INSERT INTO GitHubRepositories(Id,WorkspaceId,InstallationRowId,FullName,CreatedByUserId,CreatedAt) VALUES(?,?,?,?,'rte',?)";
+        const string GP = "INSERT INTO GitHubPullRequests(Id,WorkspaceId,RepositoryId,Number,Title,AuthorLogin,BaseRef,MergedAt,MergeCommitSha,Source,FirstSeenAt,LastSeenAt) VALUES(?,?,?,?,?,'dev1','main',?,?,?,?,?)";
+        const string GT = "INSERT INTO GitHubTags(Id,WorkspaceId,RepositoryId,Name,CommitSha,CommitAt,FirstSeenAt,LastSeenAt) VALUES(?,?,?,?,?,?,?,?)";
+        const string GM = "INSERT INTO GitHubManifests(Id,WorkspaceId,ReleaseTrainId,RepositoryId,FromTag,ToTag,FromSha,ToSha,CommitCount,PullRequestCount,BuiltByUserId,BuiltAt) VALUES(?,?,?,?,?,?,?,?,?,?,'rte',?)";
+        const string GMI = "INSERT INTO GitHubManifestItems(Id,ManifestId,WorkspaceId,Number,Title,AuthorLogin,MergedAt,MergeCommitSha) VALUES(?,?,?,?,?,'dev1',?,?)";
+        Check(db, GI, true, "a read-only installation", ["gi1", "default", 1001, 55, "acme", "Active", RO, Now]);
+        Check(db, GI, true, "the same installation id in another workspace", ["gi2", "w2", 1001, 55, "acme", "Active", RO, Now]);
+        Check(db, GI, false, "the same installation id twice in a workspace", ["gi3", "default", 1001, 55, "acme", "Active", RO, Now], "UNIQUE");
+        Check(db, GI, false, "an installation with a write permission", ["gi3", "default", 1002, 55, "acme", "Active", "{\"contents\":\"write\"}", Now], "read-only");
+        Check(db, GI, false, "an installation with an admin permission", ["gi3", "default", 1002, 55, "acme", "Active", "{\"organization_administration\":\"admin\"}", Now], "read-only");
+        Check(db, GI, false, "permissions that are not a JSON object", ["gi3", "default", 1002, 55, "acme", "Active", "[1]", Now], "CHECK");
+        Check(db, GI, false, "a status outside Active/Suspended/Removed", ["gi3", "default", 1002, 55, "acme", "Gone", RO, Now], "CHECK");
+        Check(db, GI, false, "an account login with a space", ["gi3", "default", 1002, 55, "ac me", "Active", RO, Now], "CHECK");
+        Check(db, @"UPDATE GitHubInstallations SET GrantedPermissions='{""pull_requests"":""write""}' WHERE Id='gi1'", false, "an installation widened to write later", null, expect: "read-only");
+        Check(db, @"UPDATE GitHubInstallations SET GrantedPermissions='{""pull_requests"":""read""}', Version=2 WHERE Id='gi1'", true, "an installation narrowed to read");
+        Check(db, @"UPDATE GitHubInstallations SET WorkspaceId='w2' WHERE Id='gi1'", false, "an installation moved to another workspace", null, expect: "cannot move to another workspace");
+        Check(db, GR, true, "a repository", ["gr1", "default", "gi1", "acme/shop", Now]);
+        Check(db, GR, false, "the same repository twice in a workspace", ["gr2", "default", "gi1", "acme/shop", Now], "UNIQUE");
+        Check(db, GR, false, "a repository name with upper case", ["gr2", "default", "gi1", "Acme/Shop", Now], "CHECK");
+        Check(db, GR, false, "a repository name without an owner", ["gr2", "default", "gi1", "shop", Now], "CHECK");
+        Check(db, GR, false, "a repository name with three parts", ["gr2", "default", "gi1", "a/b/c", Now], "CHECK");
+        Check(db, GR, false, "a repository of an installation in another workspace", ["gr2", "w2", "gi1", "acme/other", Now], "belongs to another workspace");
+        Check(db, @"UPDATE GitHubRepositories SET InstallationRowId='gi2' WHERE Id='gr1'", false, "a repository moved to another installation", null, expect: "cannot move to another workspace");
+        Check(db, GP, true, "a merged pull request", ["pr1", "default", "gr1", 11, "Add cart", Now, Sha1, "Webhook", Now, Now]);
+        Check(db, GP, false, "the same pull request number twice (a replay is an upsert)", ["pr2", "default", "gr1", 11, "Add cart", Now, Sha1, "Sync", Now, Now], "UNIQUE");
+        Check(db, GP, false, "a merge commit that is not a hash", ["pr2", "default", "gr1", 12, "Fix", Now, "XYZ", "Sync", Now, Now], "CHECK");
+        Check(db, GP, false, "a number of zero", ["pr2", "default", "gr1", 0, "Fix", Now, Sha2, "Sync", Now, Now], "CHECK");
+        Check(db, GP, false, "an empty title", ["pr2", "default", "gr1", 12, "", Now, Sha2, "Sync", Now, Now], "CHECK");
+        Check(db, GP, false, "a source outside Webhook/Sync", ["pr2", "default", "gr1", 12, "Fix", Now, Sha2, "Manual", Now, Now], "CHECK");
+        Check(db, GP, false, "a pull request of a repository in another workspace", ["pr2", "w2", "gr1", 12, "Fix", Now, Sha2, "Sync", Now, Now], "belongs to another workspace");
+        Check(db, @"UPDATE GitHubPullRequests SET Number=99 WHERE Id='pr1'", false, "a merged pull request renumbered", null, expect: "does not change");
+        Check(db, @"UPDATE GitHubPullRequests SET MergeCommitSha=? WHERE Id='pr1'", false, "a merge commit rewritten", [Sha2], "does not change");
+        Check(db, @"UPDATE GitHubPullRequests SET Title='Add shopping cart', LastSeenAt=? WHERE Id='pr1'", true, "a title edited on GitHub is followed", [Now]);
+        Check(db, GT, true, "a tag", ["tg1", "default", "gr1", "v1.0.0", Sha1, Now, Now, Now]);
+        Check(db, GT, false, "the same tag twice", ["tg2", "default", "gr1", "v1.0.0", Sha2, Now, Now, Now], "UNIQUE");
+        Check(db, GT, false, "a tag name with a space", ["tg2", "default", "gr1", "v 1", Sha2, Now, Now, Now], "CHECK");
+        Check(db, GT, false, "a tag of a repository in another workspace", ["tg2", "w2", "gr1", "v2.0.0", Sha2, Now, Now, Now], "belongs to another workspace");
+        Check(db, GT, true, "a second tag", ["tg3", "default", "gr1", "v1.1.0", Sha3, Now, Now, Now]);
+        Check(db, @"UPDATE GitHubTags SET ReleaseName='Shop 1.1', ReleasePublishedAt=? WHERE Id='tg3'", true, "a release published on a tag", [Now]);
+        Check(db, GM, true, "a manifest between two tags, linked to a release", ["gm1", "default", "t1", "gr1", "v1.0.0", "v1.1.0", Sha1, Sha3, 4, 1, Now]);
+        Check(db, GM, true, "a rebuild is a new manifest", ["gm2", "default", "t1", "gr1", "v1.0.0", "v1.1.0", Sha1, Sha3, 4, 1, Now]);
+        Check(db, GM, false, "a manifest from a tag to itself", ["gm3", "default", "t1", "gr1", "v1.0.0", "v1.0.0", Sha1, Sha1, 0, 0, Now], "CHECK");
+        Check(db, GM, false, "a manifest of a repository in another workspace", ["gm3", "w2", "t1", "gr1", "v1.0.0", "v1.1.0", Sha1, Sha3, 0, 0, Now], "belongs to another workspace");
+        Exec(db, "INSERT INTO ReleaseTrains(Id,Title,TargetReleaseDate,CreatedAt,UpdatedAt,WorkspaceId) VALUES('t-eu','EU1','2026-10-30',?,?,'w2')", Now, Now);
+        Check(db, GM, false, "a manifest linked to a release in another workspace", ["gm3", "default", "t-eu", "gr1", "v1.0.0", "v1.1.0", Sha1, Sha3, 0, 0, Now], "belongs to another workspace");
+        Check(db, @"UPDATE GitHubManifests SET PullRequestCount=9 WHERE Id='gm1'", false, "a manifest edited", null, expect: "snapshot");
+        Check(db, @"DELETE FROM GitHubManifests WHERE Id='gm2'", false, "a manifest deleted", null, expect: "never deleted");
+        Check(db, GMI, true, "a pull request in a manifest", ["mi1", "gm1", "default", 11, "Add cart", Now, Sha2]);
+        Check(db, GMI, false, "the same pull request twice in a manifest", ["mi2", "gm1", "default", 11, "Add cart", Now, Sha2], "UNIQUE");
+        Check(db, GMI, false, "an item of a manifest in another workspace", ["mi2", "gm1", "w2", 12, "x", Now, Sha2], "belongs to another workspace");
+        Check(db, @"UPDATE GitHubManifestItems SET Title='Other' WHERE Id='mi1'", false, "a manifest item edited", null, expect: "snapshot");
+        Check(db, @"DELETE FROM GitHubManifestItems WHERE Id='mi1'", false, "a manifest item deleted", null, expect: "never deleted");
+        Check(db, @"UPDATE GitHubManifestItems SET ManifestId='gm2' WHERE Id='mi1'", false, "a manifest item moved to another manifest", null, expect: "snapshot");
+    }
+    // <<< UPGRADE 027 <<<
 }

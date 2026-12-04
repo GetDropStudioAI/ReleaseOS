@@ -1479,3 +1479,94 @@ public class ExecDigestSends
     public DateTime? FinishedAt { get; set; }
     public int Version { get; set; } = 1;
 }
+
+public class GitHubInstallations
+{
+    public string Id { get; set; } = Ids.New();
+    public string WorkspaceId { get; set; } = "default";
+    public long InstallationId { get; set; }
+    public long AppId { get; set; }
+    public string AccountLogin { get; set; } = "";
+    public string Status { get; set; } = "Active";
+    public string GrantedPermissions { get; set; } = "{}";
+    public DateTime? LastSyncedAt { get; set; }
+    public string CreatedByUserId { get; set; } = "";
+    public DateTime CreatedAt { get; set; }
+    public string? LastChangedByUserId { get; set; }
+    public DateTime? LastChangedAt { get; set; }
+    public int Version { get; set; } = 1;
+}
+
+public class GitHubRepositories
+{
+    public string Id { get; set; } = Ids.New();
+    public string WorkspaceId { get; set; } = "default";
+    public string InstallationRowId { get; set; } = "";
+    public string FullName { get; set; } = "";
+    public string Status { get; set; } = "Active";
+    public DateTime? LastSyncedAt { get; set; }
+    public string CreatedByUserId { get; set; } = "";
+    public DateTime CreatedAt { get; set; }
+    public string? LastChangedByUserId { get; set; }
+    public DateTime? LastChangedAt { get; set; }
+    public int Version { get; set; } = 1;
+}
+
+public class GitHubPullRequests
+{
+    public string Id { get; set; } = Ids.New();
+    public string WorkspaceId { get; set; } = "default";
+    public string RepositoryId { get; set; } = "";
+    public int Number { get; set; }
+    public string Title { get; set; } = "";
+    public string? AuthorLogin { get; set; }
+    public string? BaseRef { get; set; }
+    public DateTime MergedAt { get; set; }
+    public string MergeCommitSha { get; set; } = "";
+    public string Source { get; set; } = "";
+    public DateTime FirstSeenAt { get; set; }
+    public DateTime LastSeenAt { get; set; }
+}
+
+public class GitHubTags
+{
+    public string Id { get; set; } = Ids.New();
+    public string WorkspaceId { get; set; } = "default";
+    public string RepositoryId { get; set; } = "";
+    public string Name { get; set; } = "";
+    public string CommitSha { get; set; } = "";
+    public DateTime? CommitAt { get; set; }
+    public string? ReleaseName { get; set; }
+    public DateTime? ReleasePublishedAt { get; set; }
+    public bool IsPrerelease { get; set; } = false;
+    public DateTime FirstSeenAt { get; set; }
+    public DateTime LastSeenAt { get; set; }
+}
+
+public class GitHubManifests
+{
+    public string Id { get; set; } = Ids.New();
+    public string WorkspaceId { get; set; } = "default";
+    public string ReleaseTrainId { get; set; } = "";
+    public string RepositoryId { get; set; } = "";
+    public string FromTag { get; set; } = "";
+    public string ToTag { get; set; } = "";
+    public string FromSha { get; set; } = "";
+    public string ToSha { get; set; } = "";
+    public int CommitCount { get; set; }
+    public int PullRequestCount { get; set; }
+    public string BuiltByUserId { get; set; } = "";
+    public DateTime BuiltAt { get; set; }
+}
+
+public class GitHubManifestItems
+{
+    public string Id { get; set; } = Ids.New();
+    public string ManifestId { get; set; } = "";
+    public string WorkspaceId { get; set; } = "default";
+    public int Number { get; set; }
+    public string Title { get; set; } = "";
+    public string? AuthorLogin { get; set; }
+    public DateTime MergedAt { get; set; }
+    public string MergeCommitSha { get; set; } = "";
+}

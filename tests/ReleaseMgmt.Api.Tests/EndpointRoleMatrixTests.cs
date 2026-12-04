@@ -400,6 +400,19 @@ public class EndpointRoleMatrixTests
         DELETE /api/v1/webhooks/{id}                             Admin
         GET /api/v1/webhooks/deliveries                          Admin
         GET /api/v1/webhooks/deliveries/{id}                     Admin
+        GET /api/v1/github                                       Read
+        GET /api/v1/github/app-manifest                          Admin
+        PUT /api/v1/github/app-key                               Admin
+        DELETE /api/v1/github/app-key                            Admin
+        POST /api/v1/github/installations                        Admin
+        POST /api/v1/github/installations/{id}:refresh           Admin
+        DELETE /api/v1/github/installations/{id}                 Admin
+        POST /api/v1/github/repositories                         Admin
+        DELETE /api/v1/github/repositories/{id}                  Admin
+        POST /api/v1/github/repositories/{id}:sync               Admin
+        GET /api/v1/github/repositories/{id}/tags                Read
+        GET /api/v1/releases/{trainId}/github-manifests          Read
+        POST /api/v1/releases/{trainId}/github-manifests         Plan
         GET /api/v1/inbound-webhooks                             Admin
         POST /api/v1/inbound-webhooks                            Admin
         PUT /api/v1/inbound-webhooks/{id}                        Admin

@@ -335,6 +335,28 @@ public sealed class EvidencePackDocument(ExportModel model, ExportOptions option
             M.Metrics.Count == 0 ? null : $"Stored in MetricSnapshots for {M.JobRef} at {F.Stamp(M.Metrics[0].CapturedAt)}; the values above are read back from those rows. Window {(M.Metrics[0].PeriodStart is { } ps ? F.Day(ps) : "")} to {(M.Metrics[0].PeriodEnd is { } pe ? F.Day(pe) : "")}. M10 and M15 are release-level, not DORA.");
         if (M.Cab is { } cab) Section(col, $"10 · CAB change requests and decisions ({cab.Count})", c => CabSection(c, cab),
             cab.Count == 0 ? null : "One JSON file per change request is in the ZIP under cab/ and listed in manifest.csv; the full SHA-256 of each is printed here and must match the manifest. Decisions are immutable records.");
+        if (M.GitHub is { } gh) Section(col, $"11 · GitHub release manifest ({gh.Sum(m => m.PullRequestCount)} merged pull request{(gh.Sum(m => m.PullRequestCount) == 1 ? "" : "s")})", c => GitHubSection(c, gh),
+            "One CSV per repository is in the ZIP under github/ and listed in manifest.csv; the full SHA-256 of each is printed here and must match the manifest. A manifest is a snapshot taken when it was built; a rebuild is a new one and this is the newest.");
+    }
+
+    // REOS-170 (D61): the merged pull requests between two GitHub tags, one table per repository (only when a manifest was built for this release)
+    private void GitHubSection(IContainer c, IReadOnlyList<ReleaseMgmt.Infrastructure.GitHub.GitHubManifestView> manifests)
+    {
+        c.Column(cc =>
+        {
+            cc.Spacing(6);
+            foreach (var m in manifests)
+            {
+                cc.Item().Text($"{m.Repository}: {m.FromTag} → {m.ToTag}").SemiBold();
+                cc.Item().Text($"{m.PullRequestCount} merged pull request{(m.PullRequestCount == 1 ? "" : "s")} in {m.CommitCount} commit{(m.CommitCount == 1 ? "" : "s")}; built {F.Iso(m.BuiltAt)} {F.Zone(m.BuiltAt)} by {m.BuiltBy}. Tags resolved to {m.FromSha[..Math.Min(12, m.FromSha.Length)]} and {m.ToSha[..Math.Min(12, m.ToSha.Length)]}.")
+                    .FontSize(PdfStyle.Small).FontColor(PdfStyle.Quiet);
+                if (m.Items.Count == 0) cc.Item().Element(x => Empty(x, "No pull request was merged between these tags."));
+                else cc.Item().Element(x => Grid(x, [new("PR", 0.6f), new("Title", 3f), new("Author", 1.1f), new("Merged (UTC)", 1.5f), new("Merge commit", 1.3f)],
+                    m.Items.Select(i => new Cell[] { Cell.M("#" + i.Number), Clip(i.Title, 90), i.Author ?? "—", Cell.M($"{F.Iso(i.MergedAt)} {F.Zone(i.MergedAt)}"), Cell.M(i.MergeCommitSha[..Math.Min(12, i.MergeCommitSha.Length)]) })));
+            }
+            cc.Item().Text("Files in the ZIP").SemiBold();
+            cc.Item().Element(x => Grid(x, [new("File", 1.6f), new("sha256", 4.2f)], M.GitHubFiles.Select(f => new Cell[] { Cell.M(f.Path), new Cell { Text = f.Sha256, Mono = true, Size = PdfStyle.Small } })));
+        });
     }
 
     // REOS-181: the change requests linked to this train and the CAB decisions on them (only when the CAB module is on in the workspace)

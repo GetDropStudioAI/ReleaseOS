@@ -1,0 +1,10 @@
+/* GitHub tab of Integrations (REOS-170). Layout from mgmt.css and ui.css; tokens only (docs/ui/tokens.css). */
+.gh-metrics { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: var(--gap-md); }
+.gh-form { display: grid; grid-template-columns: repeat(auto-fit, minmax(14rem, 1fr)); gap: var(--gap-md); align-items: end; }
+.gh-form .wide { grid-column: 1 / -1; }
+.gh-inline { display: flex; flex-wrap: wrap; align-items: end; gap: var(--gap-md); }
+.gh-inline .mg-field { flex: 1 1 14rem; }
+.gh-actions { display: flex; flex-wrap: wrap; gap: var(--gap-md); align-items: flex-start; }
+.gh-key { font-family: var(--font-mono); font-size: var(--type-mono-small); min-height: 8em; }
+.gh-hash { font-family: var(--font-mono); font-size: var(--type-mono-small); word-break: break-all; }
+.gh-json { margin: 0; padding: var(--gap-md); border: var(--border-width) solid var(--color-border-subtle); border-radius: var(--radius-md); background: var(--color-bg-subtle); font-family: var(--font-mono); font-size: var(--type-mono-small); white-space: pre-wrap; word-break: break-word; }

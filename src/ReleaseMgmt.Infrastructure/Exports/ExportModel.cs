@@ -64,6 +64,8 @@ public sealed record CabPackChange(string Id, string Key, string Title, string C
     DateTime? ImplementedAt, DateTime? ClosedAt, DateTime? PlannedStart, DateTime? PlannedEnd, string? RollbackNote, IReadOnlyList<CabPackDecision> Decisions);
 /// <summary>REOS-181: a file the pack generates (one JSON per change request, <c>cab/CHG-0001.json</c>): its bytes and the SHA-256 of them, which the manifest and the PDF both print.</summary>
 public sealed record CabPackFile(string Path, string ChangeKey, byte[] Bytes, string Sha256);
+/// <summary>REOS-170: a file the pack generates for a GitHub release manifest (<c>github/acme-shop.csv</c>): its bytes and the SHA-256 of them, which manifest.csv and the PDF both print.</summary>
+public sealed record GitHubPackFile(string Path, string Repository, byte[] Bytes, string Sha256);
 
 public sealed record ExportModel(
     string JobId, string JobRef, string Kind, DateTime GeneratedAt, string GeneratedBy, DisplayClock Clock,
@@ -81,6 +83,12 @@ public sealed record ExportModel(
 
     /// <summary>REOS-181: the generated file of each change in <see cref="Cab"/>, in the same order; written into the ZIP and listed in manifest.csv with their SHA-256.</summary>
     public IReadOnlyList<CabPackFile> CabFiles { get; init; } = [];
+
+    /// <summary>REOS-170 (D61): the newest GitHub release manifest of each repository linked to the train (the merged pull requests between two tags), or null when none was built (nothing about GitHub is then in the pack, not even a heading).</summary>
+    public IReadOnlyList<ReleaseMgmt.Infrastructure.GitHub.GitHubManifestView>? GitHub { get; init; }
+
+    /// <summary>REOS-170: the generated CSV of each manifest in <see cref="GitHub"/>, in the same order; written into the ZIP and listed in manifest.csv with their SHA-256.</summary>
+    public IReadOnlyList<GitHubPackFile> GitHubFiles { get; init; } = [];
 
     /// <summary>The latest Live run: its executions are the "actuals" of the run sheet and the pack. Null before the train has gone live.</summary>
     /// <summary>The workspace name, or null for a model built without one.</summary>

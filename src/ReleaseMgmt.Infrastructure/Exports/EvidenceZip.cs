@@ -19,7 +19,7 @@ public static class EvidenceZip
     public static string EntryPath(AttachmentRow a) => $"files/{a.No:D3}-{AttachmentService.SanitizeFileName(a.FileName)}";
 
     /// <summary>manifest.csv: RFC 4180 with OWASP CSV-injection escaping (a cell starting = + - @, tab or CR gets a leading apostrophe). CRLF line ends, UTF-8 without BOM.</summary>
-    public static string ManifestCsv(IEnumerable<AttachmentRow> rows, ReleaseInfo? release = null, IReadOnlyList<CabPackFile>? generated = null, DateTime? generatedAt = null)
+    public static string ManifestCsv(IEnumerable<AttachmentRow> rows, ReleaseInfo? release = null, IReadOnlyList<CabPackFile>? generated = null, DateTime? generatedAt = null, IReadOnlyList<GitHubPackFile>? github = null)
     {
         var lines = new List<string> { ExportSupport.CsvRow(ManifestHeader) };
         foreach (var a in rows)
@@ -31,10 +31,15 @@ public static class EvidenceZip
             lines.Add(ExportSupport.CsvRow([System.IO.Path.GetFileName(g.Path), g.Bytes.Length.ToString(System.Globalization.CultureInfo.InvariantCulture), g.Sha256, $"ChangeRequest: {g.ChangeKey}", "ReleaseOS (generated)",
                 (generatedAt is { } at ? DateTime.SpecifyKind(at, DateTimeKind.Utc) : DateTime.UnixEpoch).ToString("yyyy-MM-dd'T'HH:mm:ss'Z'", System.Globalization.CultureInfo.InvariantCulture), "true", g.Path,
                 release?.Workspace ?? "", release?.Key ?? "", release?.Owner ?? "", release?.Team ?? "", release is null ? "" : string.Join(", ", release.Environments)]));
+        // REOS-170: the GitHub release manifests follow: one row per repository, hashed over the exact bytes in the ZIP
+        foreach (var g in github ?? [])
+            lines.Add(ExportSupport.CsvRow([System.IO.Path.GetFileName(g.Path), g.Bytes.Length.ToString(System.Globalization.CultureInfo.InvariantCulture), g.Sha256, $"GitHubManifest: {g.Repository}", "ReleaseOS (generated)",
+                (generatedAt is { } at ? DateTime.SpecifyKind(at, DateTimeKind.Utc) : DateTime.UnixEpoch).ToString("yyyy-MM-dd'T'HH:mm:ss'Z'", System.Globalization.CultureInfo.InvariantCulture), "true", g.Path,
+                release?.Workspace ?? "", release?.Key ?? "", release?.Owner ?? "", release?.Team ?? "", release is null ? "" : string.Join(", ", release.Environments)]));
         return string.Join("\r\n", lines) + "\r\n";
     }
 
-    public static async Task WriteAsync(string zipPath, string pdfEntryName, byte[] pdf, IReadOnlyList<AttachmentRow> attachments, AttachmentService store, DateTime stamp, CancellationToken ct, ReleaseInfo? release = null, IReadOnlyList<CabPackFile>? cabFiles = null)
+    public static async Task WriteAsync(string zipPath, string pdfEntryName, byte[] pdf, IReadOnlyList<AttachmentRow> attachments, AttachmentService store, DateTime stamp, CancellationToken ct, ReleaseInfo? release = null, IReadOnlyList<CabPackFile>? cabFiles = null, IReadOnlyList<GitHubPackFile>? githubFiles = null)
     {
         var when = new DateTimeOffset(DateTime.SpecifyKind(stamp, DateTimeKind.Utc));
         await using var fs = new FileStream(zipPath, FileMode.CreateNew, FileAccess.ReadWrite, FileShare.None, 81920, FileOptions.Asynchronous);
@@ -44,9 +49,16 @@ public static class EvidenceZip
         await using (var s = pdfEntry.Open()) await s.WriteAsync(pdf, ct);
 
         var manifest = zip.CreateEntry(ManifestName, CompressionLevel.Optimal); manifest.LastWriteTime = when;
-        await using (var s = manifest.Open()) await s.WriteAsync(new System.Text.UTF8Encoding(false).GetBytes(ManifestCsv(attachments, release, cabFiles, stamp)), ct);
+        await using (var s = manifest.Open()) await s.WriteAsync(new System.Text.UTF8Encoding(false).GetBytes(ManifestCsv(attachments, release, cabFiles, stamp, githubFiles)), ct);
 
         foreach (var g in cabFiles ?? [])
+        {
+            var entry = zip.CreateEntry(g.Path, CompressionLevel.Optimal); entry.LastWriteTime = when;
+            await using var s = entry.Open();
+            await s.WriteAsync(g.Bytes, ct);
+        }
+
+        foreach (var g in githubFiles ?? [])
         {
             var entry = zip.CreateEntry(g.Path, CompressionLevel.Optimal); entry.LastWriteTime = when;
             await using var s = entry.Open();

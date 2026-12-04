@@ -161,8 +161,8 @@ public class ReleaseDbContext(DbContextOptions options) : AppDbContext(options)
 
     public override async Task<int> SaveChangesAsync(bool acceptAllChangesOnSuccess, CancellationToken cancellationToken = default)
     {
+        await EnforceWorkspaceAsync(cancellationToken);   // first: a new row's 'default' workspace becomes the current one, and the tenant follows the workspace
         await EnforceTenantAsync(cancellationToken);
-        await EnforceWorkspaceAsync(cancellationToken);
         if (_queueingWebhooks || !ChangeTracker.HasChanges()) return await base.SaveChangesAsync(acceptAllChangesOnSuccess, cancellationToken);
         // REOS-164: the outbox row is written in the transaction of the audit row. Inside a service's transaction this one is used; a save made on its own gets one for the two steps.
         await using var own = Database.CurrentTransaction is null ? await Database.BeginTransactionAsync(cancellationToken) : null;

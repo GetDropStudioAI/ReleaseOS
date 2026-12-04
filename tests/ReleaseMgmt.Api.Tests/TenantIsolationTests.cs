@@ -20,6 +20,7 @@ public class TenantIsolationTests
     /// <summary>Tenant Acme with one workspace and one person (their account is in the tenant, a member of its workspace only), signed in.</summary>
     private static async Task<HttpClient> InAcme(ApiFactory f, string role, string email)
     {
+        using var started = f.CreateClient();   // starts the host, which creates and migrates the database
         Sql(f, $@"INSERT OR IGNORE INTO Tenants(Id,Name,Slug,CreatedAt) VALUES('{Acme}','Acme','acme','{T}');
                  INSERT OR IGNORE INTO Workspaces(Id,Name,Slug,CreatedAt,TenantId) VALUES('{WsAcme}','Acme prod','acme-prod','{T}','{Acme}');
                  INSERT INTO Users(Id,Email,DisplayName,Role,Handle,TenantId) VALUES('u-{role}','{email}','{role} of Acme','{role}','acme-{role.ToLowerInvariant()}','{Acme}');

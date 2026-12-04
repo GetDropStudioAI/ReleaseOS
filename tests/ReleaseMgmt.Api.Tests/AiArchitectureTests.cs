@@ -155,7 +155,7 @@ public class AiArchitectureTests
         c.Open();
         List<(string Table, string To)> Fks(string sql) { using var cmd = c.CreateCommand(); cmd.CommandText = sql; using var r = cmd.ExecuteReader(); var l = new List<(string, string)>(); while (r.Read()) l.Add((r.GetString(0), r.GetString(1))); return l; }
         var outOf = Fks(string.Join(" UNION ", AiTables.Select(t => $"SELECT '{t}', \"table\" FROM pragma_foreign_key_list('{t}')")));
-        Assert.All(outOf, x => Assert.Contains(x.To, new[] { "Workspaces", "Users" }.Concat(AiTables)));   // out of AI data: only to workspaces, people and other AI cost and audit tables
+        Assert.All(outOf, x => Assert.Contains(x.To, new[] { "Workspaces", "Users", "Tenants" }.Concat(AiTables)));   // out of AI data: only to workspaces, people, the tenant (REOS-199) and other AI cost and audit tables
         var tables = Fks("SELECT name, '' FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%'").Select(t => t.Table).ToList();
         var into = tables.Where(t => !AiTables.Contains(t)).SelectMany(t => Fks($"SELECT '{t}', \"table\" FROM pragma_foreign_key_list('{t}')")).Where(x => AiTables.Contains(x.To)).ToList();
         Assert.Empty(into);   // nothing that holds a status points at AI output

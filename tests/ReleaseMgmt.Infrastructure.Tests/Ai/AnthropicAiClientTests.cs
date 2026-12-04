@@ -155,23 +155,20 @@ public class AnthropicAiClientTests
     [Fact]
     public async Task The_key_store_protects_the_key_on_disk_and_never_stores_it_in_plain_text()
     {
-        var dir = Directory.CreateTempSubdirectory("reos-ai-").FullName;
-        try
-        {
-            var opts = new TestMonitor<AiOptions>(new AiOptions { CredentialsDirectory = dir });
-            var store = new DataProtectionAiKeyStore(new EphemeralDataProtectionProvider(), opts);
-            Assert.False(await store.HasKeyAsync());
-            await store.SetKeyAsync("  " + Key + "  ");
-            Assert.True(await store.HasKeyAsync());
-            Assert.Equal(Key, await store.GetKeyAsync());
-            foreach (var f in Directory.GetFiles(dir, "*", SearchOption.AllDirectories)) Assert.DoesNotContain("THIS-IS-A-TEST-KEY", await File.ReadAllTextAsync(f));
-            // A different key ring cannot read it: reads as absent, never throws, never leaks.
-            var other = new DataProtectionAiKeyStore(new EphemeralDataProtectionProvider(), opts);
-            Assert.False(await other.HasKeyAsync());
-            Assert.True(await store.ClearKeyAsync());
-            Assert.False(await store.HasKeyAsync());
-            await Assert.ThrowsAsync<ArgumentException>(() => store.SetKeyAsync(" "));
-        }
-        finally { Directory.Delete(dir, true); }
+        using var kit = SecretsKit.Create(new EphemeralDataProtectionProvider());
+        var dir = kit.AiDir;
+        var store = kit.Ai;
+        Assert.False(await store.HasKeyAsync());
+        await store.SetKeyAsync("  " + Key + "  ");
+        Assert.True(await store.HasKeyAsync());
+        Assert.Equal(Key, await store.GetKeyAsync());
+        foreach (var f in Directory.GetFiles(dir, "*", SearchOption.AllDirectories)) Assert.DoesNotContain("THIS-IS-A-TEST-KEY", await File.ReadAllTextAsync(f));
+        // A different key ring cannot read it: reads as absent, never throws, never leaks.
+        using var restored = SecretsKit.Create(new EphemeralDataProtectionProvider(), kit.Dir);   // same database and key folder, another key ring
+        var other = restored.Ai;
+        Assert.False(await other.HasKeyAsync());
+        Assert.True(await store.ClearKeyAsync());
+        Assert.False(await store.HasKeyAsync());
+        await Assert.ThrowsAsync<ArgumentException>(() => store.SetKeyAsync(" "));
     }
 }

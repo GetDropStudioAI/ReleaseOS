@@ -273,9 +273,10 @@ assert_true(sorted(roots) == sorted(['Teams','Holidays','TrainTemplates','CommTe
             'ReleaseTypes','ReleaseVersions','Environments','CatalogServices','Clients','ReleaseClientDates','IngestKeys','Deployments','MetricSamples','MetricRollups','ThresholdBreaches','DeploymentControlActions',
             'ApprovalPolicies','Approvals','ApiTokens','IdempotencyKeys','WebhookSubscriptions','WebhookDeliveries','WebhookDeliveryAttempts','ChangeRequests','CabMeetings','CabMeetingSeries',
             'AiActions','AiAllowancePeriods','AiUsageLedger','AiCreditPacks','EmailOutbox','EmailSuppressions','NotificationPreferences','InboundWebhookEndpoints','InboundWebhookDeliveries','JiraWritebackSettings','JiraWritebacks','ExecDigestSettings','ExecDigestRecipients','ExecDigestSends','ScheduledReports','ScheduledReportRecipients','ScheduledReportSends','ServiceNowWritebackSettings','ServiceNowChanges','ServiceNowCabObservations',
-            'GitHubInstallations','GitHubRepositories','GitHubPullRequests','GitHubTags','GitHubManifests','GitHubManifestItems']), "WorkspaceId on every root table, and only there", str(sorted(roots)))
-moving = [t for t in roots if t != 'AuditEvents' and not db6.execute(f"SELECT 1 FROM sqlite_master WHERE type='trigger' AND name='trg_Ws_{t}_Update'").fetchone()]
-assert_true(moving == [], "every root table but the append-only audit log refuses a change of workspace", str(moving))
+            'GitHubInstallations','GitHubRepositories','GitHubPullRequests','GitHubTags','GitHubManifests','GitHubManifestItems',
+            'SecretAccessLog']), "WorkspaceId on every root table, and only there", str(sorted(roots)))
+moving = [t for t in roots if t not in ('AuditEvents', 'SecretAccessLog') and not db6.execute(f"SELECT 1 FROM sqlite_master WHERE type='trigger' AND name='trg_Ws_{t}_Update'").fetchone()]
+assert_true(moving == [], "every root table but the append-only audit log and secret access log refuses a change of workspace", str(moving))
 check(db6, "INSERT INTO Workspaces(Id,Name,Slug,CreatedAt) VALUES('w3','X','Payments-EU',?)", False, "workspace slug with capitals", (NOW,), expect="CHECK")
 check(db6, "INSERT INTO Workspaces(Id,Name,Slug,CreatedAt) VALUES('w3','X','payments eu',?)", False, "workspace slug with a space", (NOW,), expect="CHECK")
 check(db6, "INSERT INTO Workspaces(Id,Name,Slug,CreatedAt) VALUES('w3','  ','w3',?)", False, "blank workspace name", (NOW,), expect="CHECK")
@@ -1835,11 +1836,12 @@ def tn_roots(db):
     names = [r[0] for r in db.execute("SELECT name FROM sqlite_master WHERE type='table'").fetchall()]
     # UPGRADE 029's tables are the tenant's own (TenantId, no WorkspaceId): they are not roots of a workspace
     return sorted(t for t in names if t not in ('Users', 'Workspaces', 'Tenants') and {'TenantId', 'WorkspaceId'} <= {c[1] for c in db.execute(f"PRAGMA table_info({t})").fetchall()})
+    return sorted(t for t in names if t not in ('Users', 'Workspaces', 'Tenants') and {'TenantId', 'WorkspaceId'} <= {c[1] for c in db.execute(f"PRAGMA table_info({t})").fetchall()})
 ROOTS_028 = tn_roots(dn)
-assert_true(len(ROOTS_028) == 65 and 'AuditEvents' in ROOTS_028 and 'WorkspaceMembers' in ROOTS_028 and 'ReleaseTrains' in ROOTS_028, "TenantId on every table that has WorkspaceId (65), on Users and on Workspaces, and nowhere else", str(len(ROOTS_028)))
-APPEND_ONLY_028 = ['AiCreditPacks', 'GitHubManifestItems', 'GitHubManifests', 'ServiceNowCabObservations']
+assert_true(len(ROOTS_028) == 66 and 'AuditEvents' in ROOTS_028 and 'WorkspaceMembers' in ROOTS_028 and 'ReleaseTrains' in ROOTS_028 and 'SecretAccessLog' in ROOTS_028, "TenantId on every table that has WorkspaceId (66), on Users and on Workspaces, and on TenantKeys (REOS-202, no workspace), and nowhere else", str(len(ROOTS_028)))
+APPEND_ONLY_028 = ['AiCreditPacks', 'GitHubManifestItems', 'GitHubManifests', 'SecretAccessLog', 'ServiceNowCabObservations']
 no_update_rule = [t for t in ROOTS_028 if not dn.execute(f"SELECT 1 FROM sqlite_master WHERE type='trigger' AND name='trg_Tn_{t}_Update'").fetchone()]
-assert_true(no_update_rule == APPEND_ONLY_028, "every root table but the four whose own rule refuses every update has the tenant move rule", str(no_update_rule))
+assert_true(no_update_rule == APPEND_ONLY_028, "every root table but the five whose own rule refuses every update has the tenant move rule", str(no_update_rule))
 # one case per table, written out (the parity runner attributes a refusal to the trigger by case, so a loop would prove only its first table)
 check(dn, "INSERT INTO AiActions(WorkspaceId,TenantId) VALUES('wt','default')", False, "AiActions: a row of Acme's workspace stamped with the default tenant", expect=TN_INSERT)
 check(dn, "INSERT INTO AiAllowancePeriods(WorkspaceId,TenantId) VALUES('wt','default')", False, "AiAllowancePeriods: a row of Acme's workspace stamped with the default tenant", expect=TN_INSERT)
@@ -2009,6 +2011,81 @@ check(ds, "UPDATE WorkspaceModules SET TenantId='default' WHERE WorkspaceId='wt'
 for t in ROOTS_028:
     ds.execute(f"UPDATE {t} SET TenantId='acme' WHERE WorkspaceId='wt'")   # a write that leaves the tenant alone is accepted (a refusal here would raise)
 # <<< UPGRADE 028 <<<
+# >>> UPGRADE 030 (REOS-202): per-tenant secrets. TenantKeys holds only WRAPPED data keys; SecretAccessLog is append-only; a row's TenantId must exist and never change >>>
+SECTION = "Per-tenant secrets: tenant keys and the secret access log (REOS-202)"
+print(SECTION)
+dk = db_fresh()
+dk.execute("INSERT INTO Tenants(Id,Name,Slug,CreatedAt) VALUES('acme','Acme','acme',?)", (NOW,))
+dk.execute("INSERT INTO Tenants(Id,Name,Slug,CreatedAt) VALUES('beta','Beta','beta',?)", (NOW,))
+dk.execute("INSERT INTO Workspaces(Id,Name,Slug,CreatedAt,TenantId) VALUES('wt','Acme prod','acme-prod',?,'acme')", (NOW,))
+KEY = "INSERT INTO TenantKeys(Id,TenantId,KeyVersion,ProviderKind,KmsKeyRef,KekVersion,WrappedDataKey,Status,CreatedAt,CreatedByUserId) VALUES(?,?,?,?,?,?,?,?,?,?)"
+K_ACTIVE = ('k1', 'acme', 1, 'Local', 'ReleaseMgmt.TenantKek.v1:acme:1', 1, 'd3JhcHBlZC1rZXk=', 'Active', NOW, 'rte')
+check(dk, KEY, True, "a first active data key for a tenant", K_ACTIVE)
+assert_true(dk.execute("SELECT TenantId, KeyVersion, Status, KekVersion, Version FROM TenantKeys WHERE Id='k1'").fetchone() == ('acme', 1, 'Active', 1, 1), "a key row starts at KeyVersion 1 and Version 1 with its wrapped key")
+check(dk, KEY, False, "a second active key for the same tenant", ('k2', 'acme', 2, 'Local', 'ref', 1, 'd3JhcHBlZA==', 'Active', NOW, 'rte'), expect="UNIQUE")
+check(dk, KEY, False, "the same key version twice for a tenant", ('k2', 'acme', 1, 'Local', 'ref', 1, 'd3JhcHBlZA==', 'Retired', NOW, 'rte'), expect="UNIQUE")
+check(dk, KEY, True, "an active key of another tenant (one active key per tenant, not per host)", ('kb', 'beta', 1, 'Aws', 'arn:aws:kms:eu-west-1:111122223333:key/abc', 1, 'd3JhcHBlZA==', 'Active', NOW, None))
+check(dk, KEY, True, "a retired key of the same tenant beside the active one", ('k0', 'acme', 3, 'Local', 'ref', 1, 'd3JhcHBlZA==', 'Retired', NOW, 'rte'))
+check(dk, KEY, False, "a key version below 1", ('kx', 'acme', 0, 'Local', 'ref', 1, 'd3JhcHBlZA==', 'Retired', NOW, 'rte'), expect="CHECK")
+check(dk, KEY, False, "a provider outside Local, Aws, Azure and Gcp", ('kx', 'acme', 9, 'Oracle', 'ref', 1, 'd3JhcHBlZA==', 'Retired', NOW, 'rte'), expect="CHECK")
+check(dk, KEY, False, "a KEK version below 1", ('kx', 'acme', 9, 'Local', 'ref', 0, 'd3JhcHBlZA==', 'Retired', NOW, 'rte'), expect="CHECK")
+check(dk, KEY, False, "a key status outside Active, Retired and Destroyed", ('kx', 'acme', 9, 'Local', 'ref', 1, 'd3JhcHBlZA==', 'Gone', NOW, 'rte'), expect="CHECK")
+check(dk, KEY, False, "a key with no KMS reference", ('kx', 'acme', 9, 'Local', '', 1, 'd3JhcHBlZA==', 'Retired', NOW, 'rte'), expect="CHECK")
+check(dk, KEY, False, "a key row for a creator who does not exist", ('kx', 'acme', 9, 'Local', 'ref', 1, 'd3JhcHBlZA==', 'Retired', NOW, 'nobody'), expect="FOREIGN KEY")
+check(dk, KEY, False, "an active key with no wrapped data key", ('kx', 'acme', 9, 'Local', 'ref', 1, '', 'Active', NOW, 'rte'), expect="needs a wrapped data key")
+check(dk, KEY, False, "a key for a tenant that does not exist is refused by the tenant rule before the foreign key", ('kx', 'nobody', 1, 'Local', 'ref', 1, 'd3JhcHBlZA==', 'Active', NOW, 'rte'), expect="must belong to an existing tenant")
+check(dk, "INSERT INTO TenantKeys(Id,TenantId,KeyVersion,ProviderKind,KmsKeyRef,WrappedDataKey,Status,CreatedAt) VALUES('kx','acme',9,'Local','ref','d3JhcHBlZA==','Destroyed',?)", False, "a destroyed key that still holds a wrapped key and has no destruction time", (NOW,), expect="CHECK")
+check(dk, "INSERT INTO TenantKeys(Id,TenantId,KeyVersion,ProviderKind,KmsKeyRef,WrappedDataKey,Status,CreatedAt,DestroyedAt) VALUES('kx','acme',9,'Local','ref','','Destroyed',?,?)", True, "a destroyed key has an empty wrapped key and a destruction time", (NOW, NOW))
+check(dk, "INSERT INTO TenantKeys(Id,TenantId,KeyVersion,ProviderKind,KmsKeyRef,WrappedDataKey,Status,CreatedAt,DestroyedAt) VALUES('ky','acme',10,'Local','ref','','Destroyed',?,NULL)", False, "a destroyed key with no destruction time", (NOW,), expect="CHECK")
+check(dk, "INSERT INTO TenantKeys(Id,TenantId,KeyVersion,ProviderKind,KmsKeyRef,WrappedDataKey,Status,CreatedAt,DestroyedAt) VALUES('ky','acme',10,'Local','ref','d3JhcHBlZA==','Retired',?,?)", False, "a key that is not destroyed but has a destruction time", (NOW, NOW), expect="CHECK")
+check(dk, "INSERT INTO TenantKeys(Id,TenantId,KeyVersion,ProviderKind,KmsKeyRef,WrappedDataKey,Status,CreatedAt,DestroyedAt) VALUES('ky','acme',10,'Local','ref','','Destroyed',?,?)", True, "a second destroyed key (destroyed keys are not unique)", (NOW, NOW))
+check(dk, "INSERT INTO TenantKeys(Id,TenantId,KeyVersion,ProviderKind,KmsKeyRef,WrappedDataKey,Status,CreatedAt,DestroyReason) VALUES('kz','acme',11,'Local','ref','d3JhcHBlZA==','Retired',?,'')", False, "a blank destroy reason", (NOW,), expect="CHECK")
+# rotation: the active key is retired (it still decrypts), a new one becomes active
+check(dk, "UPDATE TenantKeys SET WrappedDataKey='' WHERE Id='k1'", False, "an active key emptied of its wrapped key", expect="needs a wrapped data key")
+check(dk, "UPDATE TenantKeys SET Status='Active', WrappedDataKey='' WHERE Id='k0'", False, "a retired key made active with no wrapped key", expect="needs a wrapped data key")
+check(dk, "UPDATE TenantKeys SET KekVersion=2, RewrappedAt=?, WrappedDataKey='bmV3LXdyYXA=', Version=Version+1 WHERE Id='k1'", True, "a KEK rotation rewraps the same data key under a new KEK version", (NOW,))
+check(dk, "UPDATE TenantKeys SET KeyVersion=7 WHERE Id='k1'", False, "a key's version changed", expect="keeps its tenant, version, provider and creation time")
+check(dk, "UPDATE TenantKeys SET ProviderKind='Gcp' WHERE Id='k1'", False, "a key's provider changed", expect="keeps its tenant, version, provider and creation time")
+check(dk, "UPDATE TenantKeys SET CreatedAt='2020-01-01T00:00:00Z' WHERE Id='k1'", False, "a key's creation time changed", expect="keeps its tenant, version, provider and creation time")
+check(dk, "UPDATE TenantKeys SET TenantId='beta' WHERE Id='k1'", False, "a key moved to another tenant", expect="cannot move to another tenant")
+check(dk, "UPDATE TenantKeys SET TenantId='nobody' WHERE Id='k1'", False, "a key moved to a tenant that does not exist", expect="cannot move to another tenant")
+check(dk, "UPDATE TenantKeys SET TenantId='acme' WHERE Id='k1'", True, "a write that leaves the tenant alone is accepted")
+check(dk, "UPDATE TenantKeys SET Status='Retired', RetiredAt=?, Version=Version+1 WHERE Id='k1'", True, "the active key is retired", (NOW,))
+check(dk, "UPDATE TenantKeys SET Status='Destroyed' WHERE Id='k1'", False, "a key marked destroyed while it still holds its wrapped key", expect="CHECK")
+check(dk, "UPDATE TenantKeys SET Status='Destroyed', WrappedDataKey='', DestroyedAt=?, DestroyedByUserId='rte', DestroyReason='tenant offboarded', Version=Version+1 WHERE Id='k1'", True, "a retired key is destroyed: wrapped key cleared, time, person and reason recorded", (NOW,))
+assert_true(dk.execute("SELECT Status, WrappedDataKey, DestroyReason FROM TenantKeys WHERE Id='k1'").fetchone() == ('Destroyed', '', 'tenant offboarded'), "a destroyed key holds no wrapped key")
+check(dk, "UPDATE TenantKeys SET Status='Retired', RetiredAt=? WHERE Id='k1'", False, "a destroyed key brought back", (NOW,), expect="destroyed tenant key is final")
+check(dk, "UPDATE TenantKeys SET WrappedDataKey='cmVzdXJyZWN0ZWQ=' WHERE Id='k1'", False, "a destroyed key given a wrapped key again", expect="destroyed tenant key is final")
+check(dk, "UPDATE TenantKeys SET Version=Version+1 WHERE Id='k1'", False, "a destroyed key touched at all", expect="destroyed tenant key is final")
+check(dk, "DELETE FROM TenantKeys WHERE Id='k1'", False, "a destroyed key deleted", expect="never deleted")
+check(dk, "DELETE FROM TenantKeys WHERE Id='kb'", False, "an active key deleted", expect="never deleted")
+check(dk, KEY, True, "a new active key after the old one was destroyed", ('k3', 'acme', 12, 'Local', 'ref', 1, 'bmV3LWtleQ==', 'Active', NOW, 'rte'))
+# the access log: names and outcomes only, append-only
+LOG = "INSERT INTO SecretAccessLog(Id,TenantId,KeyId,SecretName,Operation,Outcome,ActorUserId,WorkspaceId,OccurredAt) VALUES(?,?,?,?,?,?,?,?,?)"
+check(dk, LOG, True, "a secret read is logged with its tenant, key, workspace and person", ('l1', 'acme', 'k3', 'connector:Jira', 'Read', 'Ok', 'rte', 'wt', NOW))
+check(dk, LOG, True, "host-wide work is logged with no workspace, person or key", ('l2', 'acme', None, 'connector:Jira', 'Shred', 'Failed', None, None, NOW))
+check(dk, LOG, False, "an operation outside the seven", ('lx', 'acme', None, 'connector:Jira', 'Peek', 'Ok', None, None, NOW), expect="CHECK")
+check(dk, LOG, False, "an outcome outside Ok, Denied and Failed", ('lx', 'acme', None, 'connector:Jira', 'Read', 'Maybe', None, None, NOW), expect="CHECK")
+check(dk, LOG, False, "a log row that names no secret", ('lx', 'acme', None, '', 'Read', 'Ok', None, None, NOW), expect="CHECK")
+check(dk, LOG, False, "a log row for a person who does not exist", ('lx', 'acme', None, 'connector:Jira', 'Read', 'Ok', 'nobody', None, NOW), expect="FOREIGN KEY")
+check(dk, LOG, False, "a log row for a key that does not exist", ('lx', 'acme', 'nokey', 'connector:Jira', 'Read', 'Ok', None, None, NOW), expect="FOREIGN KEY")
+check(dk, LOG, False, "a log row for a workspace that does not exist", ('lx', 'acme', None, 'connector:Jira', 'Read', 'Ok', None, 'nowhere', NOW), expect="FOREIGN KEY")
+check(dk, LOG, False, "a log row for a tenant that does not exist is refused by the tenant rule before the foreign key", ('lx', 'nobody', None, 'connector:Jira', 'Read', 'Denied', None, None, NOW), expect="must belong to an existing tenant")
+check(dk, LOG, False, "a log row naming another tenant's key", ('lx', 'beta', 'k3', 'connector:Jira', 'Read', 'Denied', None, None, NOW), expect="cannot name the key of another tenant")
+check(dk, LOG, False, "a log row of Acme's workspace stamped with another tenant", ('lx', 'beta', None, 'connector:Jira', 'Read', 'Denied', None, 'wt', NOW), expect="must belong to the tenant of its workspace")
+check(dk, "UPDATE SecretAccessLog SET Outcome='Ok' WHERE Id='l2'", False, "a log row edited", expect="SecretAccessLog is append-only")
+check(dk, "UPDATE SecretAccessLog SET TenantId='beta' WHERE Id='l2'", False, "a log row moved to another tenant", expect="SecretAccessLog is append-only")
+check(dk, "DELETE FROM SecretAccessLog WHERE Id='l1'", False, "a log row deleted", expect="SecretAccessLog is append-only")
+check(dk, "DELETE FROM Tenants WHERE Id='acme'", False, "a tenant that holds keys and log rows deleted", expect="FOREIGN KEY")
+def index_columns(db, name):
+    if DIALECT.name == "sqlite":
+        return [r[2] for r in db.execute(f"PRAGMA index_info({name})").fetchall()]
+    cur = db.conn.cursor()
+    cur.execute("SELECT a.attname FROM pg_index i JOIN pg_class c ON c.oid = i.indexrelid JOIN pg_attribute a ON a.attrelid = i.indrelid AND a.attnum = ANY(i.indkey) "
+                "WHERE c.relname = %s AND c.relnamespace = current_schema()::regnamespace ORDER BY array_position(i.indkey::int2[], a.attnum)", (name,))
+    return [r[0] for r in cur.fetchall()]
+assert_true(index_columns(dk, 'IX_TenantKeys_Active') == ['TenantId'] and index_columns(dk, 'IX_SecretAccessLog_Tenant') == ['TenantId', 'OccurredAt'], "the two indexes exist: one active key per tenant, and the access log by tenant and time")
+# <<< UPGRADE 030 <<<
 
 # >>> UPGRADE 029 (REOS-200): per-tenant single sign-on and SCIM. Every table is the tenant's own and never crosses; an identity of one tenant cannot be bound to an account of another >>>
 SECTION = "Per-tenant SSO and SCIM: connections, certificates, group-to-role table, SCIM tokens, users, groups, replay cache (REOS-200)"

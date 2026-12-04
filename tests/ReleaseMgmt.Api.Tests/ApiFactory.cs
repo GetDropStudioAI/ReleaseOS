@@ -92,6 +92,7 @@ public sealed class ApiFactory(string environment = "Development", bool demoData
         builder.UseSetting("Webhooks:Out:Worker:Enabled", "false");   // REOS-164: the sender is driven by its own tests (processor + frozen clock)
         // REOS-116: with release types seeded, a release inserted by SQL without one is refused (trg_Train_TypeRules_Insert), as it should be; the many contract tests that build rows by SQL start without types, and the tests of the type rule opt in.
         builder.UseSetting("ReleaseTypes:SeedAtStart", "false");
+        builder.UseSetting("Ai:CredentialsDirectory", Path.Combine(_dir, "ai"));   // REOS-202: an AI key file is an envelope under this host's own tenant key; a shared directory would hand one host another host's file (a sweep then fails authentication). A test may override it below.
         foreach (var (k, v) in settings ?? new Dictionary<string, string>()) builder.UseSetting(k, v);
         builder.UseSetting("Notifications:ScanSeconds", "3600");   // the scheduler is driven by its own tests; keep it quiet here
         builder.UseSetting("Backup:Directory", Path.Combine(_dir, "bk"));

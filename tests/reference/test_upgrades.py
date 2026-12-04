@@ -884,6 +884,71 @@ for sql, want, label in [
     except sqlite3.DatabaseError as e:
         check(want is not None and want in str(e), label + f" ({e})")
 # <<< UPGRADE 029 <<<
+# >>> UPGRADE 030 (REOS-202): TenantKeys and SecretAccessLog are new and EMPTY (no key until a tenant's first secret), 12 triggers and 2 indexes are added, and nothing existing changes >>>
+t30 = baseline_db()
+for s in SCRIPTS:
+    if s.name[:3] >= "030":
+        break
+    t30.executescript(s.read_text())
+t30.execute("INSERT INTO Tenants (Id, Name, Slug, CreatedAt) VALUES ('acme', 'Acme', 'acme', '2026-12-04T00:00:00Z')")
+t30.execute("INSERT INTO Workspaces (Id, Name, Slug, CreatedAt, TenantId) VALUES ('wa', 'Acme prod', 'acme-prod', '2026-12-04T00:00:00Z', 'acme')")
+t30.execute("INSERT INTO ReleaseTrains (Id, Title, TargetReleaseDate, CreatedAt, UpdatedAt, WorkspaceId, TenantId) VALUES ('ra', 'Acme R1', '2026-12-30', '2026-12-04T00:00:00Z', '2026-12-04T00:00:00Z', 'wa', 'acme')")
+tables30 = [r[0] for r in t30.execute("SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%' AND name <> '__EFMigrationsHistory' ORDER BY name")]
+cols30 = {t: [c[1] for c in t30.execute(f"PRAGMA table_info({t})")] for t in tables30}
+before30 = {t: sorted(t30.execute(f"SELECT {', '.join(cols30[t])} FROM {t}").fetchall(), key=repr) for t in tables30}
+populated30 = sum(1 for t in tables30 if before30[t])
+shape30 = shape(t30)
+trig30 = t30.execute("SELECT COUNT(*) FROM sqlite_master WHERE type='trigger'").fetchone()[0]
+for s in SCRIPTS:
+    if s.name.startswith("030_"):
+        t30.executescript(s.read_text())
+after30 = {t: sorted(t30.execute(f"SELECT {', '.join(cols30[t])} FROM {t}").fetchall(), key=repr) for t in tables30}
+check(after30 == before30 and populated30 >= 10, f"030: zero rows change: every column of every row of {len(tables30)} tables is identical after the upgrade ({populated30} tables hold rows)")
+check(all(t30.execute(f"SELECT COUNT(*) FROM {t}").fetchone() == (0,) for t in ("TenantKeys", "SecretAccessLog")), "030: the two new tables start empty (no key exists until a tenant's first secret is written)")
+check({k: v for k, v in shape(t30).items() if k in shape30} == shape30, "030: no existing table, index or trigger changes")
+check(len(set(shape(t30)) - set(shape30)) == 2 + 12 + 2 and t30.execute("SELECT COUNT(*) FROM sqlite_master WHERE type='trigger'").fetchone()[0] == trig30 + 12,
+      "030: exactly two tables, twelve triggers and two indexes are added")
+check(t30.execute("SELECT COUNT(*) FROM sqlite_master WHERE type='trigger' AND (name LIKE 'trg_Secrets_%' OR name IN ('trg_Tn_TenantKeys_TenantExists','trg_Tn_TenantKeys_Update','trg_Tn_SecretAccessLog_TenantExists','trg_Tn_SecretAccessLog_KeyTenant','trg_Tn_SecretAccessLog_Insert'))").fetchone() == (12,), "030: the twelve secret and tenant triggers exist")
+check(t30.execute("SELECT COUNT(*) FROM sqlite_master WHERE type='index' AND name IN ('IX_TenantKeys_Active','IX_SecretAccessLog_Tenant')").fetchone() == (2,), "030: and its two indexes")
+check(t30.execute("PRAGMA foreign_key_check").fetchall() == [] and t30.execute("PRAGMA integrity_check").fetchone()[0] == "ok", "030: foreign_key_check and integrity_check clean")
+names30 = [r[0] for r in t30.execute("SELECT MigrationId FROM __EFMigrationsHistory ORDER BY 1")]
+check(len(names30) == 2 and all(n.endswith(("_Schema", "_Triggers")) for n in names30) and "20261204033411_Schema" not in names30, f"030: migration history moved to the current pair ({names30})")
+t30.execute("PRAGMA foreign_keys=ON")
+KEY30 = "INSERT INTO TenantKeys (Id, TenantId, KeyVersion, ProviderKind, KmsKeyRef, WrappedDataKey, CreatedAt) VALUES (?, ?, ?, 'Local', 'ref', 'd3JhcHBlZA==', '2026-12-04T00:00:00Z')"
+LOG30 = "INSERT INTO SecretAccessLog (Id, TenantId, KeyId, SecretName, Operation, Outcome, WorkspaceId, OccurredAt) VALUES (?, ?, ?, 'connector:Jira', 'Read', 'Ok', ?, '2026-12-04T00:00:00Z')"
+for sql, args, want, label in [
+    (KEY30, ("k1", "acme", 1), None, "030: a first active key for Acme is accepted"),
+    (KEY30, ("k2", "acme", 2), "UNIQUE", "030: a second active key for Acme is refused (one active key per tenant)"),
+    (KEY30, ("k3", "default", 1), None, "030: the default tenant has its own active key"),
+    (KEY30, ("k4", "nobody", 1), "must belong to an existing tenant", "030: a key of an unknown tenant is refused before the foreign key"),
+    ("UPDATE TenantKeys SET TenantId = 'default' WHERE Id = 'k1'", (), "cannot move to another tenant", "030: a key never changes tenant"),
+    ("UPDATE TenantKeys SET KeyVersion = 5 WHERE Id = 'k1'", (), "keeps its tenant, version, provider and creation time", "030: a key never changes version"),
+    ("UPDATE TenantKeys SET WrappedDataKey = '' WHERE Id = 'k1'", (), "needs a wrapped data key", "030: an active key keeps its wrapped key"),
+    ("DELETE FROM TenantKeys WHERE Id = 'k1'", (), "never deleted", "030: a key row is never deleted"),
+    ("UPDATE TenantKeys SET Status = 'Destroyed', WrappedDataKey = '', DestroyedAt = '2026-12-04T01:00:00Z', DestroyReason = 'offboarded' WHERE Id = 'k3'", (), None, "030: a key is destroyed (crypto-shredding)"),
+    ("UPDATE TenantKeys SET Status = 'Active' WHERE Id = 'k3'", (), "destroyed tenant key is final", "030: a destroyed key is final"),
+    (LOG30, ("l1", "acme", "k1", "wa"), None, "030: a secret read of Acme's workspace is logged"),
+    (LOG30, ("l2", "default", "k1", None), "cannot name the key of another tenant", "030: a log row cannot name another tenant's key"),
+    (LOG30, ("l3", "default", None, "wa"), "must belong to the tenant of its workspace", "030: a log row of Acme's workspace stamped with the default tenant is refused"),
+    ("UPDATE SecretAccessLog SET Outcome = 'Failed' WHERE Id = 'l1'", (), "append-only", "030: the access log is append-only (no edit)"),
+    ("DELETE FROM SecretAccessLog WHERE Id = 'l1'", (), "append-only", "030: the access log is append-only (no delete)"),
+]:
+    try:
+        t30.execute(sql, args)
+        check(want is None, label)
+    except sqlite3.DatabaseError as e:
+        check(want is not None and want in str(e), label + f" ({e})")
+again30 = baseline_db()
+for s in SCRIPTS:
+    again30.executescript(s.read_text())
+before30b = shape(again30)
+try:
+    again30.executescript([s for s in SCRIPTS if s.name.startswith("030_")][0].read_text())
+    check(False, "030: running the script twice is refused")
+except sqlite3.IntegrityError:
+    again30.execute("ROLLBACK") if again30.in_transaction else None
+    check(shape(again30) == before30b, "030: running the script twice is refused and changes nothing")
+# <<< UPGRADE 030 <<<
 again = baseline_db()
 for s in SCRIPTS:
     again.executescript(s.read_text())

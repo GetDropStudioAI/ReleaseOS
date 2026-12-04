@@ -2,6 +2,7 @@ using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using ReleaseMgmt.Domain.Ai;
 using ReleaseMgmt.Infrastructure.Ai.Providers;
+using ReleaseMgmt.Infrastructure.Secrets;
 
 namespace ReleaseMgmt.Infrastructure.Ai;
 
@@ -19,6 +20,7 @@ public static class AiServiceCollectionExtensions
                 "Ai:Allowance: IncludedCredits and the rate limits cannot be negative, SoftCapPercent is 1 to 100 and ChatSharePercent is 0 to 100")
             .Validate(o => o.Pricing.CacheReadMultiplier >= 0 && o.Pricing.CacheWriteMultiplier >= 0 && o.Pricing.BatchMultiplier > 0 && o.Pricing.Models.Values.All(m => m.InputPerMTok >= 0 && m.OutputPerMTok >= 0),
                 "Ai:Pricing: prices and multipliers cannot be negative and the batch multiplier must be above zero").ValidateOnStart();
+        services.AddTenantSecrets(config);   // REOS-202: the provider key is a per-tenant envelope (idempotent: the sync engine registers it too)
         services.AddSingleton<IAiKeyStore, DataProtectionAiKeyStore>();
         services.AddSingleton<IAiWorkspaceSettings, DbAiWorkspaceSettings>();   // REOS-184: persisted, so the opt-out holds across a restart
         services.AddSingleton<AiActionService>();                                // REOS-184: the audit trail; IAiActionLog is the only door AI code uses

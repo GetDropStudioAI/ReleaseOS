@@ -1897,3 +1897,38 @@ public class SsoAssertionReplays
     public DateTime SeenAt { get; set; }
     public DateTime ExpiresAt { get; set; }
 }
+
+public class TenantKeys
+{
+    public string Id { get; set; } = Ids.New();
+    public string TenantId { get; set; } = "";
+    public int KeyVersion { get; set; }
+    public string ProviderKind { get; set; } = "";
+    public string KmsKeyRef { get; set; } = "";
+    public int KekVersion { get; set; } = 1;
+    public string WrappedDataKey { get; set; } = "";
+    public string Status { get; set; } = "Active";
+    public DateTime CreatedAt { get; set; }
+    public string? CreatedByUserId { get; set; }
+    public DateTime? RewrappedAt { get; set; }
+    public DateTime? RetiredAt { get; set; }
+    public DateTime? DestroyedAt { get; set; }
+    public string? DestroyedByUserId { get; set; }
+    public string? DestroyReason { get; set; }
+    public string? LastChangedByUserId { get; set; }
+    public DateTime? LastChangedAt { get; set; }
+    public int Version { get; set; } = 1;
+}
+
+public class SecretAccessLog
+{
+    public string Id { get; set; } = Ids.New();
+    public string TenantId { get; set; } = "";
+    public string? KeyId { get; set; }
+    public string SecretName { get; set; } = "";
+    public string Operation { get; set; } = "";
+    public string Outcome { get; set; } = "";
+    public string? ActorUserId { get; set; }
+    public string? WorkspaceId { get; set; }
+    public DateTime OccurredAt { get; set; }
+}

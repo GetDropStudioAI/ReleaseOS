@@ -9,7 +9,7 @@ Tenant  1 ── n  Workspace  1 ── n  root rows (train, team, template, con
 
 ## Where the tenant is stored
 
-`TenantId TEXT NOT NULL DEFAULT 'default' REFERENCES Tenants(Id)` is on `Users`, `Workspaces` and every table that carries `WorkspaceId` (the **root** tables, 65). A **child** table has none of its own: it belongs to the tenant of its parent, exactly as it belongs to its parent's workspace (Q-105b). The column is the last column of its table, marked `UPGRADE 028` in `db/schema.sql`.
+`TenantId TEXT NOT NULL DEFAULT 'default' REFERENCES Tenants(Id)` is on `Users`, `Workspaces` and every table that carries `WorkspaceId` (the **root** tables, 65; 66 with the secret access log, REOS-202). The two tenant-secret tables (`TenantKeys` and `SecretAccessLog`, upgrade 030, `docs/TENANT_SECRETS_DESIGN.md`) carry `TenantId` with **no default**: a key or log row must name its tenant. A **child** table has none of its own: it belongs to the tenant of its parent, exactly as it belongs to its parent's workspace (Q-105b). The column is the last column of its table, marked `UPGRADE 028` in `db/schema.sql`.
 
 ## How the app knows the tenant
 
@@ -23,7 +23,7 @@ Key-authenticated entry points (ingest keys, API tokens, calendar feeds) and bac
 |---|---|---|
 | Query filters (`ReleaseDbContext`) | A context built inside a tenant shows only that tenant's roots, children (through their parent), workspaces, people and tenant row. | app |
 | Write stamping and boundary | A new row takes the tenant (inside a tenant) or its workspace's tenant (outside); a row written for another tenant, or one whose `TenantId` is changed, is refused before the database: `TenantBoundaryException`, answered 404. | app |
-| `trg_Tn_*` triggers (132) | A root row carries its workspace's tenant (`Insert`) and keeps it (`Update`); a workspace and a person never change tenant; a member's account is of the workspace's tenant; the default tenant cannot be deleted. The five triggers that write audit rows now stamp the train's tenant. | SQLite and Postgres |
+| `trg_Tn_*` triggers (132, and 5 more for the tenant-secret tables, upgrade 030) | A root row carries its workspace's tenant (`Insert`) and keeps it (`Update`); a workspace and a person never change tenant; a member's account is of the workspace's tenant; the default tenant cannot be deleted. The five triggers that write audit rows now stamp the train's tenant. | SQLite and Postgres |
 | Row-level security | The same boundary at the database, for reads too, with `FORCE ROW LEVEL SECURITY` so the table owner is held to it. | Postgres only |
 | Strict mode (`Tenancy:RequireTenantContext`) | A context created with no tenant, no workspace and no `TenantScope.HostWide()` / `WorkspaceScope.HostWide()` declaration throws `TenantContextMissingException`: a query that forgot its tenant fails loudly. On for the SaaS edition, off for self-hosted. | app |
 

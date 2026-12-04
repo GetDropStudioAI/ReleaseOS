@@ -6,6 +6,7 @@ using ReleaseMgmt.Domain.Sync;
 using ReleaseMgmt.Infrastructure.Comms;
 using ReleaseMgmt.Infrastructure.GitHub;
 using ReleaseMgmt.Infrastructure.Reminders;
+using ReleaseMgmt.Infrastructure.Secrets;
 using ReleaseMgmt.Infrastructure.Sync;
 
 namespace ReleaseMgmt.Api.Reminders;
@@ -30,6 +31,7 @@ public static class SyncRegistration
 
         services.AddDataProtection().SetApplicationName("ReleaseMgmt")
             .PersistKeysToFileSystem(new DirectoryInfo(config["DataProtection:KeysDirectory"] ?? Path.Combine(dbDir, "keys")));
+        services.AddTenantSecrets(config);   // REOS-202: per-tenant envelope encryption for the credential files below (Secrets:Kms:Provider, default Local)
 
         services.AddHttpClient(ConnectorHttp.ClientName)
             .ConfigureHttpClient(c => c.Timeout = Timeout.InfiniteTimeSpan)   // ConnectorHttp bounds every call itself (Sync:TimeoutSeconds)

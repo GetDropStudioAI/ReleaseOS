@@ -119,7 +119,8 @@ public sealed class SyncServiceTests(TriggerSuiteFixture fx) : IClassFixture<Tri
     {
         var e = NewEnv(fx, serviceNow: false);
         var dir = Directory.CreateTempSubdirectory("reos-cred-").FullName;
-        var store = new DataProtectionCredentialStore(Microsoft.AspNetCore.DataProtection.DataProtectionProvider.Create(new DirectoryInfo(Path.Combine(dir, "keys"))), SyncOptions.From(new Cfg(new() { ["Sync:Credentials:Directory"] = Path.Combine(dir, "secrets") })));
+        using var kit = SecretsKit.Create(Microsoft.AspNetCore.DataProtection.DataProtectionProvider.Create(new DirectoryInfo(Path.Combine(dir, "keys"))), cfg: new() { ["Sync:Credentials:Directory"] = Path.Combine(dir, "secrets") });
+        var store = kit.Credentials;
         var factory = new ConnectorFactory(new FakeHttpFactory(e.Http), store, e.Options, e.Time, new TestEnv(), e.Config);
         var svc = new ConnectorService(e.Db, e.Time, store, factory, e.Alerts, e.Options, new TestEnv(), null, e.Realtime);
         var poller = new SyncPollerService(e.Db, e.Time, factory, e.Alerts, e.Sink, new SyncCycleWriter(e.Db, e.Time), e.Options, e.Config, NullLogger<SyncPollerService>.Instance);
@@ -162,10 +163,13 @@ public sealed class SyncServiceTests(TriggerSuiteFixture fx) : IClassFixture<Tri
     public async Task A_lost_key_ring_makes_the_credentials_unreadable_and_reports_it_as_an_auth_failure_not_a_crash()
     {
         var dir = Directory.CreateTempSubdirectory("reos-cred-").FullName;
-        var o = SyncOptions.From(new Cfg(new() { ["Sync:Credentials:Directory"] = Path.Combine(dir, "secrets") }));
-        await new DataProtectionCredentialStore(Microsoft.AspNetCore.DataProtection.DataProtectionProvider.Create(new DirectoryInfo(Path.Combine(dir, "keys-a"))), o).SetAsync("Jira", new("ApiToken", "u@x.com", Secret));
+        var cfg = new Dictionary<string, string?> { ["Sync:Credentials:Directory"] = Path.Combine(dir, "secrets") };
+        using var a = SecretsKit.Create(Microsoft.AspNetCore.DataProtection.DataProtectionProvider.Create(new DirectoryInfo(Path.Combine(dir, "keys-a"))), dir, cfg);
+        await a.Credentials.SetAsync("Jira", new("ApiToken", "u@x.com", Secret));
 
-        var other = new DataProtectionCredentialStore(Microsoft.AspNetCore.DataProtection.DataProtectionProvider.Create(new DirectoryInfo(Path.Combine(dir, "keys-b"))), o);
+        // the same database and secrets folder, restored with a different key ring
+        using var b = SecretsKit.Create(Microsoft.AspNetCore.DataProtection.DataProtectionProvider.Create(new DirectoryInfo(Path.Combine(dir, "keys-b"))), dir, cfg);
+        var other = b.Credentials;
         var ex = await Assert.ThrowsAsync<ConnectorException>(() => other.GetAsync("Jira"));
         Assert.Equal(ConnectorErrorKind.Auth, ex.Kind);
         Assert.Contains("key ring", ex.Message);
@@ -177,7 +181,8 @@ public sealed class SyncServiceTests(TriggerSuiteFixture fx) : IClassFixture<Tri
     public async Task The_store_refuses_unknown_sources_and_can_clear()
     {
         var dir = Directory.CreateTempSubdirectory("reos-cred-").FullName;
-        var s = new DataProtectionCredentialStore(Microsoft.AspNetCore.DataProtection.DataProtectionProvider.Create(new DirectoryInfo(Path.Combine(dir, "k"))), SyncOptions.From(new Cfg(new() { ["Sync:Credentials:Directory"] = Path.Combine(dir, "s") })));
+        using var kit = SecretsKit.Create(Microsoft.AspNetCore.DataProtection.DataProtectionProvider.Create(new DirectoryInfo(Path.Combine(dir, "k"))), cfg: new() { ["Sync:Credentials:Directory"] = Path.Combine(dir, "s") });
+        var s = kit.Credentials;
         await Assert.ThrowsAsync<ArgumentException>(() => s.SetAsync("../../etc/passwd", new("Basic", "u", "p")));
         await s.SetAsync("Jira", new("ApiToken", "u", "p"));
         Assert.True(await s.ClearAsync("Jira"));

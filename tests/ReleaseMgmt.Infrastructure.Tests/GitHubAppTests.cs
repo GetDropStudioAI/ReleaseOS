@@ -336,9 +336,8 @@ public sealed class GitHubAppTests(TriggerSuiteFixture fx) : IClassFixture<Trigg
         var dir = Path.Combine(Path.GetTempPath(), "gh-key-" + Guid.NewGuid().ToString("N"));
         try
         {
-            var opts = SyncOptions.From(new Cfg(new() { ["Sync:Credentials:Directory"] = dir }));
-            var dp = new EphemeralDataProtectionProvider();
-            var store = new DataProtectionGitHubAppCredentials(dp, opts);
+            using var kit = SecretsKit.Create(new EphemeralDataProtectionProvider(), cfg: new() { ["Sync:Credentials:Directory"] = dir });
+            var store = kit.GitHub;
             var pem = RSA.Create(2048).ExportRSAPrivateKeyPem();
             await store.SetAsync(new GitHubAppSecret(55, pem));
             var file = Directory.GetFiles(dir, "app.key", SearchOption.AllDirectories).Single();
@@ -351,7 +350,8 @@ public sealed class GitHubAppTests(TriggerSuiteFixture fx) : IClassFixture<Trigg
             Assert.False(await store.ExistsAsync());
             // a file written under another key ring cannot be read: the answer says to enter the key again
             await store.SetAsync(new GitHubAppSecret(55, pem));
-            var other = new DataProtectionGitHubAppCredentials(new EphemeralDataProtectionProvider(), opts);
+            using var restored = SecretsKit.Create(new EphemeralDataProtectionProvider(), kit.Dir, new() { ["Sync:Credentials:Directory"] = dir });   // same database and key folder, another key ring
+            var other = restored.GitHub;
             Assert.Contains("enter it again", (await Assert.ThrowsAsync<InvalidOperationException>(() => other.GetAsync())).Message);
         }
         finally { try { Directory.Delete(dir, true); } catch (IOException) { /* temp */ } }

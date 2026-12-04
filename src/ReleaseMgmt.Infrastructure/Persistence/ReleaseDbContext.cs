@@ -100,6 +100,14 @@ public class ReleaseDbContext(DbContextOptions options) : AppDbContext(options)
         b.Entity<GitHubTags>().HasQueryFilter(e => (WorkspaceId == null || e.WorkspaceId == WorkspaceId) && (TenantId == null || e.TenantId == TenantId));
         b.Entity<GitHubManifests>().HasQueryFilter(e => (WorkspaceId == null || e.WorkspaceId == WorkspaceId) && (TenantId == null || e.TenantId == TenantId));
         b.Entity<GitHubManifestItems>().HasQueryFilter(e => (WorkspaceId == null || e.WorkspaceId == WorkspaceId) && (TenantId == null || e.TenantId == TenantId));
+        b.Entity<TenantIdentityProviders>().HasQueryFilter(e => TenantId == null || e.TenantId == TenantId);   // REOS-200: the tenant owns these (no workspace); a context built inside a tenant sees only its own
+        b.Entity<TenantIdpCertificates>().HasQueryFilter(e => TenantId == null || e.TenantId == TenantId);
+        b.Entity<TenantGroupRoleMappings>().HasQueryFilter(e => TenantId == null || e.TenantId == TenantId);
+        b.Entity<ScimTokens>().HasQueryFilter(e => TenantId == null || e.TenantId == TenantId);
+        b.Entity<ScimUsers>().HasQueryFilter(e => TenantId == null || e.TenantId == TenantId);
+        b.Entity<ScimGroups>().HasQueryFilter(e => TenantId == null || e.TenantId == TenantId);
+        b.Entity<ScimGroupMembers>().HasQueryFilter(e => TenantId == null || e.TenantId == TenantId);
+        b.Entity<SsoAssertionReplays>().HasQueryFilter(e => TenantId == null || e.TenantId == TenantId);
         // REOS-175/177 (CAB module): two roots; the agenda, attendees and decisions follow their parent
         b.Entity<ChangeRequests>().HasQueryFilter(e => (WorkspaceId == null || e.WorkspaceId == WorkspaceId) && (TenantId == null || e.TenantId == TenantId));
         b.Entity<CabMeetings>().HasQueryFilter(e => (WorkspaceId == null || e.WorkspaceId == WorkspaceId) && (TenantId == null || e.TenantId == TenantId));

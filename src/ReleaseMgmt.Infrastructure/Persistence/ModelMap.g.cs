@@ -122,6 +122,14 @@ public static class ModelMap
         b.Entity<GitHubTags>(e => { e.ToTable("GitHubTags"); e.HasKey(e => e.Id);  });
         b.Entity<GitHubManifests>(e => { e.ToTable("GitHubManifests"); e.HasKey(e => e.Id);  });
         b.Entity<GitHubManifestItems>(e => { e.ToTable("GitHubManifestItems"); e.HasKey(e => e.Id);  });
+        b.Entity<TenantIdentityProviders>(e => { e.ToTable("TenantIdentityProviders"); e.HasKey(e => e.Id);  });
+        b.Entity<TenantIdpCertificates>(e => { e.ToTable("TenantIdpCertificates"); e.HasKey(e => e.Id);  });
+        b.Entity<TenantGroupRoleMappings>(e => { e.ToTable("TenantGroupRoleMappings"); e.HasKey(e => e.Id);  });
+        b.Entity<ScimTokens>(e => { e.ToTable("ScimTokens"); e.HasKey(e => e.Id);  });
+        b.Entity<ScimUsers>(e => { e.ToTable("ScimUsers"); e.HasKey(e => e.UserId);  });
+        b.Entity<ScimGroups>(e => { e.ToTable("ScimGroups"); e.HasKey(e => e.Id);  });
+        b.Entity<ScimGroupMembers>(e => { e.ToTable("ScimGroupMembers"); e.HasKey(e => new { e.GroupId, e.UserId });  });
+        b.Entity<SsoAssertionReplays>(e => { e.ToTable("SsoAssertionReplays"); e.HasKey(e => new { e.TenantId, e.AssertionId });  });
 
         // Foreign keys (from REFERENCES): let EF order dependent inserts and deletes
         b.Entity<Users>().HasOne<Tenants>().WithMany().HasForeignKey(e => e.TenantId).HasPrincipalKey(p => p.Id).OnDelete(DeleteBehavior.NoAction);
@@ -495,5 +503,25 @@ public static class ModelMap
         b.Entity<GitHubManifestItems>().HasOne<GitHubManifests>().WithMany().HasForeignKey(e => e.ManifestId).HasPrincipalKey(p => p.Id).OnDelete(DeleteBehavior.NoAction);
         b.Entity<GitHubManifestItems>().HasOne<Workspaces>().WithMany().HasForeignKey(e => e.WorkspaceId).HasPrincipalKey(p => p.Id).OnDelete(DeleteBehavior.NoAction);
         b.Entity<GitHubManifestItems>().HasOne<Tenants>().WithMany().HasForeignKey(e => e.TenantId).HasPrincipalKey(p => p.Id).OnDelete(DeleteBehavior.NoAction);
+        b.Entity<TenantIdentityProviders>().HasOne<Workspaces>().WithMany().HasForeignKey(e => e.DefaultWorkspaceId).HasPrincipalKey(p => p.Id).OnDelete(DeleteBehavior.NoAction);
+        b.Entity<TenantIdentityProviders>().HasOne<Users>().WithMany().HasForeignKey(e => e.CreatedByUserId).HasPrincipalKey(p => p.Id).OnDelete(DeleteBehavior.NoAction);
+        b.Entity<TenantIdentityProviders>().HasOne<Users>().WithMany().HasForeignKey(e => e.LastChangedByUserId).HasPrincipalKey(p => p.Id).OnDelete(DeleteBehavior.NoAction);
+        b.Entity<TenantIdentityProviders>().HasOne<Tenants>().WithMany().HasForeignKey(e => e.TenantId).HasPrincipalKey(p => p.Id).OnDelete(DeleteBehavior.NoAction);
+        b.Entity<TenantIdpCertificates>().HasOne<TenantIdentityProviders>().WithMany().HasForeignKey(e => e.ProviderId).HasPrincipalKey(p => p.Id).OnDelete(DeleteBehavior.NoAction);
+        b.Entity<TenantIdpCertificates>().HasOne<Users>().WithMany().HasForeignKey(e => e.AddedByUserId).HasPrincipalKey(p => p.Id).OnDelete(DeleteBehavior.NoAction);
+        b.Entity<TenantIdpCertificates>().HasOne<Users>().WithMany().HasForeignKey(e => e.RetiredByUserId).HasPrincipalKey(p => p.Id).OnDelete(DeleteBehavior.NoAction);
+        b.Entity<TenantIdpCertificates>().HasOne<Tenants>().WithMany().HasForeignKey(e => e.TenantId).HasPrincipalKey(p => p.Id).OnDelete(DeleteBehavior.NoAction);
+        b.Entity<TenantGroupRoleMappings>().HasOne<Users>().WithMany().HasForeignKey(e => e.CreatedByUserId).HasPrincipalKey(p => p.Id).OnDelete(DeleteBehavior.NoAction);
+        b.Entity<TenantGroupRoleMappings>().HasOne<Tenants>().WithMany().HasForeignKey(e => e.TenantId).HasPrincipalKey(p => p.Id).OnDelete(DeleteBehavior.NoAction);
+        b.Entity<ScimTokens>().HasOne<Users>().WithMany().HasForeignKey(e => e.CreatedByUserId).HasPrincipalKey(p => p.Id).OnDelete(DeleteBehavior.NoAction);
+        b.Entity<ScimTokens>().HasOne<Users>().WithMany().HasForeignKey(e => e.RevokedByUserId).HasPrincipalKey(p => p.Id).OnDelete(DeleteBehavior.NoAction);
+        b.Entity<ScimTokens>().HasOne<Tenants>().WithMany().HasForeignKey(e => e.TenantId).HasPrincipalKey(p => p.Id).OnDelete(DeleteBehavior.NoAction);
+        b.Entity<ScimUsers>().HasOne<Users>().WithMany().HasForeignKey(e => e.UserId).HasPrincipalKey(p => p.Id).OnDelete(DeleteBehavior.NoAction);
+        b.Entity<ScimUsers>().HasOne<Tenants>().WithMany().HasForeignKey(e => e.TenantId).HasPrincipalKey(p => p.Id).OnDelete(DeleteBehavior.NoAction);
+        b.Entity<ScimGroups>().HasOne<Tenants>().WithMany().HasForeignKey(e => e.TenantId).HasPrincipalKey(p => p.Id).OnDelete(DeleteBehavior.NoAction);
+        b.Entity<ScimGroupMembers>().HasOne<ScimGroups>().WithMany().HasForeignKey(e => e.GroupId).HasPrincipalKey(p => p.Id).OnDelete(DeleteBehavior.NoAction);
+        b.Entity<ScimGroupMembers>().HasOne<Users>().WithMany().HasForeignKey(e => e.UserId).HasPrincipalKey(p => p.Id).OnDelete(DeleteBehavior.NoAction);
+        b.Entity<ScimGroupMembers>().HasOne<Tenants>().WithMany().HasForeignKey(e => e.TenantId).HasPrincipalKey(p => p.Id).OnDelete(DeleteBehavior.NoAction);
+        b.Entity<SsoAssertionReplays>().HasOne<Tenants>().WithMany().HasForeignKey(e => e.TenantId).HasPrincipalKey(p => p.Id).OnDelete(DeleteBehavior.NoAction);
     }
 }

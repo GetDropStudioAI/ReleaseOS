@@ -123,7 +123,7 @@ def quote_word(w):
 
 
 UNSUPPORTED_FUNCS = {"strftime", "datetime", "julianday", "unixepoch", "printf", "typeof", "instr", "ifnull", "iif",
-                     "json_extract", "json_each", "group_concat", "randomblob", "hex", "total_changes", "last_insert_rowid"}
+                     "json_extract", "group_concat", "randomblob", "hex", "total_changes", "last_insert_rowid"}
 
 
 def _operand_left(tokens, i):
@@ -237,7 +237,7 @@ def rewrite_calls(tokens, where, todos, idents):
     """Function renames that need the argument list: json_group_array, json_object, json_valid, json_type, date."""
     out, i = [], 0
     renames = {"json_valid": "app_json_valid", "json_type": "app_json_type", "date": "app_date",
-               "json_object": "json_build_object"}
+               "json_object": "json_build_object", "json_each": "app_json_each"}   # json_each: REOS-170's read-only trigger (found by REOS-200's Postgres run)
     while i < len(tokens):
         t = tokens[i]
         if t[0] == "word" and i + 1 < len(tokens) and tokens[i + 1] == ("punct", "("):
@@ -359,6 +359,11 @@ BEGIN
     RETURN jsonb_typeof(t::jsonb);
 EXCEPTION WHEN others THEN RETURN NULL;
 END $f$"""),
+    ("function", "app_json_each", """CREATE OR REPLACE FUNCTION app_json_each(t text) RETURNS TABLE(key text, value text) LANGUAGE sql IMMUTABLE AS $f$
+    SELECT e.key, e.value FROM jsonb_each_text(CASE WHEN jsonb_typeof(t::jsonb) = 'object' THEN t::jsonb ELSE '{}'::jsonb END) e
+    UNION ALL
+    SELECT (a.ord - 1)::text, a.v FROM jsonb_array_elements_text(CASE WHEN jsonb_typeof(t::jsonb) = 'array' THEN t::jsonb ELSE '[]'::jsonb END) WITH ORDINALITY AS a(v, ord)
+$f$"""),
     ("function", "app_date", """CREATE OR REPLACE FUNCTION app_date(t text) RETURNS text LANGUAGE plpgsql IMMUTABLE AS $f$
 BEGIN
     IF t IS NULL OR t !~ '^\\d{4}-\\d{2}-\\d{2}$' THEN RETURN NULL; END IF;

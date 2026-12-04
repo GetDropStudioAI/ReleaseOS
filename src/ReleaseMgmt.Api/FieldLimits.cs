@@ -212,6 +212,12 @@ public static class FieldLimits
         [typeof(GitHubEndpoints.KeyBody)] = new() { ["PrivateKey"] = 16384 },   // REOS-170: the bound GitHubAppService.SaveAppKeyAsync checks
         [typeof(GitHubEndpoints.RepositoryBody)] = new() { ["InstallationId"] = Id, ["FullName"] = 140 },
         [typeof(GitHubEndpoints.ManifestBody)] = new() { ["RepositoryId"] = Id, ["FromTag"] = 255, ["ToTag"] = 255 },
+        [typeof(SsoAdminEndpoints.SecretBody)] = new() { ["Secret"] = 2000 },   // REOS-200: write-only; the bound TenantSsoService checks too
+        [typeof(SsoAdminEndpoints.MetadataBody)] = new() { ["Xml"] = 500_000 },
+        [typeof(SsoAdminEndpoints.CertificateBody)] = new() { ["Pem"] = 8000 },
+        [typeof(SsoAdminEndpoints.MappingBody)] = new() { ["Group"] = 255, ["Role"] = 40 },
+        [typeof(SsoAdminEndpoints.TokenBody)] = new() { ["Name"] = 100 },
+        [typeof(ReleaseMgmt.Infrastructure.Sso.SaveProviderRequest)] = new() { ["Protocol"] = 10, ["DisplayName"] = 100, ["Issuer"] = 500, ["ClientId"] = 300, ["SsoUrl"] = 1000, ["GroupClaim"] = 200, ["DefaultWorkspaceId"] = Id },
         [typeof(IngestDeployment)] = new()
         {
             ["ExternalId"] = ReleaseModelLimits.MaxExternalId, ["ServiceKey"] = ReleaseModelLimits.MaxServiceKey, ["Environment"] = ReleaseModelLimits.MaxEnvironmentName,

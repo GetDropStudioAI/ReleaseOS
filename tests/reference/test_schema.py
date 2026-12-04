@@ -1770,6 +1770,7 @@ check(db27, GP, False, "a pull request of a repository in another workspace", ('
 check(db27, "UPDATE GitHubPullRequests SET Number=99 WHERE Id='pr1'", False, "a merged pull request renumbered", expect="does not change")
 check(db27, "UPDATE GitHubPullRequests SET MergeCommitSha=? WHERE Id='pr1'", False, "a merge commit rewritten", (SHA2,), expect="does not change")
 check(db27, "UPDATE GitHubPullRequests SET Title='Add shopping cart', LastSeenAt=? WHERE Id='pr1'", True, "a title edited on GitHub is followed", (NOW,))
+check(db27, "UPDATE GitHubPullRequests SET WorkspaceId='w2' WHERE Id='pr1'", False, "a merged pull request moved to another workspace", expect="cannot move to another workspace")
 GT = "INSERT INTO GitHubTags(Id,WorkspaceId,RepositoryId,Name,CommitSha,CommitAt,FirstSeenAt,LastSeenAt) VALUES(?,?,?,?,?,?,?,?)"
 check(db27, GT, True, "a tag", ('tg1', 'default', 'gr1', 'v1.0.0', SHA1, NOW, NOW, NOW))
 check(db27, GT, False, "the same tag twice", ('tg2', 'default', 'gr1', 'v1.0.0', SHA2, NOW, NOW, NOW), expect="UNIQUE")
@@ -1777,6 +1778,7 @@ check(db27, GT, False, "a tag name with a space", ('tg2', 'default', 'gr1', 'v 1
 check(db27, GT, False, "a tag of a repository in another workspace", ('tg2', 'w2', 'gr1', 'v2.0.0', SHA2, NOW, NOW, NOW), expect="belongs to another workspace")
 check(db27, GT, True, "a second tag", ('tg3', 'default', 'gr1', 'v1.1.0', SHA3, NOW, NOW, NOW))
 check(db27, "UPDATE GitHubTags SET ReleaseName='Shop 1.1', ReleasePublishedAt=? WHERE Id='tg3'", True, "a release published on a tag", (NOW,))
+check(db27, "UPDATE GitHubTags SET WorkspaceId='w2' WHERE Id='tg3'", False, "a tag moved to another workspace", expect="cannot move to another workspace")
 GM = "INSERT INTO GitHubManifests(Id,WorkspaceId,ReleaseTrainId,RepositoryId,FromTag,ToTag,FromSha,ToSha,CommitCount,PullRequestCount,BuiltByUserId,BuiltAt) VALUES(?,?,?,?,?,?,?,?,?,?,'rte',?)"
 check(db27, GM, True, "a manifest between two tags, linked to a release", ('gm1', 'default', 't1', 'gr1', 'v1.0.0', 'v1.1.0', SHA1, SHA3, 4, 1, NOW))
 check(db27, GM, True, "a rebuild is a new manifest", ('gm2', 'default', 't1', 'gr1', 'v1.0.0', 'v1.1.0', SHA1, SHA3, 4, 1, NOW))
@@ -1831,7 +1833,8 @@ check(dn, "UPDATE WorkspaceMembers SET UserId='ua' WHERE WorkspaceId='default' A
 # every root table: the insert rule, and (unless an append-only rule already refuses every update) the move rule
 def tn_roots(db):
     names = [r[0] for r in db.execute("SELECT name FROM sqlite_master WHERE type='table'").fetchall()]
-    return sorted(t for t in names if t not in ('Users', 'Workspaces', 'Tenants') and 'TenantId' in [c[1] for c in db.execute(f"PRAGMA table_info({t})").fetchall()])
+    # UPGRADE 029's tables are the tenant's own (TenantId, no WorkspaceId): they are not roots of a workspace
+    return sorted(t for t in names if t not in ('Users', 'Workspaces', 'Tenants') and {'TenantId', 'WorkspaceId'} <= {c[1] for c in db.execute(f"PRAGMA table_info({t})").fetchall()})
 ROOTS_028 = tn_roots(dn)
 assert_true(len(ROOTS_028) == 65 and 'AuditEvents' in ROOTS_028 and 'WorkspaceMembers' in ROOTS_028 and 'ReleaseTrains' in ROOTS_028, "TenantId on every table that has WorkspaceId (65), on Users and on Workspaces, and nowhere else", str(len(ROOTS_028)))
 APPEND_ONLY_028 = ['AiCreditPacks', 'GitHubManifestItems', 'GitHubManifests', 'ServiceNowCabObservations']
@@ -2006,6 +2009,89 @@ check(ds, "UPDATE WorkspaceModules SET TenantId='default' WHERE WorkspaceId='wt'
 for t in ROOTS_028:
     ds.execute(f"UPDATE {t} SET TenantId='acme' WHERE WorkspaceId='wt'")   # a write that leaves the tenant alone is accepted (a refusal here would raise)
 # <<< UPGRADE 028 <<<
+
+# >>> UPGRADE 029 (REOS-200): per-tenant single sign-on and SCIM. Every table is the tenant's own and never crosses; an identity of one tenant cannot be bound to an account of another >>>
+SECTION = "Per-tenant SSO and SCIM: connections, certificates, group-to-role table, SCIM tokens, users, groups, replay cache (REOS-200)"
+print(SECTION)
+d29 = db_fresh()
+d29.executescript(f"""
+INSERT INTO Tenants(Id,Name,Slug,CreatedAt) VALUES('acme','Acme','acme','{NOW}'),('globex','Globex','globex','{NOW}');
+INSERT INTO Workspaces(Id,Name,Slug,CreatedAt,TenantId) VALUES('wa','Acme prod','acme-prod','{NOW}','acme'),('wg','Globex prod','globex-prod','{NOW}','globex');
+INSERT INTO Users(Id,Email,DisplayName,Role,TenantId) VALUES('ua','a@acme.example','Acme admin','RTE','acme'),('ub','b@acme.example','Acme two','Viewer','acme'),('ug','g@globex.example','Globex admin','RTE','globex');
+""")
+IDP = "INSERT INTO TenantIdentityProviders(Id,Protocol,Status,DisplayName,Issuer,ClientId,SsoUrl,CreatedByUserId,CreatedAt,TenantId,DefaultWorkspaceId) VALUES(?,?,?,?,?,?,?,'ua','" + NOW + "',?,?)"
+CERT_PEM = '-----BEGIN CERTIFICATE-----' + 'A' * 120 + '-----END CERTIFICATE-----'
+H1, H2 = 'a' * 64, 'b' * 64
+check(d29, IDP, True, "an OIDC connection for Acme, still a draft", ('i1', 'Oidc', 'Draft', 'Acme Entra', 'https://login.example/acme/v2.0', 'client-1', None, 'acme', 'wa'))
+check(d29, IDP, False, "a second connection for the same tenant", ('i2', 'Oidc', 'Draft', 'Again', 'https://login.example/acme2', 'c', None, 'acme', None), expect="UNIQUE")
+check(d29, IDP, False, "another tenant's connection with an issuer already taken", ('i3', 'Oidc', 'Draft', 'Steal', 'https://login.example/acme/v2.0', 'c', None, 'globex', None), expect="UNIQUE")
+check(d29, IDP, False, "a connection naming a workspace of another tenant to join", ('i3', 'Oidc', 'Draft', 'Globex', 'https://login.example/globex', 'c', None, 'globex', 'wa'), expect="must be a workspace of the tenant")
+check(d29, "UPDATE TenantIdentityProviders SET DefaultWorkspaceId='wg' WHERE Id='i1'", False, "a connection pointed at another tenant's workspace", expect="must be a workspace of the tenant")
+check(d29, IDP, False, "an active OIDC connection with no client id", ('i3', 'Oidc', 'Active', 'Globex', 'https://login.example/globex', None, None, 'globex', None), expect="CHECK")
+check(d29, IDP, False, "an active SAML connection with no single sign-on address", ('i3', 'Saml', 'Draft', 'Globex', 'https://idp.example/globex', None, 'http://idp.example/sso', 'globex', None), expect="CHECK")
+check(d29, IDP, False, "a SAML connection created active, with no certificate yet", ('i3', 'Saml', 'Active', 'Globex', 'https://idp.example/globex', None, 'https://idp.example/sso', 'globex', None), expect="without a trusted signing certificate")
+check(d29, IDP, True, "a SAML connection for Globex, a draft", ('i3', 'Saml', 'Draft', 'Globex SAML', 'https://idp.example/globex', None, 'https://idp.example/sso', 'globex', 'wg'))
+check(d29, "UPDATE TenantIdentityProviders SET Status='Active' WHERE Id='i3'", False, "a SAML connection turned on with no trusted certificate", expect="without a trusted signing certificate")
+check(d29, "UPDATE TenantIdentityProviders SET EnforceSso=1 WHERE Id='i1'", False, "SSO enforced on a connection that is not active", expect="CHECK")
+check(d29, "UPDATE TenantIdentityProviders SET Status='Active', EnforceSso=1 WHERE Id='i1'", True, "an OIDC connection turned on and enforced")
+check(d29, "UPDATE TenantIdentityProviders SET TenantId='globex' WHERE Id='i1'", False, "a connection moved to another tenant", expect=TN_MOVE)
+CERT = "INSERT INTO TenantIdpCertificates(Id,ProviderId,ThumbprintSha256,CertificatePem,NotBeforeAt,NotAfterAt,Status,RetiredAt,RetiredByUserId,AddedByUserId,AddedAt,TenantId) VALUES(?,?,?,?,?,?,?,?,?,'ug','" + NOW + "',?)"
+check(d29, CERT, False, "a certificate added to another tenant's connection", ('c1', 'i3', H1, CERT_PEM, '2026-01-01T00:00:00Z', '2028-01-01T00:00:00Z', 'Active', None, None, 'acme'), expect="tenant of its identity provider")
+check(d29, CERT, False, "a certificate that expires before it starts", ('c1', 'i3', H1, CERT_PEM, '2028-01-01T00:00:00Z', '2026-01-01T00:00:00Z', 'Active', None, None, 'globex'), expect="CHECK")
+check(d29, CERT, False, "a certificate that is not a certificate", ('c1', 'i3', H1, 'x' * 150, '2026-01-01T00:00:00Z', '2028-01-01T00:00:00Z', 'Active', None, None, 'globex'), expect="CHECK")
+check(d29, CERT, True, "a signing certificate for Globex's connection", ('c1', 'i3', H1, CERT_PEM, '2026-01-01T00:00:00Z', '2028-01-01T00:00:00Z', 'Active', None, None, 'globex'))
+check(d29, CERT, False, "the same certificate twice", ('c2', 'i3', H1, CERT_PEM, '2026-01-01T00:00:00Z', '2028-01-01T00:00:00Z', 'Active', None, None, 'globex'), expect="UNIQUE")
+check(d29, "UPDATE TenantIdentityProviders SET Status='Active' WHERE Id='i3'", True, "a SAML connection turned on once it has a trusted certificate")
+check(d29, "UPDATE TenantIdpCertificates SET Status='Retired', RetiredAt='" + NOW + "', RetiredByUserId='ug' WHERE Id='c1'", False, "the last trusted certificate of an active SAML connection retired", expect="add the new one first")
+check(d29, CERT, True, "the new certificate added beside the old one (rotation)", ('c2', 'i3', H2, CERT_PEM, '2026-06-01T00:00:00Z', '2029-01-01T00:00:00Z', 'Active', None, None, 'globex'))
+check(d29, "UPDATE TenantIdpCertificates SET Status='Retired', RetiredAt='" + NOW + "', RetiredByUserId='ug' WHERE Id='c1'", True, "the old certificate retired once another is trusted")
+check(d29, CERT, True, "a third certificate, for the next rotation", ('c3', 'i3', 'c' * 64, CERT_PEM, '2026-06-01T00:00:00Z', '2030-01-01T00:00:00Z', 'Active', None, None, 'globex'))
+check(d29, "UPDATE TenantIdpCertificates SET Status='Retired' WHERE Id='c3'", False, "a certificate retired without who and when", expect="CHECK")
+check(d29, "UPDATE TenantIdpCertificates SET TenantId='acme' WHERE Id='c2'", False, "a certificate moved to another tenant", expect=TN_MOVE)
+
+MAP = "INSERT INTO TenantGroupRoleMappings(Id,ExternalGroup,Role,CreatedByUserId,CreatedAt,TenantId) VALUES(?,?,?,'ua','" + NOW + "',?)"
+check(d29, MAP, True, "a group mapped to a role", ('m1', 'release-managers', 'ReleaseManager', 'acme'))
+check(d29, MAP, False, "the same group mapped twice in a tenant", ('m2', 'release-managers', 'RTE', 'acme'), expect="UNIQUE")
+check(d29, MAP, True, "the same group name in another tenant", ('m3', 'release-managers', 'Viewer', 'globex'))
+check(d29, MAP, False, "a group mapped to a role that does not exist", ('m4', 'x', 'Admin', 'acme'), expect="CHECK")
+check(d29, "UPDATE TenantGroupRoleMappings SET TenantId='globex' WHERE Id='m1'", False, "a mapping moved to another tenant", expect=TN_MOVE)
+
+TOK = "INSERT INTO ScimTokens(Id,Name,TokenPrefix,TokenSha256,CreatedByUserId,CreatedAt,TenantId) VALUES(?,?,?,?,'ua','" + NOW + "',?)"
+check(d29, TOK, True, "a SCIM token (only its SHA-256)", ('t1', 'Entra', 'scim_ab', H1, 'acme'))
+check(d29, TOK, False, "the same token hash twice", ('t2', 'Entra 2', 'scim_ab', H1, 'globex'), expect="UNIQUE")
+check(d29, TOK, False, "a token hash that is not a SHA-256", ('t2', 'x', 'scim_ab', 'secret-token-in-clear', 'acme'), expect="CHECK")
+check(d29, "UPDATE ScimTokens SET TenantId='globex' WHERE Id='t1'", False, "a SCIM token moved to another tenant", expect=TN_MOVE)
+
+SU = "INSERT INTO ScimUsers(UserId,UserName,ExternalId,Active,DeprovisionedAt,ProvisionedAt,LastSyncedAt,TenantId) VALUES(?,?,?,?,?,'" + NOW + "','" + NOW + "',?)"
+check(d29, SU, True, "a provisioned person of Acme", ('ua', 'a@acme.example', 'ext-1', 1, None, 'acme'))
+check(d29, SU, False, "a person of Acme provisioned into Globex", ('ub', 'b@acme.example', 'ext-2', 1, None, 'globex'), expect="tenant of the provisioning")
+check(d29, SU, False, "the same user name twice in a tenant", ('ub', 'A@ACME.EXAMPLE', 'ext-2', 1, None, 'acme'), expect="UNIQUE")
+check(d29, SU, False, "the same external id twice in a tenant", ('ub', 'b@acme.example', 'ext-1', 1, None, 'acme'), expect="UNIQUE")
+check(d29, SU, False, "an inactive person with no deprovisioning time", ('ub', 'b@acme.example', 'ext-2', 0, None, 'acme'), expect="CHECK")
+check(d29, "UPDATE ScimUsers SET TenantId='globex' WHERE UserId='ua'", False, "a provisioned person moved to another tenant", expect=TN_MOVE)
+
+SG = "INSERT INTO ScimGroups(Id,DisplayName,ExternalId,CreatedAt,LastChangedAt,TenantId) VALUES(?,?,?,'" + NOW + "','" + NOW + "',?)"
+check(d29, SG, True, "a group pushed by Acme's identity provider", ('g1', 'release-managers', 'gx-1', 'acme'))
+check(d29, SG, False, "the same group name twice in a tenant", ('g2', 'release-managers', 'gx-2', 'acme'), expect="UNIQUE")
+check(d29, SG, True, "the same group name in another tenant", ('g3', 'release-managers', 'gx-1', 'globex'))
+SM = "INSERT INTO ScimGroupMembers(GroupId,UserId,AddedAt,TenantId) VALUES(?,?,'" + NOW + "',?)"
+check(d29, SM, True, "a person added to a group of the same tenant", ('g1', 'ua', 'acme'))
+check(d29, SM, False, "a person of another tenant added to Acme's group", ('g1', 'ug', 'acme'), expect="one tenant")
+check(d29, SM, False, "a person added to another tenant's group", ('g3', 'ua', 'globex'), expect="one tenant")
+check(d29, SM, False, "the same person twice in a group", ('g1', 'ua', 'acme'), expect="UNIQUE")
+check(d29, "UPDATE ScimGroups SET TenantId='globex' WHERE Id='g1'", False, "a group moved to another tenant", expect=TN_MOVE)
+check(d29, "UPDATE ScimGroupMembers SET TenantId='globex' WHERE GroupId='g1'", False, "a membership moved to another tenant", expect=TN_MOVE)
+
+RP = "INSERT INTO SsoAssertionReplays(TenantId,AssertionId,SeenAt,ExpiresAt) VALUES(?,?,'" + NOW + "','2099-01-01T00:00:00Z')"
+check(d29, RP, True, "a SAML assertion id recorded", ('acme', '_abc123'))
+check(d29, RP, False, "the same assertion id replayed to the same tenant", ('acme', '_abc123'), expect="UNIQUE")
+
+# an identity of one tenant is never bound to an account of another (the connection's issuer belongs to one tenant)
+check(d29, "UPDATE Users SET IdpIssuer='https://login.example/acme/v2.0', IdpSubject='sub-1' WHERE Id='ug'", False, "Acme's identity bound to a Globex account", expect="cannot be bound to an account of another tenant")
+check(d29, "UPDATE Users SET IdpIssuer='https://login.example/acme/v2.0', IdpSubject='sub-1' WHERE Id='ua'", True, "Acme's identity bound to an Acme account")
+check(d29, "INSERT INTO Users(Id,Email,DisplayName,Role,TenantId,IdpIssuer,IdpSubject) VALUES('uz','z@globex.example','Z','Viewer','globex','https://login.example/acme/v2.0','sub-9')", False, "a Globex account created already bound to Acme's identity", expect="cannot be bound to an account of another tenant")
+check(d29, "INSERT INTO Users(Id,Email,DisplayName,Role,TenantId,IdpIssuer,IdpSubject) VALUES('uy','y@acme.example','Y','Viewer','acme','https://login.example/acme/v2.0','sub-8')", True, "an Acme account created bound to Acme's identity")
+# <<< UPGRADE 029 <<<
 
 print(f"\n{passed} passed, {failed} failed")
 sys.exit(1 if failed else 0)

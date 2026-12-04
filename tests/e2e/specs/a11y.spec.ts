@@ -18,7 +18,7 @@ for (const scheme of ['light', 'dark'] as const) {
 
     test('sign-in page', async ({ page }) => {
       await page.goto('/')
-      await expect(page.locator('form')).toBeVisible()
+      await expect(page.locator('form').first()).toBeVisible()   // REOS-200: the sign-in page has the organisation form and the development form
       await scan(page, `sign-in (${scheme})`)
     })
 

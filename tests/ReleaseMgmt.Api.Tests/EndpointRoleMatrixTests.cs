@@ -44,6 +44,8 @@ public class EndpointRoleMatrixTests
         // PublicToken (REOS-161): /api/public/v1 takes an API token and nothing else; a session cookie, whatever the role, is 401, like the ingest keys. What a token may do is PublicApiTests and
         // PublicApiContractTests (every operation is an internal endpoint in this matrix, or one of the two native ones).
         ["PublicToken"] = [],
+        // ScimToken (REOS-200): /scim/v2 takes a tenant's SCIM bearer token and nothing else; no role passes, a session cookie included: all of them get 401. The token, its tenant and what it may do are ScimTests.
+        ["ScimToken"] = [],
         // Approval policies (REOS-113): the roles that govern releases. Approval requests are decided by whoever holds a seat, in any role ("Owned": the service says who may).
         ["PolicyManage"] = [Roles.RTE, Roles.ReleaseManager, Roles.GovernanceOfficer],
     };
@@ -425,6 +427,40 @@ public class EndpointRoleMatrixTests
         DELETE /api/v1/webhooks/{id}                             Admin
         GET /api/v1/webhooks/deliveries                          Admin
         GET /api/v1/webhooks/deliveries/{id}                     Admin
+        GET /api/v1/sso                                          Admin
+        PUT /api/v1/sso/provider                                 Admin
+        POST /api/v1/sso/provider:import-metadata                Admin
+        POST /api/v1/sso/provider:activate                       Admin
+        POST /api/v1/sso/provider:disable                        Admin
+        POST /api/v1/sso/provider:enforce                        Admin
+        POST /api/v1/sso/provider:unenforce                      Admin
+        PUT /api/v1/sso/oidc-secret                              Admin
+        DELETE /api/v1/sso/oidc-secret                           Admin
+        POST /api/v1/sso/certificates                            Admin
+        POST /api/v1/sso/certificates/{id}:retire                Admin
+        PUT /api/v1/sso/mappings                                 Admin
+        DELETE /api/v1/sso/mappings/{id}                         Admin
+        POST /api/v1/sso/scim-tokens                             Admin
+        DELETE /api/v1/sso/scim-tokens/{id}                      Admin
+        GET /sso/{tenant}/login                                  Anonymous
+        GET /sso/{tenant}/oidc/callback                          Anonymous
+        POST /sso/{tenant}/saml/acs                              Anonymous
+        GET /sso/{tenant}/saml/metadata                          Anonymous
+        GET /scim/v2/ServiceProviderConfig                       ScimToken
+        GET /scim/v2/ResourceTypes                               ScimToken
+        GET /scim/v2/Schemas                                     ScimToken
+        GET /scim/v2/Users                                       ScimToken
+        GET /scim/v2/Users/{id}                                  ScimToken
+        POST /scim/v2/Users                                      ScimToken
+        PUT /scim/v2/Users/{id}                                  ScimToken
+        PATCH /scim/v2/Users/{id}                                ScimToken
+        DELETE /scim/v2/Users/{id}                               ScimToken
+        GET /scim/v2/Groups                                      ScimToken
+        GET /scim/v2/Groups/{id}                                 ScimToken
+        POST /scim/v2/Groups                                     ScimToken
+        PUT /scim/v2/Groups/{id}                                 ScimToken
+        PATCH /scim/v2/Groups/{id}                               ScimToken
+        DELETE /scim/v2/Groups/{id}                              ScimToken
         GET /api/v1/github                                       Read
         GET /api/v1/github/app-manifest                          Admin
         PUT /api/v1/github/app-key                               Admin
@@ -632,8 +668,8 @@ public class EndpointRoleMatrixTests
                 checks++;
                 var denied = status is HttpStatusCode.Unauthorized or HttpStatusCode.Forbidden;
                 if (allow && (denied || (int)status >= 500)) wrong.Add($"{key} [{cls}] as {who}: expected allowed, got {(int)status} {(status >= HttpStatusCode.InternalServerError ? (await res.Content.ReadAsStringAsync())[..Math.Min(300, (await res.Content.ReadAsStringAsync()).Length)] : "")}");
-                else if (!allow && (who == "anonymous" || cls is "Ingest" or "PublicToken") && status != HttpStatusCode.Unauthorized) wrong.Add($"{key} [{cls}] as {who}: expected 401, got {(int)status}");
-                else if (!allow && who != "anonymous" && cls is not ("Ingest" or "PublicToken") && status != HttpStatusCode.Forbidden) wrong.Add($"{key} [{cls}] as {who}: expected 403, got {(int)status}");
+                else if (!allow && (who == "anonymous" || cls is "Ingest" or "PublicToken" or "ScimToken") && status != HttpStatusCode.Unauthorized) wrong.Add($"{key} [{cls}] as {who}: expected 401, got {(int)status}");
+                else if (!allow && who != "anonymous" && cls is not ("Ingest" or "PublicToken" or "ScimToken") && status != HttpStatusCode.Forbidden) wrong.Add($"{key} [{cls}] as {who}: expected 403, got {(int)status}");
             }
         }
         Assert.True(wrong.Count == 0, $"{wrong.Count} of {checks} role checks failed:\n  " + string.Join("\n  ", wrong));

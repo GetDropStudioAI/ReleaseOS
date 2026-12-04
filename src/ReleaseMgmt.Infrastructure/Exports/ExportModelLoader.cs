@@ -146,6 +146,8 @@ public sealed class ExportModelLoader(IDbContextFactory<ReleaseDbContext> dbf, A
                 [.. cds.Where(d => d.ChangeRequestId == x.Id).Select(d => new CabPackDecision(d.Decision, Name(d.DecidedByUserId) ?? d.DecidedByUserId, d.DecidedAt, d.Rationale, d.Retroactive,
                     d.MeetingId is { } mid ? meetingTitles.GetValueOrDefault(mid) : null))]))];
         }
+        // REOS-170 (D61): the newest GitHub release manifest of each repository linked to the train (a snapshot taken when it was built), read in the same snapshot; none means nothing about GitHub is in the pack
+        var ghManifests = await ReleaseMgmt.Infrastructure.GitHub.GitHubAppService.LoadManifestsAsync(db, trainId, latestPerRepository: true, ct);
         await tx.CommitAsync(ct);   // read-only: ends the snapshot
 
         // Audit extract: the most recent options.AuditRowLimit events for the train, printed oldest first. The count says how many exist.
@@ -168,6 +170,8 @@ public sealed class ExportModelLoader(IDbContextFactory<ReleaseDbContext> dbf, A
         {
             Cab = cab,
             CabFiles = cab is null ? [] : CabPackFiles.Build(cab),
+            GitHub = ghManifests.Count == 0 ? null : ghManifests,
+            GitHubFiles = ghManifests.Count == 0 ? [] : GitHubPackFiles.Build(ghManifests),
         };
     }
 

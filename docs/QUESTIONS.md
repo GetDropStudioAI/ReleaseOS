@@ -2272,3 +2272,39 @@ The research item is `docs/research/05-servicenow-store-certification.md`: parti
 
 ### Q-169j: environment
 The worker container had no .NET SDK at `/root/.dotnet`; .NET 10.0.404 and `dotnet-ef` 10.0.0 were installed there to build and regenerate the migrations (the checked-in migrations are the regenerated pair `20261203232749_Schema` and `20261203232813_Triggers`).
+
+## Q-170 (2026-12-03): GitHub App, read-only (REOS-170, D61, upgrade 027): what was built and the calls made while building
+The owner said never to wait on a question, so each call below was **built to the default and logged; say if wrong**.
+
+### Q-170a: one webhook receiver per workspace, not one per App
+**Built to:** a GitHub App has one webhook address and one secret, but ReleaseOS tenants are workspaces. The App's webhook is an ordinary inbound GitHub receiver of the workspace (REOS-166), so each workspace creates its own App (or points its own receiver at a shared one) and its own installation, key, repositories and manifests. Events for a repository the workspace did not link are ignored. A single Marketplace App with one address that routes by `installation.id` to a workspace is **not built** (it needs a host-level installation table and a router, and decisions about who may register an installation id). Say if wrong.
+
+### Q-170b: GitHub is the source of the manifest; webhooks are a record
+**Built to:** building a manifest always asks GitHub (compare + closed pull requests) and does not trust the locally stored pull requests, because direct commits, a missed webhook or an edited tag would make a local-only manifest wrong. Webhook events record merged pull requests, tags and releases (idempotently, for linked repositories only) so the screen and sync keep current, but they are not what the manifest is computed from. Say if wrong: computing from the stored rows would save API calls and fail on a missed delivery.
+
+### Q-170c: a pull request is "between two tags" when its merge commit is in the range
+**Built to:** the commits from the *from* tag (exclusive) to the *to* tag (inclusive) by GitHub's compare API; a pull request is in when it was merged and its `merge_commit_sha` is among them. This is exact for merge, squash and rebase merges into the tagged line; a pull request merged into another branch is out (its merge commit is not on the line). Pull requests are listed by last activity and the listing stops at the first page with nothing newer than the *from* commit; 50 pages (5,000) and 5,000 commits are the bounds, beyond which the build is refused with a reason (`GitHub:MaxPages`, `GitHub:MaxCommits`). A pull request merged long ago but touched again later is listed again and is correctly excluded by its merge commit.
+
+### Q-170d: title and author are kept (OI-12)
+**Built to:** OI-12 says connectors keep keys, states and dates, never a summary or a person. A release manifest that lists only numbers is useless as release-notes source, so a merged pull request's **number, title (300 characters), author login, base branch, merge time and merge commit** are kept; the description, comments, labels, reviewers, diff and commit messages are never read (the recorded fake carries them and a test asserts none is stored). Say if wrong: dropping the author login is a one-line change.
+
+### Q-170e: alerts use the source SyncEngine
+**Built to:** `SyncAlerts.SourceSystem` has no `GitHub` value and widening a CHECK rebuilds the table and its triggers (the 020/023 precedent), which this story did not need otherwise. GitHub failures are alerts of source **SyncEngine**, one per installation and class (AuthFailed, RateLimited, NotFound, ParseError, Unreachable), the text names GitHub and the account. Webhook problems keep the existing `Webhook` source. Say if wrong: a `GitHub` source is a rebuild in a later upgrade.
+
+### Q-170f: no background poll
+**Built to:** tags and releases are read when an administrator presses *Read tags and releases*, when a manifest names a tag ReleaseOS has not seen (read once, then decided), and through the push and release webhooks. There is no timer that reads GitHub on its own, so a stalled webhook is only noticed when a manifest is built. Say if wrong: a periodic read like the Jira poller is a hosted service on the same `GitHubAppService.SyncRepositoryAsync`.
+
+### Q-170g: who may do what
+**Built to:** reading the state, the tags and a release's manifests is any signed-in role (the evidence pack is AuditRead as before); the key, installations and repositories are `Policies.Admin` (RTE and Release Manager); **building a manifest is `Policies.Plan`** (the same two roles today). A removed installation keeps its row and its manifests (evidence) and unlinks its repositories; a manifest is never deleted.
+
+### Q-170h: no Marketplace listing, no Marketplace webhooks
+**Built to:** only the prerequisites are recorded (`docs/GITHUB_MARKETPLACE.md`). The App is meant to be private per organisation.
+
+### Q-170i: schema
+**Built to:** upgrade 027: six tables, 18 triggers (workspace boundary, the installation never holds write or admin, a merged pull request's identity, snapshot and keep-forever of manifests), 4 indexes; 105 tables, 259 triggers, 77 indexes after it; no table is rebuilt. `InstallationId` and `AppId` are `long` (listed in `tools/gen_entities.py`). The chain (CHAIN 1 to 3) is written against the state after 023: the coordinator re-chains it after 024, 025 and 026 and regenerates the migrations once. `GitHubPullRequests` and `GitHubTags` have no `Version`: they are keyed records of what GitHub said, updated in place by an upsert, and audited when a title or tag moves.
+
+### Not done (REOS-170)
+- **A real GitHub App installed on a test repository** (human step). Every test uses the recorded fake `RecordedGitHub`; the real API's pagination, header spellings and token lifetimes are as documented, not observed. `docs/GITHUB_APP.md` lists what to check.
+- **One Marketplace-style App routing to workspaces** (Q-170a), **a periodic read** (Q-170f), **Marketplace purchase webhooks** (Q-170h), **GitHub Enterprise Server** beyond the `GitHub:ApiBaseUrl` setting (not tried).
+- **Manifest in the release screen.** The manifest is built and listed on Integrations → GitHub (keeping nav minimal); the release detail screen does not show it, and release notes text is not generated from it.
+- **The `Link` header.** Listings page with `page=` and a short page as the end, not GitHub's `Link: rel="next"`.

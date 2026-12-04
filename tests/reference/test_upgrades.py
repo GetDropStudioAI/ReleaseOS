@@ -757,6 +757,36 @@ for sql, want, label in [
         check(want is not None and want in str(e), label)
 check(shape(t26).items() >= before26.items(), "026: no existing table, index or trigger changes")
 # <<< UPGRADE 026 <<<
+# >>> UPGRADE 027 (REOS-170): the six GitHub tables are new and EMPTY (nothing is read until an administrator registers an installation), 18 triggers and 4 indexes are added, and nothing existing changes >>>
+t27 = baseline_db()
+for s in SCRIPTS:
+    if s.name[:3] >= "027":
+        break
+    t27.executescript(s.read_text())
+before27 = shape(t27)
+rows27 = {t: t27.execute(f"SELECT COUNT(*) FROM {t}").fetchone()[0] for t in ("Users", "ReleaseTrains", "AuditEvents", "InboundWebhookEndpoints", "SyncAlerts")}
+for s in SCRIPTS:
+    if s.name.startswith("027_"):
+        t27.executescript(s.read_text())
+GH27 = ("GitHubInstallations", "GitHubRepositories", "GitHubPullRequests", "GitHubTags", "GitHubManifests", "GitHubManifestItems")
+check(all(t27.execute(f"SELECT COUNT(*) FROM {t}").fetchone() == (0,) for t in GH27), "027: the GitHub tables start empty (nothing is read until an installation is registered)")
+check({t: t27.execute(f"SELECT COUNT(*) FROM {t}").fetchone()[0] for t in rows27} == rows27, "027: existing rows are untouched")
+check(t27.execute("SELECT COUNT(*) FROM sqlite_master WHERE type='trigger' AND (name LIKE 'trg_Ws_GitHub%' OR name LIKE 'trg_GitHub_%')").fetchone() == (18,), "027: the eighteen GitHub triggers exist")
+check(t27.execute("SELECT COUNT(*) FROM sqlite_master WHERE type='index' AND name LIKE 'IX_GitHub%'").fetchone() == (4,), "027: and its four indexes")
+after27 = shape(t27)
+check({k: v for k, v in after27.items() if k in before27} == before27, "027: no existing table, index or trigger changes")
+t27.execute("PRAGMA foreign_keys=ON")
+for sql, want, label in [
+    ("INSERT INTO GitHubInstallations (Id, InstallationId, AppId, AccountLogin, GrantedPermissions, CreatedByUserId, CreatedAt) VALUES ('g1', 1001, 55, 'acme', '{\"contents\":\"read\"}', 'u1', '2026-12-03T00:00:00Z')", None, "027: a read-only installation is accepted"),
+    ("INSERT INTO GitHubInstallations (Id, InstallationId, AppId, AccountLogin, GrantedPermissions, CreatedByUserId, CreatedAt) VALUES ('g2', 1002, 55, 'acme', '{\"contents\":\"write\"}', 'u1', '2026-12-03T00:00:00Z')", "read-only", "027: an installation with write is refused"),
+    ("UPDATE GitHubInstallations SET WorkspaceId = 'other' WHERE Id = 'g1'", "cannot move to another workspace", "027: an installation does not move workspace"),
+]:
+    try:
+        t27.execute(sql)
+        check(want is None, label)
+    except sqlite3.DatabaseError as e:
+        check(want is not None and want in str(e), label + f" ({e})")
+# <<< UPGRADE 027 <<<
 again = baseline_db()
 for s in SCRIPTS:
     again.executescript(s.read_text())

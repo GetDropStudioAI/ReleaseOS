@@ -13,6 +13,10 @@ public sealed record InboundIgnored(string Reason) : InboundMapping;
 public sealed record InboundInvalid(string Message) : InboundMapping;
 /// <summary>REOS-168: Jira pushed an issue's status; the receiver gives it to <c>JiraInboundSync</c>, which updates the issue's ExternalLinks like a poll would.</summary>
 public sealed record InboundJiraIssueStatus(string IssueKey, string Status) : InboundMapping;
+/// <summary>REOS-170: a merged pull request, a tag pushed or a release published on a repository; the receiver gives them to <c>GitHubEventSync</c>, which records them for a linked repository only.</summary>
+public sealed record InboundGitHubPull(string Repository, GitHubPull Pull) : InboundMapping;
+public sealed record InboundGitHubTag(string Repository, string Tag, string Sha, DateTime? At) : InboundMapping;
+public sealed record InboundGitHubRelease(string Repository, string Tag, string? Name, bool Prerelease, DateTime PublishedAt) : InboundMapping;
 /// <summary><see cref="Deployment"/> (when set) goes to <c>DeploymentService.UpsertAsync</c>; <see cref="Events"/> (when any) go to <c>AddEventsAsync</c> for <see cref="EventsFor"/>. Exactly the two calls the ingest API makes (parity).</summary>
 public sealed record InboundDeploymentAction(IngestDeployment? Deployment, string? EventsFor, IReadOnlyList<IngestEvent> Events, string Summary) : InboundMapping;
 
@@ -106,7 +110,8 @@ public static class InboundMapper
     private static InboundMapping GitHub(string eventType, JsonObject o)
     {
         if (eventType is "ping") return new InboundIgnored("ping");
-        if (eventType is not ("deployment" or "deployment_status")) return new InboundIgnored($"the event \"{Cut(Clean(eventType), 40)}\" is not mapped (deployment and deployment_status are)");
+        if (eventType is "pull_request" or "push" or "release") return GitHubSource(eventType, o);   // REOS-170: the read-only GitHub App's events
+        if (eventType is not ("deployment" or "deployment_status")) return new InboundIgnored($"the event \"{Cut(Clean(eventType), 40)}\" is not mapped (deployment, deployment_status, pull_request, push and release are)");
         var depId = Text(At(o, "deployment", "id"));
         var env = Text(At(o, "deployment", "environment"));
         var repo = Text(At(o, "repository", "name"));
@@ -143,6 +148,55 @@ public static class InboundMapper
         var desc = Text(At(o, "deployment_status", "description"));
         var ev = new IngestEvent(target == DeploymentStates.Failed ? "Error" : "Info", Msg($"GitHub deployment status: {state}" + (desc is null ? "" : ": " + desc)), at, statusId is null ? null : Id("github:status:", statusId));
         return new InboundDeploymentAction(d2, externalId, [ev], $"Deployment {externalId}: {target}");
+    }
+
+    // ---- GitHub App (REOS-170): pull_request (merged), push (a tag), release (published) -----------------------------------------------
+
+    private static InboundMapping GitHubSource(string eventType, JsonObject o)
+    {
+        // A push was ignored before the GitHub App existed, and pushes to branches still are: only a tag push is looked at, and only then is the repository required.
+        if (eventType == "push" && (Text(At(o, "ref")) is not { } pushRef || !pushRef.StartsWith("refs/tags/", StringComparison.Ordinal))) return new InboundIgnored("a push to a branch (only tags are recorded)");
+        var repository = GitHubNames.Repository(Text(At(o, "repository", "full_name")));
+        if (repository is null) return new InboundInvalid("repository.full_name is required as owner/name");
+        switch (eventType)
+        {
+            case "pull_request":
+            {
+                var action = Text(At(o, "action"));
+                if (action != "closed" || At(o, "pull_request", "merged")?.GetValueKind() != JsonValueKind.True) return new InboundIgnored($"a pull request event \"{Cut(Clean(action ?? "?"), 30)}\" that is not a merge");
+                var number = Text(At(o, "pull_request", "number")) ?? Text(At(o, "number"));
+                var sha = Text(At(o, "pull_request", "merge_commit_sha"));
+                var merged = Time(At(o, "pull_request", "merged_at"));
+                if (number is null || !int.TryParse(number, NumberStyles.None, CultureInfo.InvariantCulture, out var n) || n <= 0) return new InboundInvalid("pull_request.number is required");
+                if (!GitHubNames.IsSha(sha) || merged is null) return new InboundInvalid("A merged pull request needs merge_commit_sha and merged_at");
+                var title = Text(At(o, "pull_request", "title")) ?? "(no title)";
+                var author = Text(At(o, "pull_request", "user", "login"));
+                var baseRef = Text(At(o, "pull_request", "base", "ref"));
+                return new InboundGitHubPull(repository, new GitHubPull(n, Cut(Clean(title), 300), author is null ? null : Cut(Clean(author), 100), baseRef is null ? null : Cut(Clean(baseRef), 255), DateTime.SpecifyKind(merged.Value, DateTimeKind.Utc), sha!));
+            }
+            case "push":
+            {
+                var r = Text(At(o, "ref"));
+                if (r is null || !r.StartsWith("refs/tags/", StringComparison.Ordinal)) return new InboundIgnored("a push to a branch (only tags are recorded)");
+                if (At(o, "deleted")?.GetValueKind() == JsonValueKind.True) return new InboundIgnored("a tag was deleted (a manifest already built keeps the commit it was built from)");
+                var tag = GitHubNames.Tag(r["refs/tags/".Length..]);
+                var after = Text(At(o, "after"));
+                if (tag is null || !GitHubNames.IsSha(after)) return new InboundInvalid("A tag push needs a plain tag name and the commit it points at");
+                // An annotated tag's "after" is the tag object, not the commit; head_commit.id is the commit when GitHub sent one, so prefer it.
+                var commit = Text(At(o, "head_commit", "id"));
+                return new InboundGitHubTag(repository, tag, GitHubNames.IsSha(commit) ? commit! : after!, Time(At(o, "head_commit", "timestamp")));
+            }
+            default:
+            {
+                var action = Text(At(o, "action"));
+                if (action is not ("published" or "released" or "prereleased" or "edited")) return new InboundIgnored($"a release event \"{Cut(Clean(action ?? "?"), 30)}\" is not mapped (published, released, prereleased and edited are)");
+                if (At(o, "release", "draft")?.GetValueKind() == JsonValueKind.True) return new InboundIgnored("a draft release is not published");
+                var tag = GitHubNames.Tag(Text(At(o, "release", "tag_name")));
+                var at = Time(At(o, "release", "published_at"));
+                if (tag is null || at is null) return new InboundInvalid("A published release needs tag_name and published_at");
+                return new InboundGitHubRelease(repository, tag, Text(At(o, "release", "name")), At(o, "release", "prerelease")?.GetValueKind() == JsonValueKind.True, DateTime.SpecifyKind(at.Value, DateTimeKind.Utc));
+            }
+        }
     }
 
     // ---- Jenkins: the Notification plugin's JSON ------------------------------------------------------------------------------------

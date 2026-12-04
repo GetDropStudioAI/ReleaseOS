@@ -3,6 +3,7 @@ using Microsoft.EntityFrameworkCore;
 using ReleaseMgmt.Domain.Common;
 using ReleaseMgmt.Domain.Entities;
 using ReleaseMgmt.Domain.Services;
+using ReleaseMgmt.Infrastructure.GitHub;
 using ReleaseMgmt.Infrastructure.Persistence;
 using ReleaseMgmt.Infrastructure.Reminders;
 using ReleaseMgmt.Infrastructure.Services;
@@ -23,7 +24,7 @@ public sealed record InboundResponse(int Status, object Body, int? RetryAfterSec
 /// be applied is a dead letter that keeps its body, raises an alert and can be replayed (or is retried by the sender's own retry). At-least-once, with an idempotent effect: the deployment is keyed by its external id.
 /// </summary>
 public sealed class InboundWebhookReceiver(IDbContextFactory<ReleaseDbContext> dbf, TimeProvider time, InboundWebhookOptions options, IInboundWebhookSecrets secrets, InboundLimiter limiter,
-    DeploymentService deployments, SyncAlertWriter alerts, ILogger<InboundWebhookReceiver> log, JiraInboundSync jira, IRealtimePublisher? realtime = null) : ServiceBase(dbf, time, realtime)
+    DeploymentService deployments, SyncAlertWriter alerts, ILogger<InboundWebhookReceiver> log, JiraInboundSync jira, GitHubEventSync github, IRealtimePublisher? realtime = null) : ServiceBase(dbf, time, realtime)
 {
     private const string EndpointEntity = "InboundWebhookEndpoint", DeliveryEntity = "InboundWebhookDelivery";
     private readonly IDbContextFactory<ReleaseDbContext> _dbf = dbf;
@@ -229,6 +230,12 @@ public sealed class InboundWebhookReceiver(IDbContextFactory<ReleaseDbContext> d
         {
             var done = await jira.ApplyIssueStatusAsync(js.IssueKey, js.Status, ct);
             return done.Links == 0 ? new("Ignored", Cut("Ignored: " + done.Outcome, 200), null, null) : new("Processed", Cut(done.Outcome, 200), null, null);
+        }
+        if (mapped is InboundGitHubPull or InboundGitHubTag or InboundGitHubRelease)
+        {
+            var g = await github.ApplyAsync(mapped, ct);
+            if (!g.IsOk) return Failure(g);
+            return g.Value!.Applied ? new("Processed", Cut(g.Value.Outcome, 200), null, null) : new("Ignored", Cut("Ignored: " + g.Value.Outcome, 200), null, null);
         }
         var a = (InboundDeploymentAction)mapped;
         var key = new IngestPrincipal(null, Cut("inbound:" + ep.Name, 100), ep.WorkspaceId);

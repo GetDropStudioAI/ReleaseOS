@@ -1562,3 +1562,154 @@ public class ScheduledReportSends
     public DateTime? FinishedAt { get; set; }
     public int Version { get; set; } = 1;
 }
+
+public class ServiceNowWritebackSettings
+{
+    public string WorkspaceId { get; set; } = "";
+    public bool WriteEnabled { get; set; } = false;
+    public bool RequireApproval { get; set; } = true;
+    public string? ChangeType { get; set; }
+    public string? ChangeModel { get; set; }
+    public string? StandardTemplateId { get; set; }
+    public string? CabGateName { get; set; }
+    public DateTime? EnabledAt { get; set; }
+    public string? EnabledByUserId { get; set; }
+    public string? LastChangedByUserId { get; set; }
+    public DateTime? LastChangedAt { get; set; }
+    public int Version { get; set; } = 1;
+}
+
+public class ServiceNowChanges
+{
+    public string Id { get; set; } = Ids.New();
+    public string WorkspaceId { get; set; } = "default";
+    public string ReleaseTrainId { get; set; } = "";
+    public string? RequestedByUserId { get; set; }
+    public string ChangeType { get; set; } = "";
+    public string ChangeModel { get; set; } = "";
+    public string? StandardTemplateId { get; set; }
+    public string Operation { get; set; } = "";
+    public string? ChangeNumber { get; set; }
+    public string? SysId { get; set; }
+    public string CorrelationId { get; set; } = "";
+    public string DesiredValue { get; set; } = "";
+    public string DesiredHash { get; set; } = "";
+    public string? AppliedHash { get; set; }
+    public string Status { get; set; } = "";
+    public string? ApprovedByUserId { get; set; }
+    public DateTime? ApprovedAt { get; set; }
+    public int AttemptCount { get; set; } = 0;
+    public DateTime? NextAttemptAt { get; set; }
+    public string? LastError { get; set; }
+    public DateTime CreatedAt { get; set; }
+    public DateTime? AppliedAt { get; set; }
+    public DateTime? ClosedAt { get; set; }
+    public string? LastChangedByUserId { get; set; }
+    public DateTime? LastChangedAt { get; set; }
+    public int Version { get; set; } = 1;
+}
+
+public class ServiceNowCabObservations
+{
+    public string Id { get; set; } = Ids.New();
+    public string WorkspaceId { get; set; } = "default";
+    public string ReleaseTrainId { get; set; } = "";
+    public string? StageGateId { get; set; }
+    public string ChangeNumber { get; set; } = "";
+    public string Approval { get; set; } = "";
+    public string RawApproval { get; set; } = "";
+    public string? ChangeState { get; set; }
+    public string EvidenceHash { get; set; } = "";
+    public DateTime ObservedAt { get; set; }
+}
+
+public class GitHubInstallations
+{
+    public string Id { get; set; } = Ids.New();
+    public string WorkspaceId { get; set; } = "default";
+    public long InstallationId { get; set; }
+    public long AppId { get; set; }
+    public string AccountLogin { get; set; } = "";
+    public string Status { get; set; } = "Active";
+    public string GrantedPermissions { get; set; } = "{}";
+    public DateTime? LastSyncedAt { get; set; }
+    public string CreatedByUserId { get; set; } = "";
+    public DateTime CreatedAt { get; set; }
+    public string? LastChangedByUserId { get; set; }
+    public DateTime? LastChangedAt { get; set; }
+    public int Version { get; set; } = 1;
+}
+
+public class GitHubRepositories
+{
+    public string Id { get; set; } = Ids.New();
+    public string WorkspaceId { get; set; } = "default";
+    public string InstallationRowId { get; set; } = "";
+    public string FullName { get; set; } = "";
+    public string Status { get; set; } = "Active";
+    public DateTime? LastSyncedAt { get; set; }
+    public string CreatedByUserId { get; set; } = "";
+    public DateTime CreatedAt { get; set; }
+    public string? LastChangedByUserId { get; set; }
+    public DateTime? LastChangedAt { get; set; }
+    public int Version { get; set; } = 1;
+}
+
+public class GitHubPullRequests
+{
+    public string Id { get; set; } = Ids.New();
+    public string WorkspaceId { get; set; } = "default";
+    public string RepositoryId { get; set; } = "";
+    public int Number { get; set; }
+    public string Title { get; set; } = "";
+    public string? AuthorLogin { get; set; }
+    public string? BaseRef { get; set; }
+    public DateTime MergedAt { get; set; }
+    public string MergeCommitSha { get; set; } = "";
+    public string Source { get; set; } = "";
+    public DateTime FirstSeenAt { get; set; }
+    public DateTime LastSeenAt { get; set; }
+}
+
+public class GitHubTags
+{
+    public string Id { get; set; } = Ids.New();
+    public string WorkspaceId { get; set; } = "default";
+    public string RepositoryId { get; set; } = "";
+    public string Name { get; set; } = "";
+    public string CommitSha { get; set; } = "";
+    public DateTime? CommitAt { get; set; }
+    public string? ReleaseName { get; set; }
+    public DateTime? ReleasePublishedAt { get; set; }
+    public bool IsPrerelease { get; set; } = false;
+    public DateTime FirstSeenAt { get; set; }
+    public DateTime LastSeenAt { get; set; }
+}
+
+public class GitHubManifests
+{
+    public string Id { get; set; } = Ids.New();
+    public string WorkspaceId { get; set; } = "default";
+    public string ReleaseTrainId { get; set; } = "";
+    public string RepositoryId { get; set; } = "";
+    public string FromTag { get; set; } = "";
+    public string ToTag { get; set; } = "";
+    public string FromSha { get; set; } = "";
+    public string ToSha { get; set; } = "";
+    public int CommitCount { get; set; }
+    public int PullRequestCount { get; set; }
+    public string BuiltByUserId { get; set; } = "";
+    public DateTime BuiltAt { get; set; }
+}
+
+public class GitHubManifestItems
+{
+    public string Id { get; set; } = Ids.New();
+    public string ManifestId { get; set; } = "";
+    public string WorkspaceId { get; set; } = "default";
+    public int Number { get; set; }
+    public string Title { get; set; } = "";
+    public string? AuthorLogin { get; set; }
+    public DateTime MergedAt { get; set; }
+    public string MergeCommitSha { get; set; } = "";
+}

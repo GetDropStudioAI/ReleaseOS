@@ -272,7 +272,8 @@ assert_true(sorted(roots) == sorted(['Teams','Holidays','TrainTemplates','CommTe
             'Notifications','ImportJobs','ExportJobs','IcsTokens','ConnectorState','AuditEvents',
             'ReleaseTypes','ReleaseVersions','Environments','CatalogServices','Clients','ReleaseClientDates','IngestKeys','Deployments','MetricSamples','MetricRollups','ThresholdBreaches','DeploymentControlActions',
             'ApprovalPolicies','Approvals','ApiTokens','IdempotencyKeys','WebhookSubscriptions','WebhookDeliveries','WebhookDeliveryAttempts','ChangeRequests','CabMeetings','CabMeetingSeries',
-            'AiActions','AiAllowancePeriods','AiUsageLedger','AiCreditPacks','EmailOutbox','EmailSuppressions','NotificationPreferences','InboundWebhookEndpoints','InboundWebhookDeliveries','JiraWritebackSettings','JiraWritebacks','ExecDigestSettings','ExecDigestRecipients','ExecDigestSends','ScheduledReports','ScheduledReportRecipients','ScheduledReportSends','ServiceNowWritebackSettings','ServiceNowChanges','ServiceNowCabObservations']), "WorkspaceId on every root table, and only there", str(sorted(roots)))
+            'AiActions','AiAllowancePeriods','AiUsageLedger','AiCreditPacks','EmailOutbox','EmailSuppressions','NotificationPreferences','InboundWebhookEndpoints','InboundWebhookDeliveries','JiraWritebackSettings','JiraWritebacks','ExecDigestSettings','ExecDigestRecipients','ExecDigestSends','ScheduledReports','ScheduledReportRecipients','ScheduledReportSends','ServiceNowWritebackSettings','ServiceNowChanges','ServiceNowCabObservations',
+            'GitHubInstallations','GitHubRepositories','GitHubPullRequests','GitHubTags','GitHubManifests','GitHubManifestItems']), "WorkspaceId on every root table, and only there", str(sorted(roots)))
 moving = [t for t in roots if t != 'AuditEvents' and not db6.execute(f"SELECT 1 FROM sqlite_master WHERE type='trigger' AND name='trg_Ws_{t}_Update'").fetchone()]
 assert_true(moving == [], "every root table but the append-only audit log refuses a change of workspace", str(moving))
 check(db6, "INSERT INTO Workspaces(Id,Name,Slug,CreatedAt) VALUES('w3','X','Payments-EU',?)", False, "workspace slug with capitals", (NOW,), expect="CHECK")
@@ -1730,6 +1731,69 @@ check(db25, "INSERT INTO EmailOutbox(Id,ToAddress,Category,Subject,BodyText,Body
 check(db25, "INSERT INTO EmailOutbox(Id,ToAddress,Category,Subject,BodyText,BodyHtml,DedupKey,Status,NextAttemptAt,CreatedAt) VALUES('eo2','ceo@example.com','ScheduledReport','S','T','<p>H</p>','schedrep:x5:rc4','Pending',?,?)", False, "the same copy queued twice (the outbox dedup key)", (NOW, NOW), expect="UNIQUE")
 check(db25, "INSERT INTO EmailOutbox(Id,ToAddress,Category,Subject,BodyText,BodyHtml,Status,NextAttemptAt,CreatedAt) VALUES('eo3','ceo@example.com','Weekly','S','T','<p>H</p>','Pending',?,?)", False, "a category outside the list is still refused", (NOW, NOW), expect="CHECK")
 # <<< UPGRADE 025 <<<
+# >>> UPGRADE 027 (REOS-170, D61): GitHub App (read-only). Own block so a merge with another session's tests is a paste. >>>
+print("\nGitHub App: installations, linked repositories, merged pull requests, tags and release manifests (D61, REOS-170)")
+db27 = db_fresh()
+db27.executescript(f"""
+INSERT INTO Workspaces(Id,Name,Slug,CreatedAt) VALUES('w2','EU','eu','{NOW}');
+""")
+SHA1, SHA2, SHA3 = 'a' * 40, 'b' * 40, 'c' * 40
+GI = "INSERT INTO GitHubInstallations(Id,WorkspaceId,InstallationId,AppId,AccountLogin,Status,GrantedPermissions,CreatedByUserId,CreatedAt) VALUES(?,?,?,?,?,?,?,'rte',?)"
+RO = '{"metadata":"read","pull_requests":"read","contents":"read"}'
+check(db27, GI, True, "a read-only installation", ('gi1', 'default', 1001, 55, 'acme', 'Active', RO, NOW))
+check(db27, GI, True, "the same installation id in another workspace", ('gi2', 'w2', 1001, 55, 'acme', 'Active', RO, NOW))
+check(db27, GI, False, "the same installation id twice in a workspace", ('gi3', 'default', 1001, 55, 'acme', 'Active', RO, NOW), expect="UNIQUE")
+check(db27, GI, False, "an installation with a write permission", ('gi3', 'default', 1002, 55, 'acme', 'Active', '{"contents":"write"}', NOW), expect="read-only")
+check(db27, GI, False, "an installation with an admin permission", ('gi3', 'default', 1002, 55, 'acme', 'Active', '{"organization_administration":"admin"}', NOW), expect="read-only")
+check(db27, GI, False, "permissions that are not a JSON object", ('gi3', 'default', 1002, 55, 'acme', 'Active', '[1]', NOW), expect="CHECK")
+check(db27, GI, False, "a status outside Active/Suspended/Removed", ('gi3', 'default', 1002, 55, 'acme', 'Gone', RO, NOW), expect="CHECK")
+check(db27, GI, False, "an account login with a space", ('gi3', 'default', 1002, 55, 'ac me', 'Active', RO, NOW), expect="CHECK")
+check(db27, "UPDATE GitHubInstallations SET GrantedPermissions='{\"pull_requests\":\"write\"}' WHERE Id='gi1'", False, "an installation widened to write later", expect="read-only")
+check(db27, "UPDATE GitHubInstallations SET GrantedPermissions='{\"pull_requests\":\"read\"}', Version=2 WHERE Id='gi1'", True, "an installation narrowed to read")
+check(db27, "UPDATE GitHubInstallations SET WorkspaceId='w2' WHERE Id='gi1'", False, "an installation moved to another workspace", expect="cannot move to another workspace")
+GR = "INSERT INTO GitHubRepositories(Id,WorkspaceId,InstallationRowId,FullName,CreatedByUserId,CreatedAt) VALUES(?,?,?,?,'rte',?)"
+check(db27, GR, True, "a repository", ('gr1', 'default', 'gi1', 'acme/shop', NOW))
+check(db27, GR, False, "the same repository twice in a workspace", ('gr2', 'default', 'gi1', 'acme/shop', NOW), expect="UNIQUE")
+check(db27, GR, False, "a repository name with upper case", ('gr2', 'default', 'gi1', 'Acme/Shop', NOW), expect="CHECK")
+check(db27, GR, False, "a repository name without an owner", ('gr2', 'default', 'gi1', 'shop', NOW), expect="CHECK")
+check(db27, GR, False, "a repository name with three parts", ('gr2', 'default', 'gi1', 'a/b/c', NOW), expect="CHECK")
+check(db27, GR, False, "a repository of an installation in another workspace", ('gr2', 'w2', 'gi1', 'acme/other', NOW), expect="belongs to another workspace")
+check(db27, "UPDATE GitHubRepositories SET InstallationRowId='gi2' WHERE Id='gr1'", False, "a repository moved to another installation", expect="cannot move to another workspace")
+GP = "INSERT INTO GitHubPullRequests(Id,WorkspaceId,RepositoryId,Number,Title,AuthorLogin,BaseRef,MergedAt,MergeCommitSha,Source,FirstSeenAt,LastSeenAt) VALUES(?,?,?,?,?,'dev1','main',?,?,?,?,?)"
+check(db27, GP, True, "a merged pull request", ('pr1', 'default', 'gr1', 11, 'Add cart', NOW, SHA1, 'Webhook', NOW, NOW))
+check(db27, GP, False, "the same pull request number twice (a replay is an upsert)", ('pr2', 'default', 'gr1', 11, 'Add cart', NOW, SHA1, 'Sync', NOW, NOW), expect="UNIQUE")
+check(db27, GP, False, "a merge commit that is not a hash", ('pr2', 'default', 'gr1', 12, 'Fix', NOW, 'XYZ', 'Sync', NOW, NOW), expect="CHECK")
+check(db27, GP, False, "a number of zero", ('pr2', 'default', 'gr1', 0, 'Fix', NOW, SHA2, 'Sync', NOW, NOW), expect="CHECK")
+check(db27, GP, False, "an empty title", ('pr2', 'default', 'gr1', 12, '', NOW, SHA2, 'Sync', NOW, NOW), expect="CHECK")
+check(db27, GP, False, "a source outside Webhook/Sync", ('pr2', 'default', 'gr1', 12, 'Fix', NOW, SHA2, 'Manual', NOW, NOW), expect="CHECK")
+check(db27, GP, False, "a pull request of a repository in another workspace", ('pr2', 'w2', 'gr1', 12, 'Fix', NOW, SHA2, 'Sync', NOW, NOW), expect="belongs to another workspace")
+check(db27, "UPDATE GitHubPullRequests SET Number=99 WHERE Id='pr1'", False, "a merged pull request renumbered", expect="does not change")
+check(db27, "UPDATE GitHubPullRequests SET MergeCommitSha=? WHERE Id='pr1'", False, "a merge commit rewritten", (SHA2,), expect="does not change")
+check(db27, "UPDATE GitHubPullRequests SET Title='Add shopping cart', LastSeenAt=? WHERE Id='pr1'", True, "a title edited on GitHub is followed", (NOW,))
+GT = "INSERT INTO GitHubTags(Id,WorkspaceId,RepositoryId,Name,CommitSha,CommitAt,FirstSeenAt,LastSeenAt) VALUES(?,?,?,?,?,?,?,?)"
+check(db27, GT, True, "a tag", ('tg1', 'default', 'gr1', 'v1.0.0', SHA1, NOW, NOW, NOW))
+check(db27, GT, False, "the same tag twice", ('tg2', 'default', 'gr1', 'v1.0.0', SHA2, NOW, NOW, NOW), expect="UNIQUE")
+check(db27, GT, False, "a tag name with a space", ('tg2', 'default', 'gr1', 'v 1', SHA2, NOW, NOW, NOW), expect="CHECK")
+check(db27, GT, False, "a tag of a repository in another workspace", ('tg2', 'w2', 'gr1', 'v2.0.0', SHA2, NOW, NOW, NOW), expect="belongs to another workspace")
+check(db27, GT, True, "a second tag", ('tg3', 'default', 'gr1', 'v1.1.0', SHA3, NOW, NOW, NOW))
+check(db27, "UPDATE GitHubTags SET ReleaseName='Shop 1.1', ReleasePublishedAt=? WHERE Id='tg3'", True, "a release published on a tag", (NOW,))
+GM = "INSERT INTO GitHubManifests(Id,WorkspaceId,ReleaseTrainId,RepositoryId,FromTag,ToTag,FromSha,ToSha,CommitCount,PullRequestCount,BuiltByUserId,BuiltAt) VALUES(?,?,?,?,?,?,?,?,?,?,'rte',?)"
+check(db27, GM, True, "a manifest between two tags, linked to a release", ('gm1', 'default', 't1', 'gr1', 'v1.0.0', 'v1.1.0', SHA1, SHA3, 4, 1, NOW))
+check(db27, GM, True, "a rebuild is a new manifest", ('gm2', 'default', 't1', 'gr1', 'v1.0.0', 'v1.1.0', SHA1, SHA3, 4, 1, NOW))
+check(db27, GM, False, "a manifest from a tag to itself", ('gm3', 'default', 't1', 'gr1', 'v1.0.0', 'v1.0.0', SHA1, SHA1, 0, 0, NOW), expect="CHECK")
+check(db27, GM, False, "a manifest of a repository in another workspace", ('gm3', 'w2', 't1', 'gr1', 'v1.0.0', 'v1.1.0', SHA1, SHA3, 0, 0, NOW), expect="belongs to another workspace")
+db27.execute("INSERT INTO ReleaseTrains(Id,Title,TargetReleaseDate,CreatedAt,UpdatedAt,WorkspaceId) VALUES('t-eu','EU1','2026-10-30',?,?,'w2')", (NOW, NOW))
+check(db27, GM, False, "a manifest linked to a release in another workspace", ('gm3', 'default', 't-eu', 'gr1', 'v1.0.0', 'v1.1.0', SHA1, SHA3, 0, 0, NOW), expect="belongs to another workspace")
+check(db27, "UPDATE GitHubManifests SET PullRequestCount=9 WHERE Id='gm1'", False, "a manifest edited", expect="snapshot")
+check(db27, "DELETE FROM GitHubManifests WHERE Id='gm2'", False, "a manifest deleted", expect="never deleted")
+GMI = "INSERT INTO GitHubManifestItems(Id,ManifestId,WorkspaceId,Number,Title,AuthorLogin,MergedAt,MergeCommitSha) VALUES(?,?,?,?,?,'dev1',?,?)"
+check(db27, GMI, True, "a pull request in a manifest", ('mi1', 'gm1', 'default', 11, 'Add cart', NOW, SHA2))
+check(db27, GMI, False, "the same pull request twice in a manifest", ('mi2', 'gm1', 'default', 11, 'Add cart', NOW, SHA2), expect="UNIQUE")
+check(db27, GMI, False, "an item of a manifest in another workspace", ('mi2', 'gm1', 'w2', 12, 'x', NOW, SHA2), expect="belongs to another workspace")
+check(db27, "UPDATE GitHubManifestItems SET Title='Other' WHERE Id='mi1'", False, "a manifest item edited", expect="snapshot")
+check(db27, "DELETE FROM GitHubManifestItems WHERE Id='mi1'", False, "a manifest item deleted", expect="never deleted")
+check(db27, "UPDATE GitHubManifestItems SET ManifestId='gm2' WHERE Id='mi1'", False, "a manifest item moved to another manifest", expect="snapshot")
+# <<< UPGRADE 027 <<<
 
 print(f"\n{passed} passed, {failed} failed")
 sys.exit(1 if failed else 0)

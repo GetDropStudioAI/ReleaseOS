@@ -112,6 +112,15 @@ public static class ModelMap
         b.Entity<ScheduledReports>(e => { e.ToTable("ScheduledReports"); e.HasKey(e => e.Id);  });
         b.Entity<ScheduledReportRecipients>(e => { e.ToTable("ScheduledReportRecipients"); e.HasKey(e => e.Id);  });
         b.Entity<ScheduledReportSends>(e => { e.ToTable("ScheduledReportSends"); e.HasKey(e => e.Id);  });
+        b.Entity<ServiceNowWritebackSettings>(e => { e.ToTable("ServiceNowWritebackSettings"); e.HasKey(e => e.WorkspaceId);  });
+        b.Entity<ServiceNowChanges>(e => { e.ToTable("ServiceNowChanges"); e.HasKey(e => e.Id);  });
+        b.Entity<ServiceNowCabObservations>(e => { e.ToTable("ServiceNowCabObservations"); e.HasKey(e => e.Id);  });
+        b.Entity<GitHubInstallations>(e => { e.ToTable("GitHubInstallations"); e.HasKey(e => e.Id);  });
+        b.Entity<GitHubRepositories>(e => { e.ToTable("GitHubRepositories"); e.HasKey(e => e.Id);  });
+        b.Entity<GitHubPullRequests>(e => { e.ToTable("GitHubPullRequests"); e.HasKey(e => e.Id);  });
+        b.Entity<GitHubTags>(e => { e.ToTable("GitHubTags"); e.HasKey(e => e.Id);  });
+        b.Entity<GitHubManifests>(e => { e.ToTable("GitHubManifests"); e.HasKey(e => e.Id);  });
+        b.Entity<GitHubManifestItems>(e => { e.ToTable("GitHubManifestItems"); e.HasKey(e => e.Id);  });
 
         // Foreign keys (from REFERENCES): let EF order dependent inserts and deletes
         b.Entity<WorkspaceMembers>().HasOne<Workspaces>().WithMany().HasForeignKey(e => e.WorkspaceId).HasPrincipalKey(p => p.Id).OnDelete(DeleteBehavior.NoAction);
@@ -390,5 +399,33 @@ public static class ModelMap
         b.Entity<ScheduledReportSends>().HasOne<ScheduledReports>().WithMany().HasForeignKey(e => e.ScheduleId).HasPrincipalKey(p => p.Id).OnDelete(DeleteBehavior.NoAction);
         b.Entity<ScheduledReportSends>().HasOne<Users>().WithMany().HasForeignKey(e => e.OwnerUserId).HasPrincipalKey(p => p.Id).OnDelete(DeleteBehavior.NoAction);
         b.Entity<ScheduledReportSends>().HasOne<Users>().WithMany().HasForeignKey(e => e.RequestedByUserId).HasPrincipalKey(p => p.Id).OnDelete(DeleteBehavior.NoAction);
+        b.Entity<ServiceNowWritebackSettings>().HasOne<Workspaces>().WithMany().HasForeignKey(e => e.WorkspaceId).HasPrincipalKey(p => p.Id).OnDelete(DeleteBehavior.NoAction);
+        b.Entity<ServiceNowWritebackSettings>().HasOne<Users>().WithMany().HasForeignKey(e => e.EnabledByUserId).HasPrincipalKey(p => p.Id).OnDelete(DeleteBehavior.NoAction);
+        b.Entity<ServiceNowWritebackSettings>().HasOne<Users>().WithMany().HasForeignKey(e => e.LastChangedByUserId).HasPrincipalKey(p => p.Id).OnDelete(DeleteBehavior.NoAction);
+        b.Entity<ServiceNowChanges>().HasOne<Workspaces>().WithMany().HasForeignKey(e => e.WorkspaceId).HasPrincipalKey(p => p.Id).OnDelete(DeleteBehavior.NoAction);
+        b.Entity<ServiceNowChanges>().HasOne<ReleaseTrains>().WithMany().HasForeignKey(e => e.ReleaseTrainId).HasPrincipalKey(p => p.Id).OnDelete(DeleteBehavior.NoAction);
+        b.Entity<ServiceNowChanges>().HasOne<Users>().WithMany().HasForeignKey(e => e.RequestedByUserId).HasPrincipalKey(p => p.Id).OnDelete(DeleteBehavior.NoAction);
+        b.Entity<ServiceNowChanges>().HasOne<Users>().WithMany().HasForeignKey(e => e.ApprovedByUserId).HasPrincipalKey(p => p.Id).OnDelete(DeleteBehavior.NoAction);
+        b.Entity<ServiceNowChanges>().HasOne<Users>().WithMany().HasForeignKey(e => e.LastChangedByUserId).HasPrincipalKey(p => p.Id).OnDelete(DeleteBehavior.NoAction);
+        b.Entity<ServiceNowCabObservations>().HasOne<Workspaces>().WithMany().HasForeignKey(e => e.WorkspaceId).HasPrincipalKey(p => p.Id).OnDelete(DeleteBehavior.NoAction);
+        b.Entity<ServiceNowCabObservations>().HasOne<ReleaseTrains>().WithMany().HasForeignKey(e => e.ReleaseTrainId).HasPrincipalKey(p => p.Id).OnDelete(DeleteBehavior.NoAction);
+        b.Entity<ServiceNowCabObservations>().HasOne<StageGates>().WithMany().HasForeignKey(e => e.StageGateId).HasPrincipalKey(p => p.Id).OnDelete(DeleteBehavior.NoAction);
+        b.Entity<GitHubInstallations>().HasOne<Workspaces>().WithMany().HasForeignKey(e => e.WorkspaceId).HasPrincipalKey(p => p.Id).OnDelete(DeleteBehavior.NoAction);
+        b.Entity<GitHubInstallations>().HasOne<Users>().WithMany().HasForeignKey(e => e.CreatedByUserId).HasPrincipalKey(p => p.Id).OnDelete(DeleteBehavior.NoAction);
+        b.Entity<GitHubInstallations>().HasOne<Users>().WithMany().HasForeignKey(e => e.LastChangedByUserId).HasPrincipalKey(p => p.Id).OnDelete(DeleteBehavior.NoAction);
+        b.Entity<GitHubRepositories>().HasOne<Workspaces>().WithMany().HasForeignKey(e => e.WorkspaceId).HasPrincipalKey(p => p.Id).OnDelete(DeleteBehavior.NoAction);
+        b.Entity<GitHubRepositories>().HasOne<GitHubInstallations>().WithMany().HasForeignKey(e => e.InstallationRowId).HasPrincipalKey(p => p.Id).OnDelete(DeleteBehavior.NoAction);
+        b.Entity<GitHubRepositories>().HasOne<Users>().WithMany().HasForeignKey(e => e.CreatedByUserId).HasPrincipalKey(p => p.Id).OnDelete(DeleteBehavior.NoAction);
+        b.Entity<GitHubRepositories>().HasOne<Users>().WithMany().HasForeignKey(e => e.LastChangedByUserId).HasPrincipalKey(p => p.Id).OnDelete(DeleteBehavior.NoAction);
+        b.Entity<GitHubPullRequests>().HasOne<Workspaces>().WithMany().HasForeignKey(e => e.WorkspaceId).HasPrincipalKey(p => p.Id).OnDelete(DeleteBehavior.NoAction);
+        b.Entity<GitHubPullRequests>().HasOne<GitHubRepositories>().WithMany().HasForeignKey(e => e.RepositoryId).HasPrincipalKey(p => p.Id).OnDelete(DeleteBehavior.NoAction);
+        b.Entity<GitHubTags>().HasOne<Workspaces>().WithMany().HasForeignKey(e => e.WorkspaceId).HasPrincipalKey(p => p.Id).OnDelete(DeleteBehavior.NoAction);
+        b.Entity<GitHubTags>().HasOne<GitHubRepositories>().WithMany().HasForeignKey(e => e.RepositoryId).HasPrincipalKey(p => p.Id).OnDelete(DeleteBehavior.NoAction);
+        b.Entity<GitHubManifests>().HasOne<Workspaces>().WithMany().HasForeignKey(e => e.WorkspaceId).HasPrincipalKey(p => p.Id).OnDelete(DeleteBehavior.NoAction);
+        b.Entity<GitHubManifests>().HasOne<ReleaseTrains>().WithMany().HasForeignKey(e => e.ReleaseTrainId).HasPrincipalKey(p => p.Id).OnDelete(DeleteBehavior.NoAction);
+        b.Entity<GitHubManifests>().HasOne<GitHubRepositories>().WithMany().HasForeignKey(e => e.RepositoryId).HasPrincipalKey(p => p.Id).OnDelete(DeleteBehavior.NoAction);
+        b.Entity<GitHubManifests>().HasOne<Users>().WithMany().HasForeignKey(e => e.BuiltByUserId).HasPrincipalKey(p => p.Id).OnDelete(DeleteBehavior.NoAction);
+        b.Entity<GitHubManifestItems>().HasOne<GitHubManifests>().WithMany().HasForeignKey(e => e.ManifestId).HasPrincipalKey(p => p.Id).OnDelete(DeleteBehavior.NoAction);
+        b.Entity<GitHubManifestItems>().HasOne<Workspaces>().WithMany().HasForeignKey(e => e.WorkspaceId).HasPrincipalKey(p => p.Id).OnDelete(DeleteBehavior.NoAction);
     }
 }

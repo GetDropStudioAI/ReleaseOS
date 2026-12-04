@@ -1,5 +1,5 @@
 -- Upgrade 026 (REOS-169; D61, D64): ServiceNow write-back (the opt-in settings, the change-request ledger that is also the approval and retry queue, and CAB approval read back as append-only evidence for a gate).
--- From: migrations 20261203021339_Schema + 20261203021350_Triggers (after 023).
+-- From: migrations 20261203183156_Schema + 20261203183222_Triggers.
 -- To:   migrations 20261203232749_Schema + 20261203232813_Triggers.
 -- Run with the app stopped and after a backup (docs/RUNBOOK_OPERATIONS.md section 8):  sqlite3 releaseos.db < db/upgrades/026_servicenow_writeback.sql
 -- One transaction. Text below is verbatim from db/schema.sql (the three blocks delimited ">>> UPGRADE 026"). No existing table is rebuilt or changed:
@@ -8,7 +8,7 @@
 --  * New triggers: 13 (workspace boundary, a change request's identity is fixed, a closed one is final, approval when required, applied only after approved, an observation names a gate of its own release and is never changed, nothing applied while write-back is off). New indexes: 2.
 --    Nothing is created, sent or scheduled by the script.
 --
--- Written against the state after 023 (024 and 025 are not on main yet). The three places marked CHAIN 1-3 carry the previous pair as the guard and the regenerated pair as the result;
+-- Written against the state after 025. The three places marked CHAIN 1-3 carry the previous pair as the guard and the regenerated pair as the result;
 -- the coordinator re-chains this script when 024 and 025 merge first.
 
 PRAGMA foreign_keys=OFF;
@@ -17,7 +17,7 @@ BEGIN IMMEDIATE;
 -- Refuses to run twice or against the wrong database: the INSERT fails on the CHECK unless exactly the previous upgrade's migrations are recorded.
 CREATE TEMP TABLE _upgrade_guard (ok INTEGER CHECK (ok = 1));
 INSERT INTO _upgrade_guard SELECT (SELECT group_concat(MigrationId, ',') FROM (SELECT MigrationId FROM __EFMigrationsHistory ORDER BY MigrationId))
-    = '20261203021339_Schema,20261203021350_Triggers';   -- CHAIN 1
+    = '20261203183156_Schema,20261203183222_Triggers';   -- CHAIN 1
 DROP TABLE _upgrade_guard;
 -- >>> UPGRADE 026 (REOS-169, D61, D64): ServiceNow write-back. TABLES. Delimited so a merge with another session's block is a paste. >>>
 -- ReleaseOS creates, updates and closes a ServiceNow change request for a release only when a workspace's administrator has switched write-back on AND named the change model and type (there is no default model),
@@ -149,7 +149,7 @@ CREATE INDEX IX_ServiceNowCabObservations_Train ON ServiceNowCabObservations(Rel
 -- <<< UPGRADE 026 INDEXES <<<
 
 -- The app's startup migration must see the new migrations as applied.
-DELETE FROM __EFMigrationsHistory WHERE MigrationId IN ('20261203021339_Schema', '20261203021350_Triggers');   -- CHAIN 2
+DELETE FROM __EFMigrationsHistory WHERE MigrationId IN ('20261203183156_Schema', '20261203183222_Triggers');   -- CHAIN 2
 INSERT INTO __EFMigrationsHistory (MigrationId, ProductVersion) VALUES   -- CHAIN 3
     ('20261203232749_Schema', '10.0.12'),
     ('20261203232813_Triggers', '10.0.12');

@@ -209,6 +209,9 @@ public static class FieldLimits
         [typeof(ScheduledReportEndpoints.ScheduleBody)] = new() { ["Name"] = 100, ["ReportKey"] = 40, ["Section"] = 40, ["Format"] = Code, ["Frequency"] = Code, ["RunOn"] = 10, ["SendTime"] = 5, ["ZoneId"] = 64, ["Subject"] = 150 },   // REOS-217: the bounds the schema and ScheduledReportService check (the filters' own keys and values are checked there: 40 and 200)
         [typeof(ScheduledReportEndpoints.PauseBody)] = new() { ["Reason"] = 300 },
         [typeof(ScheduledReportEndpoints.RecipientBody)] = new() { ["UserId"] = Id, ["Address"] = 320 },
+        [typeof(GitHubEndpoints.KeyBody)] = new() { ["PrivateKey"] = 16384 },   // REOS-170: the bound GitHubAppService.SaveAppKeyAsync checks
+        [typeof(GitHubEndpoints.RepositoryBody)] = new() { ["InstallationId"] = Id, ["FullName"] = 140 },
+        [typeof(GitHubEndpoints.ManifestBody)] = new() { ["RepositoryId"] = Id, ["FromTag"] = 255, ["ToTag"] = 255 },
         [typeof(IngestDeployment)] = new()
         {
             ["ExternalId"] = ReleaseModelLimits.MaxExternalId, ["ServiceKey"] = ReleaseModelLimits.MaxServiceKey, ["Environment"] = ReleaseModelLimits.MaxEnvironmentName,

@@ -50,10 +50,10 @@ public class PdfExportTests
     }
 
     /// <summary>Train t1 with a change record, window, products, runbook (with rollback), blocker, a Go-with-conditions decision, a freeze override, a waiver request, two attachments and both gates certified.</summary>
-    internal static async Task<Env> Setup(string? licence = "Community")
+    internal static async Task<Env> Setup(string? licence = "Community", Action<Microsoft.Extensions.DependencyInjection.IServiceCollection>? configureServices = null)
     {
         Environment.SetEnvironmentVariable(Licence, licence);
-        var f = new ApiFactory();
+        var f = new ApiFactory { ConfigureServices = configureServices };
         var rte = await As(f, Roles.RTE, "rte@x.com");
         var rm = await As(f, Roles.ReleaseManager, "rm@x.com");
         var gov = await As(f, Roles.GovernanceOfficer, "gov@x.com");

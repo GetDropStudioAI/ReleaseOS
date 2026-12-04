@@ -326,6 +326,7 @@ api.MapWebhooks();   // REOS-164
 api.MapInboundWebhookAdmin();   // REOS-166
 api.MapJiraWriteback();   // REOS-168: Jira write-back settings, approval queue, OAuth 3LO
 api.MapServiceNowWriteback();   // REOS-169: ServiceNow write-back settings, change requests, approval queue, CAB approval as a gate input
+api.MapGitHub();   // REOS-170: the read-only GitHub App (installations, linked repositories, release manifests)
 app.MapInboundReceiver();   // REOS-166: anonymous on purpose, the signature is the credential
 api.MapEmail();   // REOS-167
 api.MapExecDigest();   // REOS-214: the executive weekly digest

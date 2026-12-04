@@ -197,6 +197,8 @@ check(t8.execute("SELECT ReleaseTypeId FROM ReleaseTrains WHERE Id = 'r2'").fetc
 # Upgrade 010 (REOS-117, RT2): existing releases stay out of versions and keep every column, the new table starts empty, the new rules are live
 t10 = baseline_db()
 for s in SCRIPTS:
+    if s.name.startswith("028_"):   # 028 adds a column to every root table: this check is about 010, so 028 is left out
+        continue
     if s.name.startswith("010_"):
         t10.execute("INSERT INTO ReleaseTypes (Id, Name, SortOrder, IsBeta) VALUES ('tyc', 'CERT', 20, 0), ('typ', 'Production', 40, 0)")
         t10.execute("UPDATE ReleaseTrains SET ReleaseTypeId = 'tyc' WHERE Id = 'r1'")
@@ -299,6 +301,8 @@ for sql, want, label in [
 # Upgrade 013 (REOS-162, REOS-163): the two new tables start empty and their rules are live; nothing else changes
 t13 = baseline_db()
 for s in SCRIPTS:
+    if s.name.startswith("028_"):   # 028 adds a column to every root table: this check is about 013, so 028 is left out
+        continue
     if s.name.startswith("013_"):
         before13 = {k: v for k, v in shape(t13).items()}
         rows13 = {t: t13.execute(f"SELECT COUNT(*) FROM {t}").fetchone()[0] for t in ("Users", "ReleaseTrains", "AuditEvents", "TrainTemplates")}
@@ -339,6 +343,8 @@ for sql, want, label in [
 # Upgrade 015 (REOS-164): the three webhook tables are new and EMPTY (nothing is posted anywhere), nothing else changes, and their rules are live
 t15 = baseline_db()
 for s in SCRIPTS:
+    if s.name.startswith("028_"):   # 028 adds a column to every root table: this check is about 015, so 028 is left out
+        continue
     if s.name.startswith("015_"):
         before15 = shape(t15)
         rows15 = {t: t15.execute(f"SELECT COUNT(*) FROM {t}").fetchone()[0] for t in ("Users", "ReleaseTrains", "AuditEvents", "SyncAlerts")}
@@ -787,6 +793,63 @@ for sql, want, label in [
     except sqlite3.DatabaseError as e:
         check(want is not None and want in str(e), label + f" ({e})")
 # <<< UPGRADE 027 <<<
+# >>> UPGRADE 028 (REOS-199): a populated database becomes ONE default tenant holding every workspace; no row changes meaning, every new rule is live >>>
+t28 = baseline_db()
+for s in SCRIPTS:
+    if s.name[:3] >= "028":
+        break
+    t28.executescript(s.read_text())
+t28.execute("INSERT INTO Workspaces (Id, Name, Slug, CreatedAt) VALUES ('w2', 'Payments EU', 'payments-eu', '2026-10-01T00:00:00Z')")
+t28.execute("INSERT INTO WorkspaceMembers (WorkspaceId, UserId, Role, AddedAt) VALUES ('w2', 'u1', 'RTE', '2026-10-01T00:00:00Z')")
+t28.execute("INSERT INTO ReleaseTrains (Id, Title, TargetReleaseDate, CreatedAt, UpdatedAt, WorkspaceId) VALUES ('rw2', 'EU R1', '2026-11-30', '2026-10-01T00:00:00Z', '2026-10-01T00:00:00Z', 'w2')")
+tables28 = [r[0] for r in t28.execute("SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%' AND name <> '__EFMigrationsHistory' ORDER BY name")]
+cols28 = {t: [c[1] for c in t28.execute(f"PRAGMA table_info({t})")] for t in tables28}
+before28 = {t: sorted(t28.execute(f"SELECT {', '.join(cols28[t])} FROM {t}").fetchall(), key=repr) for t in tables28}
+populated28 = sum(1 for t in tables28 if before28[t])
+for s in SCRIPTS:
+    if s.name.startswith("028_"):
+        t28.executescript(s.read_text())
+after28 = {t: sorted(t28.execute(f"SELECT {', '.join(cols28[t])} FROM {t}").fetchall(), key=repr) for t in tables28}
+check(after28 == before28 and populated28 >= 10, f"028: zero rows change meaning: every column of every row of {len(tables28)} tables is identical after the upgrade ({populated28} tables hold rows)")
+withcol = [t for t in tables28 if "TenantId" in [c[1] for c in t28.execute(f"PRAGMA table_info({t})")]]
+check(len(withcol) == 67 and "Workspaces" in withcol and "Users" in withcol and "ReleaseTrains" in withcol and "AuditEvents" in withcol, "028: TenantId is on Users, Workspaces and the 65 root tables, and nowhere else")
+check(all(t28.execute(f"SELECT count(*) = COALESCE(sum(TenantId = 'default'), 0) FROM {t}").fetchone()[0] for t in withcol), "028: every existing row is in the default tenant")
+check(t28.execute("SELECT Id, Name, Slug, Status FROM Tenants").fetchall() == [("default", "Default", "default", "Active")], "028: Tenants holds exactly the default tenant")
+check(t28.execute("SELECT Id, TenantId FROM Workspaces ORDER BY Id").fetchall() == [("default", "default"), ("w2", "default")], "028: every existing workspace, the second one included, is inside the default tenant")
+check(t28.execute("SELECT WorkspaceId, TenantId FROM ReleaseTrains WHERE Id = 'rw2'").fetchone() == ("w2", "default"), "028: a row of a non-default workspace keeps its workspace and takes the tenant")
+check(t28.execute("SELECT COUNT(*) FROM sqlite_master WHERE type='trigger'").fetchone()[0] == 292 + 132 and t28.execute("SELECT COUNT(*) FROM sqlite_master WHERE type='trigger' AND name LIKE 'trg_Tn_%'").fetchone() == (132,), "028: 132 tenant triggers are added and the 292 before are all still there")
+check(t28.execute("SELECT COUNT(*) FROM sqlite_master WHERE type='index' AND name IN ('IX_Workspaces_Tenant','IX_Users_Tenant')").fetchone() == (2,), "028: and two indexes")
+check(t28.execute("PRAGMA foreign_key_check").fetchall() == [] and t28.execute("PRAGMA integrity_check").fetchone()[0] == "ok", "028: foreign_key_check and integrity_check clean")
+t28.execute("PRAGMA foreign_keys=ON")
+t28.execute("INSERT INTO Tenants (Id, Name, Slug, CreatedAt) VALUES ('acme', 'Acme', 'acme', '2026-12-04T00:00:00Z')")
+t28.execute("INSERT INTO Workspaces (Id, Name, Slug, CreatedAt, TenantId) VALUES ('wa', 'Acme prod', 'acme-prod', '2026-12-04T00:00:00Z', 'acme')")
+for sql, want, label in [
+    ("INSERT INTO Teams (Id, Handle, Name, WorkspaceId, TenantId) VALUES ('ta', 'ops', 'Ops', 'wa', 'acme')", None, "028: a row of Acme's workspace stamped Acme is accepted"),
+    ("INSERT INTO Teams (Id, Handle, Name, WorkspaceId) VALUES ('tb', 'ops2', 'Ops', 'wa')", "must belong to the tenant of its workspace", "028: a row of Acme's workspace left in the default tenant is refused"),
+    ("INSERT INTO Teams (Id, Handle, Name, WorkspaceId, TenantId) VALUES ('tc', 'ops3', 'Ops', 'default', 'acme')", "must belong to the tenant of its workspace", "028: a default-workspace row stamped Acme is refused"),
+    ("UPDATE Teams SET TenantId = 'default' WHERE Id = 'ta'", "cannot move to another tenant", "028: a row never changes tenant"),
+    ("UPDATE Workspaces SET TenantId = 'acme' WHERE Id = 'w2'", "cannot move to another tenant", "028: a workspace never changes tenant"),
+    ("UPDATE Users SET TenantId = 'acme' WHERE Id = 'u1'", "cannot move to another tenant", "028: a person never changes tenant"),
+    ("INSERT INTO WorkspaceMembers (WorkspaceId, UserId, Role, AddedAt, TenantId) VALUES ('wa', 'u1', 'RTE', '2026-12-04T00:00:00Z', 'acme')", "own tenant", "028: a person of the default tenant is not a member of Acme's workspace"),
+    ("DELETE FROM Tenants WHERE Id = 'default'", "default tenant cannot be deleted", "028: the default tenant is kept"),
+    ("DELETE FROM Tenants WHERE Id = 'acme'", "FOREIGN KEY", "028: a tenant that holds workspaces cannot be deleted"),
+    ("INSERT INTO Tenants (Id, Name, Slug, CreatedAt) VALUES ('t3', 'X', 'Bad Slug', '2026-12-04T00:00:00Z')", "CHECK", "028: a tenant slug is a URL segment"),
+    ("INSERT INTO Teams (Id, Handle, Name, WorkspaceId, TenantId) VALUES ('td', 'ops4', 'Ops', 'wa', 'nobody')", "must belong to the tenant of its workspace", "028: an unknown tenant is refused before the foreign key"),
+]:
+    try:
+        t28.execute(sql)
+        check(want is None, label)
+    except sqlite3.DatabaseError as e:
+        check(want is not None and want in str(e), label + f" ({e})")
+# the audit rows written by triggers carry the train's tenant
+t28.execute("INSERT INTO Users (Id, Email, DisplayName, Role, TenantId) VALUES ('ua', 'a@acme.example', 'A', 'RTE', 'acme')")
+t28.execute("INSERT INTO WorkspaceMembers (WorkspaceId, UserId, Role, AddedAt, TenantId) VALUES ('wa', 'ua', 'RTE', '2026-12-04T00:00:00Z', 'acme')")
+t28.execute("INSERT INTO ReleaseTrains (Id, Title, TargetReleaseDate, CreatedAt, UpdatedAt, WorkspaceId, TenantId) VALUES ('ra', 'Acme R1', '2026-12-30', '2026-12-04T00:00:00Z', '2026-12-04T00:00:00Z', 'wa', 'acme')")
+t28.execute("INSERT INTO StageGates (Id, ReleaseTrainId, GateName, SequenceOrder, OffsetDays, DueOn, OwnerUserId, Status, CertifiedByUserId, CertifiedAt, LastChangedByUserId, LastChangedAt) VALUES ('ga', 'ra', 'Readiness', 1, 3, '2026-12-27', 'ua', 'Certified', 'ua', '2026-12-04T00:00:00Z', 'ua', '2026-12-04T00:00:00Z')")
+t28.execute("INSERT INTO ChecklistTasks (Id, StageGateId, TaskDescription, OwnerUserId, SequenceOrder, IsCompleted, LastChangedByUserId, LastChangedAt) VALUES ('ka', 'ga', 'x', 'ua', 1, 0, 'ua', '2026-12-04T00:00:01Z')")
+check(t28.execute("SELECT Action, WorkspaceId, TenantId FROM AuditEvents WHERE EntityId = 'ga' AND Action = 'Decertified'").fetchall() == [("Decertified", "wa", "acme")], "028: the audit row a trigger writes for Acme's workspace carries Acme's tenant")
+check(t28.execute("SELECT COUNT(*) FROM AuditEvents WHERE WorkspaceId = 'wa' AND TenantId <> 'acme'").fetchone() == (0,), "028: audit rows written by triggers for Acme's workspace are never stamped with another tenant")
+# <<< UPGRADE 028 <<<
 again = baseline_db()
 for s in SCRIPTS:
     again.executescript(s.read_text())

@@ -152,6 +152,10 @@ namespace ReleaseMgmt.Infrastructure.Migrations
                     b.Property<string>("SubjectType")
                         .HasColumnType("TEXT");
 
+                    b.Property<string>("TenantId")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
                     b.Property<int>("Version")
                         .HasColumnType("INTEGER");
 
@@ -166,6 +170,8 @@ namespace ReleaseMgmt.Infrastructure.Migrations
                     b.HasIndex("LastChangedByUserId");
 
                     b.HasIndex("RequestedByUserId");
+
+                    b.HasIndex("TenantId");
 
                     b.HasIndex("WorkspaceId");
 
@@ -221,6 +227,10 @@ namespace ReleaseMgmt.Infrastructure.Migrations
                     b.Property<int>("SoftCapPercent")
                         .HasColumnType("INTEGER");
 
+                    b.Property<string>("TenantId")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
                     b.Property<long>("UsedMicroUsd")
                         .HasColumnType("INTEGER");
 
@@ -232,6 +242,8 @@ namespace ReleaseMgmt.Infrastructure.Migrations
                         .HasColumnType("TEXT");
 
                     b.HasKey("Id");
+
+                    b.HasIndex("TenantId");
 
                     b.HasIndex("WorkspaceId");
 
@@ -269,6 +281,10 @@ namespace ReleaseMgmt.Infrastructure.Migrations
                         .IsRequired()
                         .HasColumnType("TEXT");
 
+                    b.Property<string>("TenantId")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
                     b.Property<int>("Version")
                         .HasColumnType("INTEGER");
 
@@ -281,6 +297,8 @@ namespace ReleaseMgmt.Infrastructure.Migrations
                     b.HasIndex("GrantedByUserId");
 
                     b.HasIndex("PeriodId");
+
+                    b.HasIndex("TenantId");
 
                     b.HasIndex("WorkspaceId");
 
@@ -353,6 +371,10 @@ namespace ReleaseMgmt.Infrastructure.Migrations
                         .IsRequired()
                         .HasColumnType("TEXT");
 
+                    b.Property<string>("TenantId")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
                     b.Property<int>("Version")
                         .HasColumnType("INTEGER");
 
@@ -367,6 +389,8 @@ namespace ReleaseMgmt.Infrastructure.Migrations
                     b.HasIndex("PeriodId");
 
                     b.HasIndex("RequestedByUserId");
+
+                    b.HasIndex("TenantId");
 
                     b.HasIndex("WorkspaceId");
 
@@ -392,12 +416,18 @@ namespace ReleaseMgmt.Infrastructure.Migrations
                     b.Property<bool>("Paused")
                         .HasColumnType("INTEGER");
 
+                    b.Property<string>("TenantId")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
                     b.Property<int>("Version")
                         .HasColumnType("INTEGER");
 
                     b.HasKey("WorkspaceId");
 
                     b.HasIndex("LastChangedByUserId");
+
+                    b.HasIndex("TenantId");
 
                     b.ToTable("AiWorkspaceSettings", (string)null);
 
@@ -440,6 +470,10 @@ namespace ReleaseMgmt.Infrastructure.Migrations
                         .IsRequired()
                         .HasColumnType("TEXT");
 
+                    b.Property<string>("TenantId")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
                     b.Property<string>("TokenPrefix")
                         .IsRequired()
                         .HasColumnType("TEXT");
@@ -460,6 +494,8 @@ namespace ReleaseMgmt.Infrastructure.Migrations
                     b.HasIndex("OwnerUserId");
 
                     b.HasIndex("RevokedByUserId");
+
+                    b.HasIndex("TenantId");
 
                     b.HasIndex("WorkspaceId");
 
@@ -552,6 +588,10 @@ namespace ReleaseMgmt.Infrastructure.Migrations
                     b.Property<bool>("RequireOpenWindow")
                         .HasColumnType("INTEGER");
 
+                    b.Property<string>("TenantId")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
                     b.Property<int>("Version")
                         .HasColumnType("INTEGER");
 
@@ -562,6 +602,8 @@ namespace ReleaseMgmt.Infrastructure.Migrations
                     b.HasKey("Id");
 
                     b.HasIndex("LastChangedByUserId");
+
+                    b.HasIndex("TenantId");
 
                     b.HasIndex("WorkspaceId");
 
@@ -646,6 +688,10 @@ namespace ReleaseMgmt.Infrastructure.Migrations
                         .IsRequired()
                         .HasColumnType("TEXT");
 
+                    b.Property<string>("TenantId")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
                     b.Property<int>("Version")
                         .HasColumnType("INTEGER");
 
@@ -662,6 +708,8 @@ namespace ReleaseMgmt.Infrastructure.Migrations
                     b.HasIndex("ReleaseTrainId");
 
                     b.HasIndex("RequestedByUserId");
+
+                    b.HasIndex("TenantId");
 
                     b.HasIndex("WorkspaceId");
 
@@ -809,10 +857,16 @@ namespace ReleaseMgmt.Infrastructure.Migrations
                     b.Property<string>("ReleaseTrainId")
                         .HasColumnType("TEXT");
 
+                    b.Property<string>("TenantId")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
                     b.Property<string>("WorkspaceId")
                         .HasColumnType("TEXT");
 
                     b.HasKey("Id");
+
+                    b.HasIndex("TenantId");
 
                     b.ToTable("AuditEvents", (string)null);
 
@@ -1109,6 +1163,10 @@ namespace ReleaseMgmt.Infrastructure.Migrations
                         .IsRequired()
                         .HasColumnType("TEXT");
 
+                    b.Property<string>("TenantId")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
                     b.Property<int>("Version")
                         .HasColumnType("INTEGER");
 
@@ -1121,6 +1179,8 @@ namespace ReleaseMgmt.Infrastructure.Migrations
                     b.HasIndex("ChairUserId");
 
                     b.HasIndex("CreatedByUserId");
+
+                    b.HasIndex("TenantId");
 
                     b.HasIndex("WorkspaceId");
 
@@ -1176,6 +1236,10 @@ namespace ReleaseMgmt.Infrastructure.Migrations
                         .IsRequired()
                         .HasColumnType("TEXT");
 
+                    b.Property<string>("TenantId")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
                     b.Property<string>("Title")
                         .IsRequired()
                         .HasColumnType("TEXT");
@@ -1196,6 +1260,8 @@ namespace ReleaseMgmt.Infrastructure.Migrations
                     b.HasIndex("LastChangedByUserId");
 
                     b.HasIndex("SeriesId");
+
+                    b.HasIndex("TenantId");
 
                     b.HasIndex("WorkspaceId");
 
@@ -1239,6 +1305,10 @@ namespace ReleaseMgmt.Infrastructure.Migrations
                         .IsRequired()
                         .HasColumnType("TEXT");
 
+                    b.Property<string>("TenantId")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
                     b.Property<int>("Version")
                         .HasColumnType("INTEGER");
 
@@ -1251,6 +1321,8 @@ namespace ReleaseMgmt.Infrastructure.Migrations
                     b.HasIndex("LastChangedByUserId");
 
                     b.HasIndex("OwnerTeamId");
+
+                    b.HasIndex("TenantId");
 
                     b.HasIndex("WorkspaceId");
 
@@ -1370,6 +1442,10 @@ namespace ReleaseMgmt.Infrastructure.Migrations
                     b.Property<string>("SubmittedAt")
                         .HasColumnType("TEXT");
 
+                    b.Property<string>("TenantId")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
                     b.Property<string>("Title")
                         .IsRequired()
                         .HasColumnType("TEXT");
@@ -1394,6 +1470,8 @@ namespace ReleaseMgmt.Infrastructure.Migrations
                     b.HasIndex("ReleaseTrainId");
 
                     b.HasIndex("RequestedByUserId");
+
+                    b.HasIndex("TenantId");
 
                     b.HasIndex("WorkspaceId");
 
@@ -1493,6 +1571,10 @@ namespace ReleaseMgmt.Infrastructure.Migrations
                         .IsRequired()
                         .HasColumnType("TEXT");
 
+                    b.Property<string>("TenantId")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
                     b.Property<int>("Version")
                         .HasColumnType("INTEGER");
 
@@ -1505,6 +1587,8 @@ namespace ReleaseMgmt.Infrastructure.Migrations
                     b.HasIndex("CertEnvironmentId");
 
                     b.HasIndex("LastChangedByUserId");
+
+                    b.HasIndex("TenantId");
 
                     b.HasIndex("WorkspaceId");
 
@@ -1629,6 +1713,10 @@ namespace ReleaseMgmt.Infrastructure.Migrations
                         .IsRequired()
                         .HasColumnType("TEXT");
 
+                    b.Property<string>("TenantId")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
                     b.Property<int>("Version")
                         .HasColumnType("INTEGER");
 
@@ -1637,6 +1725,8 @@ namespace ReleaseMgmt.Infrastructure.Migrations
                         .HasColumnType("TEXT");
 
                     b.HasKey("Id");
+
+                    b.HasIndex("TenantId");
 
                     b.HasIndex("WorkspaceId");
 
@@ -1719,10 +1809,16 @@ namespace ReleaseMgmt.Infrastructure.Migrations
                     b.Property<string>("LastSuccessAt")
                         .HasColumnType("TEXT");
 
+                    b.Property<string>("TenantId")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
                     b.Property<int>("Version")
                         .HasColumnType("INTEGER");
 
                     b.HasKey("WorkspaceId", "SourceSystem");
+
+                    b.HasIndex("TenantId");
 
                     b.ToTable("ConnectorState", (string)null);
 
@@ -1772,6 +1868,10 @@ namespace ReleaseMgmt.Infrastructure.Migrations
                         .IsRequired()
                         .HasColumnType("TEXT");
 
+                    b.Property<string>("TenantId")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
                     b.Property<int>("Version")
                         .HasColumnType("INTEGER");
 
@@ -1786,6 +1886,8 @@ namespace ReleaseMgmt.Infrastructure.Migrations
                     b.HasIndex("DeploymentId");
 
                     b.HasIndex("RequestedByUserId");
+
+                    b.HasIndex("TenantId");
 
                     b.HasIndex("WorkspaceId");
 
@@ -1927,6 +2029,10 @@ namespace ReleaseMgmt.Infrastructure.Migrations
                         .IsRequired()
                         .HasColumnType("TEXT");
 
+                    b.Property<string>("TenantId")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
                     b.Property<double>("TrafficPercent")
                         .HasColumnType("REAL");
 
@@ -1952,6 +2058,8 @@ namespace ReleaseMgmt.Infrastructure.Migrations
                     b.HasIndex("ReleaseTrainId");
 
                     b.HasIndex("RunId");
+
+                    b.HasIndex("TenantId");
 
                     b.HasIndex("WorkspaceId");
 
@@ -2025,6 +2133,10 @@ namespace ReleaseMgmt.Infrastructure.Migrations
                         .IsRequired()
                         .HasColumnType("TEXT");
 
+                    b.Property<string>("TenantId")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
                     b.Property<string>("ToAddress")
                         .IsRequired()
                         .HasColumnType("TEXT");
@@ -2040,6 +2152,8 @@ namespace ReleaseMgmt.Infrastructure.Migrations
                         .HasColumnType("TEXT");
 
                     b.HasKey("Id");
+
+                    b.HasIndex("TenantId");
 
                     b.HasIndex("UserId");
 
@@ -2076,6 +2190,10 @@ namespace ReleaseMgmt.Infrastructure.Migrations
                     b.Property<string>("SourceMessageId")
                         .HasColumnType("TEXT");
 
+                    b.Property<string>("TenantId")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
                     b.Property<int>("Version")
                         .HasColumnType("INTEGER");
 
@@ -2086,6 +2204,8 @@ namespace ReleaseMgmt.Infrastructure.Migrations
                     b.HasKey("Id");
 
                     b.HasIndex("CreatedByUserId");
+
+                    b.HasIndex("TenantId");
 
                     b.HasIndex("WorkspaceId");
 
@@ -2150,6 +2270,10 @@ namespace ReleaseMgmt.Infrastructure.Migrations
                     b.Property<int>("SortOrder")
                         .HasColumnType("INTEGER");
 
+                    b.Property<string>("TenantId")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
                     b.Property<int>("ThresholdForSeconds")
                         .HasColumnType("INTEGER");
 
@@ -2165,6 +2289,8 @@ namespace ReleaseMgmt.Infrastructure.Migrations
                     b.HasIndex("ControlWebhookDestinationId");
 
                     b.HasIndex("LastChangedByUserId");
+
+                    b.HasIndex("TenantId");
 
                     b.HasIndex("WorkspaceId");
 
@@ -2189,6 +2315,10 @@ namespace ReleaseMgmt.Infrastructure.Migrations
                         .IsRequired()
                         .HasColumnType("TEXT");
 
+                    b.Property<string>("TenantId")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
                     b.Property<string>("UnsubscribedAt")
                         .HasColumnType("TEXT");
 
@@ -2205,6 +2335,8 @@ namespace ReleaseMgmt.Infrastructure.Migrations
                     b.HasKey("Id");
 
                     b.HasIndex("CreatedByUserId");
+
+                    b.HasIndex("TenantId");
 
                     b.HasIndex("UserId");
 
@@ -2280,6 +2412,10 @@ namespace ReleaseMgmt.Infrastructure.Migrations
                     b.Property<string>("Subject")
                         .HasColumnType("TEXT");
 
+                    b.Property<string>("TenantId")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
                     b.Property<int>("Version")
                         .HasColumnType("INTEGER");
 
@@ -2292,6 +2428,8 @@ namespace ReleaseMgmt.Infrastructure.Migrations
                     b.HasIndex("RequestedByUserId");
 
                     b.HasIndex("SenderUserId");
+
+                    b.HasIndex("TenantId");
 
                     b.HasIndex("WorkspaceId");
 
@@ -2333,6 +2471,10 @@ namespace ReleaseMgmt.Infrastructure.Migrations
                         .IsRequired()
                         .HasColumnType("TEXT");
 
+                    b.Property<string>("TenantId")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
                     b.Property<int>("Version")
                         .HasColumnType("INTEGER");
 
@@ -2348,6 +2490,8 @@ namespace ReleaseMgmt.Infrastructure.Migrations
                     b.HasIndex("LastChangedByUserId");
 
                     b.HasIndex("SenderUserId");
+
+                    b.HasIndex("TenantId");
 
                     b.ToTable("ExecDigestSettings", (string)null);
 
@@ -2395,6 +2539,10 @@ namespace ReleaseMgmt.Infrastructure.Migrations
                     b.Property<string>("StoragePath")
                         .HasColumnType("TEXT");
 
+                    b.Property<string>("TenantId")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
                     b.Property<int>("Version")
                         .HasColumnType("INTEGER");
 
@@ -2407,6 +2555,8 @@ namespace ReleaseMgmt.Infrastructure.Migrations
                     b.HasIndex("ReleaseTrainId");
 
                     b.HasIndex("RequestedByUserId");
+
+                    b.HasIndex("TenantId");
 
                     b.HasIndex("WorkspaceId");
 
@@ -2541,6 +2691,10 @@ namespace ReleaseMgmt.Infrastructure.Migrations
                         .IsRequired()
                         .HasColumnType("TEXT");
 
+                    b.Property<string>("TenantId")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
                     b.Property<int>("Version")
                         .HasColumnType("INTEGER");
 
@@ -2551,6 +2705,8 @@ namespace ReleaseMgmt.Infrastructure.Migrations
                     b.HasKey("Id");
 
                     b.HasIndex("CreatedByUserId");
+
+                    b.HasIndex("TenantId");
 
                     b.HasIndex("WorkspaceId");
 
@@ -2689,6 +2845,10 @@ namespace ReleaseMgmt.Infrastructure.Migrations
                         .IsRequired()
                         .HasColumnType("TEXT");
 
+                    b.Property<string>("TenantId")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
                     b.Property<int>("Version")
                         .HasColumnType("INTEGER");
 
@@ -2701,6 +2861,8 @@ namespace ReleaseMgmt.Infrastructure.Migrations
                     b.HasIndex("CreatedByUserId");
 
                     b.HasIndex("LastChangedByUserId");
+
+                    b.HasIndex("TenantId");
 
                     b.HasIndex("WorkspaceId");
 
@@ -2732,6 +2894,10 @@ namespace ReleaseMgmt.Infrastructure.Migrations
                     b.Property<int>("Number")
                         .HasColumnType("INTEGER");
 
+                    b.Property<string>("TenantId")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
                     b.Property<string>("Title")
                         .IsRequired()
                         .HasColumnType("TEXT");
@@ -2743,6 +2909,8 @@ namespace ReleaseMgmt.Infrastructure.Migrations
                     b.HasKey("Id");
 
                     b.HasIndex("ManifestId");
+
+                    b.HasIndex("TenantId");
 
                     b.HasIndex("WorkspaceId");
 
@@ -2786,6 +2954,10 @@ namespace ReleaseMgmt.Infrastructure.Migrations
                         .IsRequired()
                         .HasColumnType("TEXT");
 
+                    b.Property<string>("TenantId")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
                     b.Property<string>("ToSha")
                         .IsRequired()
                         .HasColumnType("TEXT");
@@ -2805,6 +2977,8 @@ namespace ReleaseMgmt.Infrastructure.Migrations
                     b.HasIndex("ReleaseTrainId");
 
                     b.HasIndex("RepositoryId");
+
+                    b.HasIndex("TenantId");
 
                     b.HasIndex("WorkspaceId");
 
@@ -2851,6 +3025,10 @@ namespace ReleaseMgmt.Infrastructure.Migrations
                         .IsRequired()
                         .HasColumnType("TEXT");
 
+                    b.Property<string>("TenantId")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
                     b.Property<string>("Title")
                         .IsRequired()
                         .HasColumnType("TEXT");
@@ -2862,6 +3040,8 @@ namespace ReleaseMgmt.Infrastructure.Migrations
                     b.HasKey("Id");
 
                     b.HasIndex("RepositoryId");
+
+                    b.HasIndex("TenantId");
 
                     b.HasIndex("WorkspaceId");
 
@@ -2904,6 +3084,10 @@ namespace ReleaseMgmt.Infrastructure.Migrations
                         .IsRequired()
                         .HasColumnType("TEXT");
 
+                    b.Property<string>("TenantId")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
                     b.Property<int>("Version")
                         .HasColumnType("INTEGER");
 
@@ -2918,6 +3102,8 @@ namespace ReleaseMgmt.Infrastructure.Migrations
                     b.HasIndex("InstallationRowId");
 
                     b.HasIndex("LastChangedByUserId");
+
+                    b.HasIndex("TenantId");
 
                     b.HasIndex("WorkspaceId");
 
@@ -2963,6 +3149,10 @@ namespace ReleaseMgmt.Infrastructure.Migrations
                         .IsRequired()
                         .HasColumnType("TEXT");
 
+                    b.Property<string>("TenantId")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
                     b.Property<string>("WorkspaceId")
                         .IsRequired()
                         .HasColumnType("TEXT");
@@ -2970,6 +3160,8 @@ namespace ReleaseMgmt.Infrastructure.Migrations
                     b.HasKey("Id");
 
                     b.HasIndex("RepositoryId");
+
+                    b.HasIndex("TenantId");
 
                     b.HasIndex("WorkspaceId");
 
@@ -3075,10 +3267,16 @@ namespace ReleaseMgmt.Infrastructure.Migrations
                         .IsRequired()
                         .HasColumnType("TEXT");
 
+                    b.Property<string>("TenantId")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
                     b.Property<int>("Version")
                         .HasColumnType("INTEGER");
 
                     b.HasKey("WorkspaceId", "Day");
+
+                    b.HasIndex("TenantId");
 
                     b.ToTable("Holidays", (string)null);
 
@@ -3097,6 +3295,10 @@ namespace ReleaseMgmt.Infrastructure.Migrations
                     b.Property<string>("RevokedAt")
                         .HasColumnType("TEXT");
 
+                    b.Property<string>("TenantId")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
                     b.Property<string>("TokenSha256")
                         .IsRequired()
                         .HasColumnType("TEXT");
@@ -3110,6 +3312,8 @@ namespace ReleaseMgmt.Infrastructure.Migrations
                         .HasColumnType("TEXT");
 
                     b.HasKey("Id");
+
+                    b.HasIndex("TenantId");
 
                     b.HasIndex("UserId");
 
@@ -3154,6 +3358,10 @@ namespace ReleaseMgmt.Infrastructure.Migrations
                     b.Property<int?>("StatusCode")
                         .HasColumnType("INTEGER");
 
+                    b.Property<string>("TenantId")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
                     b.Property<string>("WorkspaceId")
                         .IsRequired()
                         .HasColumnType("TEXT");
@@ -3161,6 +3369,8 @@ namespace ReleaseMgmt.Infrastructure.Migrations
                     b.HasKey("Id");
 
                     b.HasIndex("ApiTokenId");
+
+                    b.HasIndex("TenantId");
 
                     b.HasIndex("WorkspaceId");
 
@@ -3210,6 +3420,10 @@ namespace ReleaseMgmt.Infrastructure.Migrations
                         .IsRequired()
                         .HasColumnType("TEXT");
 
+                    b.Property<string>("TenantId")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
                     b.Property<string>("UploadedByUserId")
                         .IsRequired()
                         .HasColumnType("TEXT");
@@ -3224,6 +3438,8 @@ namespace ReleaseMgmt.Infrastructure.Migrations
                     b.HasKey("Id");
 
                     b.HasIndex("ReleaseTrainId");
+
+                    b.HasIndex("TenantId");
 
                     b.HasIndex("UploadedByUserId");
 
@@ -3287,6 +3503,10 @@ namespace ReleaseMgmt.Infrastructure.Migrations
                         .IsRequired()
                         .HasColumnType("TEXT");
 
+                    b.Property<string>("TenantId")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
                     b.Property<int>("Version")
                         .HasColumnType("INTEGER");
 
@@ -3297,6 +3517,8 @@ namespace ReleaseMgmt.Infrastructure.Migrations
                     b.HasKey("Id");
 
                     b.HasIndex("EndpointId");
+
+                    b.HasIndex("TenantId");
 
                     b.HasIndex("WorkspaceId");
 
@@ -3345,6 +3567,10 @@ namespace ReleaseMgmt.Infrastructure.Migrations
                         .IsRequired()
                         .HasColumnType("TEXT");
 
+                    b.Property<string>("TenantId")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
                     b.Property<int>("Version")
                         .HasColumnType("INTEGER");
 
@@ -3357,6 +3583,8 @@ namespace ReleaseMgmt.Infrastructure.Migrations
                     b.HasIndex("CreatedByUserId");
 
                     b.HasIndex("LastChangedByUserId");
+
+                    b.HasIndex("TenantId");
 
                     b.HasIndex("WorkspaceId");
 
@@ -3398,6 +3626,10 @@ namespace ReleaseMgmt.Infrastructure.Migrations
                     b.Property<string>("RevokedByUserId")
                         .HasColumnType("TEXT");
 
+                    b.Property<string>("TenantId")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
                     b.Property<int>("Version")
                         .HasColumnType("INTEGER");
 
@@ -3410,6 +3642,8 @@ namespace ReleaseMgmt.Infrastructure.Migrations
                     b.HasIndex("CreatedByUserId");
 
                     b.HasIndex("RevokedByUserId");
+
+                    b.HasIndex("TenantId");
 
                     b.HasIndex("WorkspaceId");
 
@@ -3438,6 +3672,10 @@ namespace ReleaseMgmt.Infrastructure.Migrations
                     b.Property<bool>("RequireApproval")
                         .HasColumnType("INTEGER");
 
+                    b.Property<string>("TenantId")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
                     b.Property<int>("Version")
                         .HasColumnType("INTEGER");
 
@@ -3458,6 +3696,8 @@ namespace ReleaseMgmt.Infrastructure.Migrations
                     b.HasIndex("EnabledByUserId");
 
                     b.HasIndex("LastChangedByUserId");
+
+                    b.HasIndex("TenantId");
 
                     b.ToTable("JiraWritebackSettings", (string)null);
 
@@ -3527,6 +3767,10 @@ namespace ReleaseMgmt.Infrastructure.Migrations
                         .IsRequired()
                         .HasColumnType("TEXT");
 
+                    b.Property<string>("TenantId")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
                     b.Property<int>("Version")
                         .HasColumnType("INTEGER");
 
@@ -3541,6 +3785,8 @@ namespace ReleaseMgmt.Infrastructure.Migrations
                     b.HasIndex("LastChangedByUserId");
 
                     b.HasIndex("ReleaseTrainId");
+
+                    b.HasIndex("TenantId");
 
                     b.HasIndex("WorkspaceId");
 
@@ -3630,11 +3876,17 @@ namespace ReleaseMgmt.Infrastructure.Migrations
                     b.Property<int>("Samples")
                         .HasColumnType("INTEGER");
 
+                    b.Property<string>("TenantId")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
                     b.Property<string>("WorkspaceId")
                         .IsRequired()
                         .HasColumnType("TEXT");
 
                     b.HasKey("DeploymentId", "Series", "BucketAt");
+
+                    b.HasIndex("TenantId");
 
                     b.HasIndex("WorkspaceId");
 
@@ -3677,6 +3929,10 @@ namespace ReleaseMgmt.Infrastructure.Migrations
                         .IsRequired()
                         .HasColumnType("TEXT");
 
+                    b.Property<string>("TenantId")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
                     b.Property<string>("WorkspaceId")
                         .IsRequired()
                         .HasColumnType("TEXT");
@@ -3684,6 +3940,8 @@ namespace ReleaseMgmt.Infrastructure.Migrations
                     b.HasKey("Id");
 
                     b.HasIndex("DeploymentId");
+
+                    b.HasIndex("TenantId");
 
                     b.HasIndex("WorkspaceId");
 
@@ -3784,6 +4042,10 @@ namespace ReleaseMgmt.Infrastructure.Migrations
                         .IsRequired()
                         .HasColumnType("TEXT");
 
+                    b.Property<string>("TenantId")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
                     b.Property<string>("UpdatedAt")
                         .IsRequired()
                         .HasColumnType("TEXT");
@@ -3800,6 +4062,8 @@ namespace ReleaseMgmt.Infrastructure.Migrations
                         .HasColumnType("TEXT");
 
                     b.HasKey("Id");
+
+                    b.HasIndex("TenantId");
 
                     b.HasIndex("UserId");
 
@@ -3841,6 +4105,10 @@ namespace ReleaseMgmt.Infrastructure.Migrations
                     b.Property<string>("ReadAt")
                         .HasColumnType("TEXT");
 
+                    b.Property<string>("TenantId")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
                     b.Property<string>("UserId")
                         .IsRequired()
                         .HasColumnType("TEXT");
@@ -3853,6 +4121,8 @@ namespace ReleaseMgmt.Infrastructure.Migrations
                         .HasColumnType("TEXT");
 
                     b.HasKey("Id");
+
+                    b.HasIndex("TenantId");
 
                     b.HasIndex("UserId");
 
@@ -4017,6 +4287,10 @@ namespace ReleaseMgmt.Infrastructure.Migrations
                         .IsRequired()
                         .HasColumnType("TEXT");
 
+                    b.Property<string>("TenantId")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
                     b.Property<int>("Version")
                         .HasColumnType("INTEGER");
 
@@ -4033,6 +4307,8 @@ namespace ReleaseMgmt.Infrastructure.Migrations
                     b.HasIndex("LastChangedByUserId");
 
                     b.HasIndex("ReleaseTrainId");
+
+                    b.HasIndex("TenantId");
 
                     b.HasIndex("WorkspaceId");
 
@@ -4131,6 +4407,10 @@ namespace ReleaseMgmt.Infrastructure.Migrations
                     b.Property<string>("TemplateId")
                         .HasColumnType("TEXT");
 
+                    b.Property<string>("TenantId")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
                     b.Property<string>("Title")
                         .IsRequired()
                         .HasColumnType("TEXT");
@@ -4170,6 +4450,8 @@ namespace ReleaseMgmt.Infrastructure.Migrations
 
                     b.HasIndex("TemplateId");
 
+                    b.HasIndex("TenantId");
+
                     b.HasIndex("WorkspaceId");
 
                     b.ToTable("ReleaseTrains", (string)null);
@@ -4198,6 +4480,10 @@ namespace ReleaseMgmt.Infrastructure.Migrations
                     b.Property<int>("SortOrder")
                         .HasColumnType("INTEGER");
 
+                    b.Property<string>("TenantId")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
                     b.Property<int>("Version")
                         .HasColumnType("INTEGER");
 
@@ -4208,6 +4494,8 @@ namespace ReleaseMgmt.Infrastructure.Migrations
                     b.HasKey("Id");
 
                     b.HasIndex("DefaultTemplateId");
+
+                    b.HasIndex("TenantId");
 
                     b.HasIndex("WorkspaceId");
 
@@ -4232,6 +4520,10 @@ namespace ReleaseMgmt.Infrastructure.Migrations
                         .IsRequired()
                         .HasColumnType("TEXT");
 
+                    b.Property<string>("TenantId")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
                     b.Property<int>("Version")
                         .HasColumnType("INTEGER");
 
@@ -4240,6 +4532,8 @@ namespace ReleaseMgmt.Infrastructure.Migrations
                         .HasColumnType("TEXT");
 
                     b.HasKey("Id");
+
+                    b.HasIndex("TenantId");
 
                     b.HasIndex("WorkspaceId");
 
@@ -4378,6 +4672,10 @@ namespace ReleaseMgmt.Infrastructure.Migrations
                         .IsRequired()
                         .HasColumnType("TEXT");
 
+                    b.Property<string>("TenantId")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
                     b.Property<string>("UnsubscribedAt")
                         .HasColumnType("TEXT");
 
@@ -4396,6 +4694,8 @@ namespace ReleaseMgmt.Infrastructure.Migrations
                     b.HasIndex("CreatedByUserId");
 
                     b.HasIndex("ScheduleId");
+
+                    b.HasIndex("TenantId");
 
                     b.HasIndex("UserId");
 
@@ -4495,6 +4795,10 @@ namespace ReleaseMgmt.Infrastructure.Migrations
                     b.Property<string>("Subject")
                         .HasColumnType("TEXT");
 
+                    b.Property<string>("TenantId")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
                     b.Property<int>("Version")
                         .HasColumnType("INTEGER");
 
@@ -4509,6 +4813,8 @@ namespace ReleaseMgmt.Infrastructure.Migrations
                     b.HasIndex("RequestedByUserId");
 
                     b.HasIndex("ScheduleId");
+
+                    b.HasIndex("TenantId");
 
                     b.HasIndex("WorkspaceId");
 
@@ -4593,6 +4899,10 @@ namespace ReleaseMgmt.Infrastructure.Migrations
                         .IsRequired()
                         .HasColumnType("TEXT");
 
+                    b.Property<string>("TenantId")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
                     b.Property<int>("Version")
                         .HasColumnType("INTEGER");
 
@@ -4614,6 +4924,8 @@ namespace ReleaseMgmt.Infrastructure.Migrations
                     b.HasIndex("LastChangedByUserId");
 
                     b.HasIndex("OwnerUserId");
+
+                    b.HasIndex("TenantId");
 
                     b.HasIndex("WorkspaceId");
 
@@ -4657,6 +4969,10 @@ namespace ReleaseMgmt.Infrastructure.Migrations
                     b.Property<string>("StageGateId")
                         .HasColumnType("TEXT");
 
+                    b.Property<string>("TenantId")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
                     b.Property<string>("WorkspaceId")
                         .IsRequired()
                         .HasColumnType("TEXT");
@@ -4666,6 +4982,8 @@ namespace ReleaseMgmt.Infrastructure.Migrations
                     b.HasIndex("ReleaseTrainId");
 
                     b.HasIndex("StageGateId");
+
+                    b.HasIndex("TenantId");
 
                     b.HasIndex("WorkspaceId");
 
@@ -4757,6 +5075,10 @@ namespace ReleaseMgmt.Infrastructure.Migrations
                     b.Property<string>("SysId")
                         .HasColumnType("TEXT");
 
+                    b.Property<string>("TenantId")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
                     b.Property<int>("Version")
                         .HasColumnType("INTEGER");
 
@@ -4773,6 +5095,8 @@ namespace ReleaseMgmt.Infrastructure.Migrations
                     b.HasIndex("ReleaseTrainId");
 
                     b.HasIndex("RequestedByUserId");
+
+                    b.HasIndex("TenantId");
 
                     b.HasIndex("WorkspaceId");
 
@@ -4813,6 +5137,10 @@ namespace ReleaseMgmt.Infrastructure.Migrations
                     b.Property<string>("StandardTemplateId")
                         .HasColumnType("TEXT");
 
+                    b.Property<string>("TenantId")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
                     b.Property<int>("Version")
                         .HasColumnType("INTEGER");
 
@@ -4824,6 +5152,8 @@ namespace ReleaseMgmt.Infrastructure.Migrations
                     b.HasIndex("EnabledByUserId");
 
                     b.HasIndex("LastChangedByUserId");
+
+                    b.HasIndex("TenantId");
 
                     b.ToTable("ServiceNowWritebackSettings", (string)null);
 
@@ -5037,6 +5367,10 @@ namespace ReleaseMgmt.Infrastructure.Migrations
                         .IsRequired()
                         .HasColumnType("TEXT");
 
+                    b.Property<string>("TenantId")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
                     b.Property<int>("Version")
                         .HasColumnType("INTEGER");
 
@@ -5048,6 +5382,8 @@ namespace ReleaseMgmt.Infrastructure.Migrations
                     b.HasIndex("ReleaseTrainId");
 
                     b.HasIndex("ResolvedByUserId");
+
+                    b.HasIndex("TenantId");
 
                     b.HasIndex("WorkspaceId");
 
@@ -5086,6 +5422,10 @@ namespace ReleaseMgmt.Infrastructure.Migrations
                         .IsRequired()
                         .HasColumnType("TEXT");
 
+                    b.Property<string>("TenantId")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
                     b.Property<int>("Version")
                         .HasColumnType("INTEGER");
 
@@ -5097,6 +5437,8 @@ namespace ReleaseMgmt.Infrastructure.Migrations
                         .HasColumnType("TEXT");
 
                     b.HasKey("Id");
+
+                    b.HasIndex("TenantId");
 
                     b.HasIndex("WebhookDestinationId");
 
@@ -5300,6 +5642,37 @@ namespace ReleaseMgmt.Infrastructure.Migrations
                     b.HasAnnotation("Sqlite:UseSqlReturningClause", false);
                 });
 
+            modelBuilder.Entity("ReleaseMgmt.Domain.Entities.Tenants", b =>
+                {
+                    b.Property<string>("Id")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("CreatedAt")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("Name")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("Slug")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("Status")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.Property<int>("Version")
+                        .HasColumnType("INTEGER");
+
+                    b.HasKey("Id");
+
+                    b.ToTable("Tenants", (string)null);
+
+                    b.HasAnnotation("Sqlite:UseSqlReturningClause", false);
+                });
+
             modelBuilder.Entity("ReleaseMgmt.Domain.Entities.ThresholdBreaches", b =>
                 {
                     b.Property<string>("Id")
@@ -5342,6 +5715,10 @@ namespace ReleaseMgmt.Infrastructure.Migrations
                         .IsRequired()
                         .HasColumnType("TEXT");
 
+                    b.Property<string>("TenantId")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
                     b.Property<double>("ThresholdValue")
                         .HasColumnType("REAL");
 
@@ -5355,6 +5732,8 @@ namespace ReleaseMgmt.Infrastructure.Migrations
                     b.HasKey("Id");
 
                     b.HasIndex("DeploymentId");
+
+                    b.HasIndex("TenantId");
 
                     b.HasIndex("WorkspaceId");
 
@@ -5479,6 +5858,10 @@ namespace ReleaseMgmt.Infrastructure.Migrations
                     b.Property<string>("SupersedesTemplateId")
                         .HasColumnType("TEXT");
 
+                    b.Property<string>("TenantId")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
                     b.Property<int>("Version")
                         .HasColumnType("INTEGER");
 
@@ -5498,6 +5881,8 @@ namespace ReleaseMgmt.Infrastructure.Migrations
                     b.HasIndex("LastEditedByUserId");
 
                     b.HasIndex("SupersedesTemplateId");
+
+                    b.HasIndex("TenantId");
 
                     b.HasIndex("WorkspaceId");
 
@@ -5566,10 +5951,16 @@ namespace ReleaseMgmt.Infrastructure.Migrations
                         .IsRequired()
                         .HasColumnType("TEXT");
 
+                    b.Property<string>("TenantId")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
                     b.Property<int>("Version")
                         .HasColumnType("INTEGER");
 
                     b.HasKey("Id");
+
+                    b.HasIndex("TenantId");
 
                     b.ToTable("Users", (string)null);
 
@@ -5632,6 +6023,10 @@ namespace ReleaseMgmt.Infrastructure.Migrations
                         .IsRequired()
                         .HasColumnType("TEXT");
 
+                    b.Property<string>("TenantId")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
                     b.Property<int>("Version")
                         .HasColumnType("INTEGER");
 
@@ -5644,6 +6039,8 @@ namespace ReleaseMgmt.Infrastructure.Migrations
                     b.HasIndex("ReplayOfDeliveryId");
 
                     b.HasIndex("SubscriptionId");
+
+                    b.HasIndex("TenantId");
 
                     b.HasIndex("WorkspaceId");
 
@@ -5677,6 +6074,10 @@ namespace ReleaseMgmt.Infrastructure.Migrations
                     b.Property<int?>("StatusCode")
                         .HasColumnType("INTEGER");
 
+                    b.Property<string>("TenantId")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
                     b.Property<string>("WorkspaceId")
                         .IsRequired()
                         .HasColumnType("TEXT");
@@ -5684,6 +6085,8 @@ namespace ReleaseMgmt.Infrastructure.Migrations
                     b.HasKey("Id");
 
                     b.HasIndex("DeliveryId");
+
+                    b.HasIndex("TenantId");
 
                     b.HasIndex("WorkspaceId");
 
@@ -5713,6 +6116,10 @@ namespace ReleaseMgmt.Infrastructure.Migrations
                         .IsRequired()
                         .HasColumnType("TEXT");
 
+                    b.Property<string>("TenantId")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
                     b.Property<string>("UrlHmac")
                         .IsRequired()
                         .HasColumnType("TEXT");
@@ -5725,6 +6132,8 @@ namespace ReleaseMgmt.Infrastructure.Migrations
                         .HasColumnType("TEXT");
 
                     b.HasKey("Id");
+
+                    b.HasIndex("TenantId");
 
                     b.HasIndex("WorkspaceId");
 
@@ -5778,6 +6187,10 @@ namespace ReleaseMgmt.Infrastructure.Migrations
                         .IsRequired()
                         .HasColumnType("TEXT");
 
+                    b.Property<string>("TenantId")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
                     b.Property<string>("UrlHmac")
                         .IsRequired()
                         .HasColumnType("TEXT");
@@ -5794,6 +6207,8 @@ namespace ReleaseMgmt.Infrastructure.Migrations
                     b.HasIndex("CreatedByUserId");
 
                     b.HasIndex("LastChangedByUserId");
+
+                    b.HasIndex("TenantId");
 
                     b.HasIndex("WorkspaceId");
 
@@ -5818,10 +6233,16 @@ namespace ReleaseMgmt.Infrastructure.Migrations
                         .IsRequired()
                         .HasColumnType("TEXT");
 
+                    b.Property<string>("TenantId")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
                     b.Property<int>("Version")
                         .HasColumnType("INTEGER");
 
                     b.HasKey("WorkspaceId", "UserId");
+
+                    b.HasIndex("TenantId");
 
                     b.HasIndex("UserId");
 
@@ -5857,6 +6278,10 @@ namespace ReleaseMgmt.Infrastructure.Migrations
                         .IsRequired()
                         .HasColumnType("TEXT");
 
+                    b.Property<string>("TenantId")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
                     b.Property<int>("Version")
                         .HasColumnType("INTEGER");
 
@@ -5865,6 +6290,8 @@ namespace ReleaseMgmt.Infrastructure.Migrations
                     b.HasIndex("EnabledByUserId");
 
                     b.HasIndex("LastChangedByUserId");
+
+                    b.HasIndex("TenantId");
 
                     b.ToTable("WorkspaceModules", (string)null);
 
@@ -5901,10 +6328,16 @@ namespace ReleaseMgmt.Infrastructure.Migrations
                         .IsRequired()
                         .HasColumnType("TEXT");
 
+                    b.Property<string>("TenantId")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
                     b.Property<int>("Version")
                         .HasColumnType("INTEGER");
 
                     b.HasKey("Id");
+
+                    b.HasIndex("TenantId");
 
                     b.ToTable("Workspaces", (string)null);
 
@@ -5937,6 +6370,12 @@ namespace ReleaseMgmt.Infrastructure.Migrations
                         .HasForeignKey("RequestedByUserId")
                         .OnDelete(DeleteBehavior.NoAction);
 
+                    b.HasOne("ReleaseMgmt.Domain.Entities.Tenants", null)
+                        .WithMany()
+                        .HasForeignKey("TenantId")
+                        .OnDelete(DeleteBehavior.NoAction)
+                        .IsRequired();
+
                     b.HasOne("ReleaseMgmt.Domain.Entities.Workspaces", null)
                         .WithMany()
                         .HasForeignKey("WorkspaceId")
@@ -5946,6 +6385,12 @@ namespace ReleaseMgmt.Infrastructure.Migrations
 
             modelBuilder.Entity("ReleaseMgmt.Domain.Entities.AiAllowancePeriods", b =>
                 {
+                    b.HasOne("ReleaseMgmt.Domain.Entities.Tenants", null)
+                        .WithMany()
+                        .HasForeignKey("TenantId")
+                        .OnDelete(DeleteBehavior.NoAction)
+                        .IsRequired();
+
                     b.HasOne("ReleaseMgmt.Domain.Entities.Workspaces", null)
                         .WithMany()
                         .HasForeignKey("WorkspaceId")
@@ -5963,6 +6408,12 @@ namespace ReleaseMgmt.Infrastructure.Migrations
                     b.HasOne("ReleaseMgmt.Domain.Entities.AiAllowancePeriods", null)
                         .WithMany()
                         .HasForeignKey("PeriodId")
+                        .OnDelete(DeleteBehavior.NoAction)
+                        .IsRequired();
+
+                    b.HasOne("ReleaseMgmt.Domain.Entities.Tenants", null)
+                        .WithMany()
+                        .HasForeignKey("TenantId")
                         .OnDelete(DeleteBehavior.NoAction)
                         .IsRequired();
 
@@ -5991,6 +6442,12 @@ namespace ReleaseMgmt.Infrastructure.Migrations
                         .HasForeignKey("RequestedByUserId")
                         .OnDelete(DeleteBehavior.NoAction);
 
+                    b.HasOne("ReleaseMgmt.Domain.Entities.Tenants", null)
+                        .WithMany()
+                        .HasForeignKey("TenantId")
+                        .OnDelete(DeleteBehavior.NoAction)
+                        .IsRequired();
+
                     b.HasOne("ReleaseMgmt.Domain.Entities.Workspaces", null)
                         .WithMany()
                         .HasForeignKey("WorkspaceId")
@@ -6004,6 +6461,12 @@ namespace ReleaseMgmt.Infrastructure.Migrations
                         .WithMany()
                         .HasForeignKey("LastChangedByUserId")
                         .OnDelete(DeleteBehavior.NoAction);
+
+                    b.HasOne("ReleaseMgmt.Domain.Entities.Tenants", null)
+                        .WithMany()
+                        .HasForeignKey("TenantId")
+                        .OnDelete(DeleteBehavior.NoAction)
+                        .IsRequired();
 
                     b.HasOne("ReleaseMgmt.Domain.Entities.Workspaces", null)
                         .WithMany()
@@ -6024,6 +6487,12 @@ namespace ReleaseMgmt.Infrastructure.Migrations
                         .WithMany()
                         .HasForeignKey("RevokedByUserId")
                         .OnDelete(DeleteBehavior.NoAction);
+
+                    b.HasOne("ReleaseMgmt.Domain.Entities.Tenants", null)
+                        .WithMany()
+                        .HasForeignKey("TenantId")
+                        .OnDelete(DeleteBehavior.NoAction)
+                        .IsRequired();
 
                     b.HasOne("ReleaseMgmt.Domain.Entities.Workspaces", null)
                         .WithMany()
@@ -6052,6 +6521,12 @@ namespace ReleaseMgmt.Infrastructure.Migrations
                         .WithMany()
                         .HasForeignKey("LastChangedByUserId")
                         .OnDelete(DeleteBehavior.NoAction);
+
+                    b.HasOne("ReleaseMgmt.Domain.Entities.Tenants", null)
+                        .WithMany()
+                        .HasForeignKey("TenantId")
+                        .OnDelete(DeleteBehavior.NoAction)
+                        .IsRequired();
 
                     b.HasOne("ReleaseMgmt.Domain.Entities.Workspaces", null)
                         .WithMany()
@@ -6094,6 +6569,12 @@ namespace ReleaseMgmt.Infrastructure.Migrations
                         .OnDelete(DeleteBehavior.NoAction)
                         .IsRequired();
 
+                    b.HasOne("ReleaseMgmt.Domain.Entities.Tenants", null)
+                        .WithMany()
+                        .HasForeignKey("TenantId")
+                        .OnDelete(DeleteBehavior.NoAction)
+                        .IsRequired();
+
                     b.HasOne("ReleaseMgmt.Domain.Entities.Workspaces", null)
                         .WithMany()
                         .HasForeignKey("WorkspaceId")
@@ -6112,6 +6593,15 @@ namespace ReleaseMgmt.Infrastructure.Migrations
                     b.HasOne("ReleaseMgmt.Domain.Entities.Users", null)
                         .WithMany()
                         .HasForeignKey("UploadedByUserId")
+                        .OnDelete(DeleteBehavior.NoAction)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("ReleaseMgmt.Domain.Entities.AuditEvents", b =>
+                {
+                    b.HasOne("ReleaseMgmt.Domain.Entities.Tenants", null)
+                        .WithMany()
+                        .HasForeignKey("TenantId")
                         .OnDelete(DeleteBehavior.NoAction)
                         .IsRequired();
                 });
@@ -6247,6 +6737,12 @@ namespace ReleaseMgmt.Infrastructure.Migrations
                         .OnDelete(DeleteBehavior.NoAction)
                         .IsRequired();
 
+                    b.HasOne("ReleaseMgmt.Domain.Entities.Tenants", null)
+                        .WithMany()
+                        .HasForeignKey("TenantId")
+                        .OnDelete(DeleteBehavior.NoAction)
+                        .IsRequired();
+
                     b.HasOne("ReleaseMgmt.Domain.Entities.Workspaces", null)
                         .WithMany()
                         .HasForeignKey("WorkspaceId")
@@ -6278,6 +6774,12 @@ namespace ReleaseMgmt.Infrastructure.Migrations
                         .HasForeignKey("SeriesId")
                         .OnDelete(DeleteBehavior.NoAction);
 
+                    b.HasOne("ReleaseMgmt.Domain.Entities.Tenants", null)
+                        .WithMany()
+                        .HasForeignKey("TenantId")
+                        .OnDelete(DeleteBehavior.NoAction)
+                        .IsRequired();
+
                     b.HasOne("ReleaseMgmt.Domain.Entities.Workspaces", null)
                         .WithMany()
                         .HasForeignKey("WorkspaceId")
@@ -6296,6 +6798,12 @@ namespace ReleaseMgmt.Infrastructure.Migrations
                         .WithMany()
                         .HasForeignKey("OwnerTeamId")
                         .OnDelete(DeleteBehavior.NoAction);
+
+                    b.HasOne("ReleaseMgmt.Domain.Entities.Tenants", null)
+                        .WithMany()
+                        .HasForeignKey("TenantId")
+                        .OnDelete(DeleteBehavior.NoAction)
+                        .IsRequired();
 
                     b.HasOne("ReleaseMgmt.Domain.Entities.Workspaces", null)
                         .WithMany()
@@ -6344,6 +6852,12 @@ namespace ReleaseMgmt.Infrastructure.Migrations
                     b.HasOne("ReleaseMgmt.Domain.Entities.Users", null)
                         .WithMany()
                         .HasForeignKey("RequestedByUserId")
+                        .OnDelete(DeleteBehavior.NoAction)
+                        .IsRequired();
+
+                    b.HasOne("ReleaseMgmt.Domain.Entities.Tenants", null)
+                        .WithMany()
+                        .HasForeignKey("TenantId")
                         .OnDelete(DeleteBehavior.NoAction)
                         .IsRequired();
 
@@ -6400,6 +6914,12 @@ namespace ReleaseMgmt.Infrastructure.Migrations
                         .HasForeignKey("LastChangedByUserId")
                         .OnDelete(DeleteBehavior.NoAction);
 
+                    b.HasOne("ReleaseMgmt.Domain.Entities.Tenants", null)
+                        .WithMany()
+                        .HasForeignKey("TenantId")
+                        .OnDelete(DeleteBehavior.NoAction)
+                        .IsRequired();
+
                     b.HasOne("ReleaseMgmt.Domain.Entities.Workspaces", null)
                         .WithMany()
                         .HasForeignKey("WorkspaceId")
@@ -6449,6 +6969,12 @@ namespace ReleaseMgmt.Infrastructure.Migrations
 
             modelBuilder.Entity("ReleaseMgmt.Domain.Entities.CommTemplateLibrary", b =>
                 {
+                    b.HasOne("ReleaseMgmt.Domain.Entities.Tenants", null)
+                        .WithMany()
+                        .HasForeignKey("TenantId")
+                        .OnDelete(DeleteBehavior.NoAction)
+                        .IsRequired();
+
                     b.HasOne("ReleaseMgmt.Domain.Entities.Workspaces", null)
                         .WithMany()
                         .HasForeignKey("WorkspaceId")
@@ -6477,6 +7003,12 @@ namespace ReleaseMgmt.Infrastructure.Migrations
 
             modelBuilder.Entity("ReleaseMgmt.Domain.Entities.ConnectorState", b =>
                 {
+                    b.HasOne("ReleaseMgmt.Domain.Entities.Tenants", null)
+                        .WithMany()
+                        .HasForeignKey("TenantId")
+                        .OnDelete(DeleteBehavior.NoAction)
+                        .IsRequired();
+
                     b.HasOne("ReleaseMgmt.Domain.Entities.Workspaces", null)
                         .WithMany()
                         .HasForeignKey("WorkspaceId")
@@ -6501,6 +7033,12 @@ namespace ReleaseMgmt.Infrastructure.Migrations
                         .WithMany()
                         .HasForeignKey("RequestedByUserId")
                         .OnDelete(DeleteBehavior.NoAction);
+
+                    b.HasOne("ReleaseMgmt.Domain.Entities.Tenants", null)
+                        .WithMany()
+                        .HasForeignKey("TenantId")
+                        .OnDelete(DeleteBehavior.NoAction)
+                        .IsRequired();
 
                     b.HasOne("ReleaseMgmt.Domain.Entities.Workspaces", null)
                         .WithMany()
@@ -6556,6 +7094,12 @@ namespace ReleaseMgmt.Infrastructure.Migrations
                         .HasForeignKey("RunId")
                         .OnDelete(DeleteBehavior.NoAction);
 
+                    b.HasOne("ReleaseMgmt.Domain.Entities.Tenants", null)
+                        .WithMany()
+                        .HasForeignKey("TenantId")
+                        .OnDelete(DeleteBehavior.NoAction)
+                        .IsRequired();
+
                     b.HasOne("ReleaseMgmt.Domain.Entities.Workspaces", null)
                         .WithMany()
                         .HasForeignKey("WorkspaceId")
@@ -6565,6 +7109,12 @@ namespace ReleaseMgmt.Infrastructure.Migrations
 
             modelBuilder.Entity("ReleaseMgmt.Domain.Entities.EmailOutbox", b =>
                 {
+                    b.HasOne("ReleaseMgmt.Domain.Entities.Tenants", null)
+                        .WithMany()
+                        .HasForeignKey("TenantId")
+                        .OnDelete(DeleteBehavior.NoAction)
+                        .IsRequired();
+
                     b.HasOne("ReleaseMgmt.Domain.Entities.Users", null)
                         .WithMany()
                         .HasForeignKey("UserId")
@@ -6583,6 +7133,12 @@ namespace ReleaseMgmt.Infrastructure.Migrations
                         .WithMany()
                         .HasForeignKey("CreatedByUserId")
                         .OnDelete(DeleteBehavior.NoAction);
+
+                    b.HasOne("ReleaseMgmt.Domain.Entities.Tenants", null)
+                        .WithMany()
+                        .HasForeignKey("TenantId")
+                        .OnDelete(DeleteBehavior.NoAction)
+                        .IsRequired();
 
                     b.HasOne("ReleaseMgmt.Domain.Entities.Workspaces", null)
                         .WithMany()
@@ -6603,6 +7159,12 @@ namespace ReleaseMgmt.Infrastructure.Migrations
                         .HasForeignKey("LastChangedByUserId")
                         .OnDelete(DeleteBehavior.NoAction);
 
+                    b.HasOne("ReleaseMgmt.Domain.Entities.Tenants", null)
+                        .WithMany()
+                        .HasForeignKey("TenantId")
+                        .OnDelete(DeleteBehavior.NoAction)
+                        .IsRequired();
+
                     b.HasOne("ReleaseMgmt.Domain.Entities.Workspaces", null)
                         .WithMany()
                         .HasForeignKey("WorkspaceId")
@@ -6615,6 +7177,12 @@ namespace ReleaseMgmt.Infrastructure.Migrations
                     b.HasOne("ReleaseMgmt.Domain.Entities.Users", null)
                         .WithMany()
                         .HasForeignKey("CreatedByUserId")
+                        .OnDelete(DeleteBehavior.NoAction)
+                        .IsRequired();
+
+                    b.HasOne("ReleaseMgmt.Domain.Entities.Tenants", null)
+                        .WithMany()
+                        .HasForeignKey("TenantId")
                         .OnDelete(DeleteBehavior.NoAction)
                         .IsRequired();
 
@@ -6643,6 +7211,12 @@ namespace ReleaseMgmt.Infrastructure.Migrations
                         .OnDelete(DeleteBehavior.NoAction)
                         .IsRequired();
 
+                    b.HasOne("ReleaseMgmt.Domain.Entities.Tenants", null)
+                        .WithMany()
+                        .HasForeignKey("TenantId")
+                        .OnDelete(DeleteBehavior.NoAction)
+                        .IsRequired();
+
                     b.HasOne("ReleaseMgmt.Domain.Entities.Workspaces", null)
                         .WithMany()
                         .HasForeignKey("WorkspaceId")
@@ -6663,6 +7237,12 @@ namespace ReleaseMgmt.Infrastructure.Migrations
                         .OnDelete(DeleteBehavior.NoAction)
                         .IsRequired();
 
+                    b.HasOne("ReleaseMgmt.Domain.Entities.Tenants", null)
+                        .WithMany()
+                        .HasForeignKey("TenantId")
+                        .OnDelete(DeleteBehavior.NoAction)
+                        .IsRequired();
+
                     b.HasOne("ReleaseMgmt.Domain.Entities.Workspaces", null)
                         .WithMany()
                         .HasForeignKey("WorkspaceId")
@@ -6680,6 +7260,12 @@ namespace ReleaseMgmt.Infrastructure.Migrations
                     b.HasOne("ReleaseMgmt.Domain.Entities.Users", null)
                         .WithMany()
                         .HasForeignKey("RequestedByUserId")
+                        .OnDelete(DeleteBehavior.NoAction)
+                        .IsRequired();
+
+                    b.HasOne("ReleaseMgmt.Domain.Entities.Tenants", null)
+                        .WithMany()
+                        .HasForeignKey("TenantId")
                         .OnDelete(DeleteBehavior.NoAction)
                         .IsRequired();
 
@@ -6731,6 +7317,12 @@ namespace ReleaseMgmt.Infrastructure.Migrations
                     b.HasOne("ReleaseMgmt.Domain.Entities.Users", null)
                         .WithMany()
                         .HasForeignKey("CreatedByUserId")
+                        .OnDelete(DeleteBehavior.NoAction)
+                        .IsRequired();
+
+                    b.HasOne("ReleaseMgmt.Domain.Entities.Tenants", null)
+                        .WithMany()
+                        .HasForeignKey("TenantId")
                         .OnDelete(DeleteBehavior.NoAction)
                         .IsRequired();
 
@@ -6793,6 +7385,12 @@ namespace ReleaseMgmt.Infrastructure.Migrations
                         .HasForeignKey("LastChangedByUserId")
                         .OnDelete(DeleteBehavior.NoAction);
 
+                    b.HasOne("ReleaseMgmt.Domain.Entities.Tenants", null)
+                        .WithMany()
+                        .HasForeignKey("TenantId")
+                        .OnDelete(DeleteBehavior.NoAction)
+                        .IsRequired();
+
                     b.HasOne("ReleaseMgmt.Domain.Entities.Workspaces", null)
                         .WithMany()
                         .HasForeignKey("WorkspaceId")
@@ -6805,6 +7403,12 @@ namespace ReleaseMgmt.Infrastructure.Migrations
                     b.HasOne("ReleaseMgmt.Domain.Entities.GitHubManifests", null)
                         .WithMany()
                         .HasForeignKey("ManifestId")
+                        .OnDelete(DeleteBehavior.NoAction)
+                        .IsRequired();
+
+                    b.HasOne("ReleaseMgmt.Domain.Entities.Tenants", null)
+                        .WithMany()
+                        .HasForeignKey("TenantId")
                         .OnDelete(DeleteBehavior.NoAction)
                         .IsRequired();
 
@@ -6835,6 +7439,12 @@ namespace ReleaseMgmt.Infrastructure.Migrations
                         .OnDelete(DeleteBehavior.NoAction)
                         .IsRequired();
 
+                    b.HasOne("ReleaseMgmt.Domain.Entities.Tenants", null)
+                        .WithMany()
+                        .HasForeignKey("TenantId")
+                        .OnDelete(DeleteBehavior.NoAction)
+                        .IsRequired();
+
                     b.HasOne("ReleaseMgmt.Domain.Entities.Workspaces", null)
                         .WithMany()
                         .HasForeignKey("WorkspaceId")
@@ -6847,6 +7457,12 @@ namespace ReleaseMgmt.Infrastructure.Migrations
                     b.HasOne("ReleaseMgmt.Domain.Entities.GitHubRepositories", null)
                         .WithMany()
                         .HasForeignKey("RepositoryId")
+                        .OnDelete(DeleteBehavior.NoAction)
+                        .IsRequired();
+
+                    b.HasOne("ReleaseMgmt.Domain.Entities.Tenants", null)
+                        .WithMany()
+                        .HasForeignKey("TenantId")
                         .OnDelete(DeleteBehavior.NoAction)
                         .IsRequired();
 
@@ -6876,6 +7492,12 @@ namespace ReleaseMgmt.Infrastructure.Migrations
                         .HasForeignKey("LastChangedByUserId")
                         .OnDelete(DeleteBehavior.NoAction);
 
+                    b.HasOne("ReleaseMgmt.Domain.Entities.Tenants", null)
+                        .WithMany()
+                        .HasForeignKey("TenantId")
+                        .OnDelete(DeleteBehavior.NoAction)
+                        .IsRequired();
+
                     b.HasOne("ReleaseMgmt.Domain.Entities.Workspaces", null)
                         .WithMany()
                         .HasForeignKey("WorkspaceId")
@@ -6888,6 +7510,12 @@ namespace ReleaseMgmt.Infrastructure.Migrations
                     b.HasOne("ReleaseMgmt.Domain.Entities.GitHubRepositories", null)
                         .WithMany()
                         .HasForeignKey("RepositoryId")
+                        .OnDelete(DeleteBehavior.NoAction)
+                        .IsRequired();
+
+                    b.HasOne("ReleaseMgmt.Domain.Entities.Tenants", null)
+                        .WithMany()
+                        .HasForeignKey("TenantId")
                         .OnDelete(DeleteBehavior.NoAction)
                         .IsRequired();
 
@@ -6935,6 +7563,12 @@ namespace ReleaseMgmt.Infrastructure.Migrations
 
             modelBuilder.Entity("ReleaseMgmt.Domain.Entities.Holidays", b =>
                 {
+                    b.HasOne("ReleaseMgmt.Domain.Entities.Tenants", null)
+                        .WithMany()
+                        .HasForeignKey("TenantId")
+                        .OnDelete(DeleteBehavior.NoAction)
+                        .IsRequired();
+
                     b.HasOne("ReleaseMgmt.Domain.Entities.Workspaces", null)
                         .WithMany()
                         .HasForeignKey("WorkspaceId")
@@ -6944,6 +7578,12 @@ namespace ReleaseMgmt.Infrastructure.Migrations
 
             modelBuilder.Entity("ReleaseMgmt.Domain.Entities.IcsTokens", b =>
                 {
+                    b.HasOne("ReleaseMgmt.Domain.Entities.Tenants", null)
+                        .WithMany()
+                        .HasForeignKey("TenantId")
+                        .OnDelete(DeleteBehavior.NoAction)
+                        .IsRequired();
+
                     b.HasOne("ReleaseMgmt.Domain.Entities.Users", null)
                         .WithMany()
                         .HasForeignKey("UserId")
@@ -6965,6 +7605,12 @@ namespace ReleaseMgmt.Infrastructure.Migrations
                         .OnDelete(DeleteBehavior.NoAction)
                         .IsRequired();
 
+                    b.HasOne("ReleaseMgmt.Domain.Entities.Tenants", null)
+                        .WithMany()
+                        .HasForeignKey("TenantId")
+                        .OnDelete(DeleteBehavior.NoAction)
+                        .IsRequired();
+
                     b.HasOne("ReleaseMgmt.Domain.Entities.Workspaces", null)
                         .WithMany()
                         .HasForeignKey("WorkspaceId")
@@ -6978,6 +7624,12 @@ namespace ReleaseMgmt.Infrastructure.Migrations
                         .WithMany()
                         .HasForeignKey("ReleaseTrainId")
                         .OnDelete(DeleteBehavior.NoAction);
+
+                    b.HasOne("ReleaseMgmt.Domain.Entities.Tenants", null)
+                        .WithMany()
+                        .HasForeignKey("TenantId")
+                        .OnDelete(DeleteBehavior.NoAction)
+                        .IsRequired();
 
                     b.HasOne("ReleaseMgmt.Domain.Entities.Users", null)
                         .WithMany()
@@ -6997,6 +7649,12 @@ namespace ReleaseMgmt.Infrastructure.Migrations
                     b.HasOne("ReleaseMgmt.Domain.Entities.InboundWebhookEndpoints", null)
                         .WithMany()
                         .HasForeignKey("EndpointId")
+                        .OnDelete(DeleteBehavior.NoAction)
+                        .IsRequired();
+
+                    b.HasOne("ReleaseMgmt.Domain.Entities.Tenants", null)
+                        .WithMany()
+                        .HasForeignKey("TenantId")
                         .OnDelete(DeleteBehavior.NoAction)
                         .IsRequired();
 
@@ -7020,6 +7678,12 @@ namespace ReleaseMgmt.Infrastructure.Migrations
                         .HasForeignKey("LastChangedByUserId")
                         .OnDelete(DeleteBehavior.NoAction);
 
+                    b.HasOne("ReleaseMgmt.Domain.Entities.Tenants", null)
+                        .WithMany()
+                        .HasForeignKey("TenantId")
+                        .OnDelete(DeleteBehavior.NoAction)
+                        .IsRequired();
+
                     b.HasOne("ReleaseMgmt.Domain.Entities.Workspaces", null)
                         .WithMany()
                         .HasForeignKey("WorkspaceId")
@@ -7039,6 +7703,12 @@ namespace ReleaseMgmt.Infrastructure.Migrations
                         .HasForeignKey("RevokedByUserId")
                         .OnDelete(DeleteBehavior.NoAction);
 
+                    b.HasOne("ReleaseMgmt.Domain.Entities.Tenants", null)
+                        .WithMany()
+                        .HasForeignKey("TenantId")
+                        .OnDelete(DeleteBehavior.NoAction)
+                        .IsRequired();
+
                     b.HasOne("ReleaseMgmt.Domain.Entities.Workspaces", null)
                         .WithMany()
                         .HasForeignKey("WorkspaceId")
@@ -7057,6 +7727,12 @@ namespace ReleaseMgmt.Infrastructure.Migrations
                         .WithMany()
                         .HasForeignKey("LastChangedByUserId")
                         .OnDelete(DeleteBehavior.NoAction);
+
+                    b.HasOne("ReleaseMgmt.Domain.Entities.Tenants", null)
+                        .WithMany()
+                        .HasForeignKey("TenantId")
+                        .OnDelete(DeleteBehavior.NoAction)
+                        .IsRequired();
 
                     b.HasOne("ReleaseMgmt.Domain.Entities.Workspaces", null)
                         .WithMany()
@@ -7080,6 +7756,12 @@ namespace ReleaseMgmt.Infrastructure.Migrations
                     b.HasOne("ReleaseMgmt.Domain.Entities.ReleaseTrains", null)
                         .WithMany()
                         .HasForeignKey("ReleaseTrainId")
+                        .OnDelete(DeleteBehavior.NoAction)
+                        .IsRequired();
+
+                    b.HasOne("ReleaseMgmt.Domain.Entities.Tenants", null)
+                        .WithMany()
+                        .HasForeignKey("TenantId")
                         .OnDelete(DeleteBehavior.NoAction)
                         .IsRequired();
 
@@ -7107,6 +7789,12 @@ namespace ReleaseMgmt.Infrastructure.Migrations
                         .OnDelete(DeleteBehavior.NoAction)
                         .IsRequired();
 
+                    b.HasOne("ReleaseMgmt.Domain.Entities.Tenants", null)
+                        .WithMany()
+                        .HasForeignKey("TenantId")
+                        .OnDelete(DeleteBehavior.NoAction)
+                        .IsRequired();
+
                     b.HasOne("ReleaseMgmt.Domain.Entities.Workspaces", null)
                         .WithMany()
                         .HasForeignKey("WorkspaceId")
@@ -7119,6 +7807,12 @@ namespace ReleaseMgmt.Infrastructure.Migrations
                     b.HasOne("ReleaseMgmt.Domain.Entities.Deployments", null)
                         .WithMany()
                         .HasForeignKey("DeploymentId")
+                        .OnDelete(DeleteBehavior.NoAction)
+                        .IsRequired();
+
+                    b.HasOne("ReleaseMgmt.Domain.Entities.Tenants", null)
+                        .WithMany()
+                        .HasForeignKey("TenantId")
                         .OnDelete(DeleteBehavior.NoAction)
                         .IsRequired();
 
@@ -7166,6 +7860,12 @@ namespace ReleaseMgmt.Infrastructure.Migrations
 
             modelBuilder.Entity("ReleaseMgmt.Domain.Entities.NotificationPreferences", b =>
                 {
+                    b.HasOne("ReleaseMgmt.Domain.Entities.Tenants", null)
+                        .WithMany()
+                        .HasForeignKey("TenantId")
+                        .OnDelete(DeleteBehavior.NoAction)
+                        .IsRequired();
+
                     b.HasOne("ReleaseMgmt.Domain.Entities.Users", null)
                         .WithMany()
                         .HasForeignKey("UserId")
@@ -7181,6 +7881,12 @@ namespace ReleaseMgmt.Infrastructure.Migrations
 
             modelBuilder.Entity("ReleaseMgmt.Domain.Entities.Notifications", b =>
                 {
+                    b.HasOne("ReleaseMgmt.Domain.Entities.Tenants", null)
+                        .WithMany()
+                        .HasForeignKey("TenantId")
+                        .OnDelete(DeleteBehavior.NoAction)
+                        .IsRequired();
+
                     b.HasOne("ReleaseMgmt.Domain.Entities.Users", null)
                         .WithMany()
                         .HasForeignKey("UserId")
@@ -7257,6 +7963,12 @@ namespace ReleaseMgmt.Infrastructure.Migrations
                         .OnDelete(DeleteBehavior.NoAction)
                         .IsRequired();
 
+                    b.HasOne("ReleaseMgmt.Domain.Entities.Tenants", null)
+                        .WithMany()
+                        .HasForeignKey("TenantId")
+                        .OnDelete(DeleteBehavior.NoAction)
+                        .IsRequired();
+
                     b.HasOne("ReleaseMgmt.Domain.Entities.Workspaces", null)
                         .WithMany()
                         .HasForeignKey("WorkspaceId")
@@ -7321,6 +8033,12 @@ namespace ReleaseMgmt.Infrastructure.Migrations
                         .HasForeignKey("TemplateId")
                         .OnDelete(DeleteBehavior.NoAction);
 
+                    b.HasOne("ReleaseMgmt.Domain.Entities.Tenants", null)
+                        .WithMany()
+                        .HasForeignKey("TenantId")
+                        .OnDelete(DeleteBehavior.NoAction)
+                        .IsRequired();
+
                     b.HasOne("ReleaseMgmt.Domain.Entities.Workspaces", null)
                         .WithMany()
                         .HasForeignKey("WorkspaceId")
@@ -7335,6 +8053,12 @@ namespace ReleaseMgmt.Infrastructure.Migrations
                         .HasForeignKey("DefaultTemplateId")
                         .OnDelete(DeleteBehavior.NoAction);
 
+                    b.HasOne("ReleaseMgmt.Domain.Entities.Tenants", null)
+                        .WithMany()
+                        .HasForeignKey("TenantId")
+                        .OnDelete(DeleteBehavior.NoAction)
+                        .IsRequired();
+
                     b.HasOne("ReleaseMgmt.Domain.Entities.Workspaces", null)
                         .WithMany()
                         .HasForeignKey("WorkspaceId")
@@ -7344,6 +8068,12 @@ namespace ReleaseMgmt.Infrastructure.Migrations
 
             modelBuilder.Entity("ReleaseMgmt.Domain.Entities.ReleaseVersions", b =>
                 {
+                    b.HasOne("ReleaseMgmt.Domain.Entities.Tenants", null)
+                        .WithMany()
+                        .HasForeignKey("TenantId")
+                        .OnDelete(DeleteBehavior.NoAction)
+                        .IsRequired();
+
                     b.HasOne("ReleaseMgmt.Domain.Entities.Workspaces", null)
                         .WithMany()
                         .HasForeignKey("WorkspaceId")
@@ -7409,6 +8139,12 @@ namespace ReleaseMgmt.Infrastructure.Migrations
                         .OnDelete(DeleteBehavior.NoAction)
                         .IsRequired();
 
+                    b.HasOne("ReleaseMgmt.Domain.Entities.Tenants", null)
+                        .WithMany()
+                        .HasForeignKey("TenantId")
+                        .OnDelete(DeleteBehavior.NoAction)
+                        .IsRequired();
+
                     b.HasOne("ReleaseMgmt.Domain.Entities.Users", null)
                         .WithMany()
                         .HasForeignKey("UserId")
@@ -7440,6 +8176,12 @@ namespace ReleaseMgmt.Infrastructure.Migrations
                         .OnDelete(DeleteBehavior.NoAction)
                         .IsRequired();
 
+                    b.HasOne("ReleaseMgmt.Domain.Entities.Tenants", null)
+                        .WithMany()
+                        .HasForeignKey("TenantId")
+                        .OnDelete(DeleteBehavior.NoAction)
+                        .IsRequired();
+
                     b.HasOne("ReleaseMgmt.Domain.Entities.Workspaces", null)
                         .WithMany()
                         .HasForeignKey("WorkspaceId")
@@ -7466,6 +8208,12 @@ namespace ReleaseMgmt.Infrastructure.Migrations
                         .OnDelete(DeleteBehavior.NoAction)
                         .IsRequired();
 
+                    b.HasOne("ReleaseMgmt.Domain.Entities.Tenants", null)
+                        .WithMany()
+                        .HasForeignKey("TenantId")
+                        .OnDelete(DeleteBehavior.NoAction)
+                        .IsRequired();
+
                     b.HasOne("ReleaseMgmt.Domain.Entities.Workspaces", null)
                         .WithMany()
                         .HasForeignKey("WorkspaceId")
@@ -7485,6 +8233,12 @@ namespace ReleaseMgmt.Infrastructure.Migrations
                         .WithMany()
                         .HasForeignKey("StageGateId")
                         .OnDelete(DeleteBehavior.NoAction);
+
+                    b.HasOne("ReleaseMgmt.Domain.Entities.Tenants", null)
+                        .WithMany()
+                        .HasForeignKey("TenantId")
+                        .OnDelete(DeleteBehavior.NoAction)
+                        .IsRequired();
 
                     b.HasOne("ReleaseMgmt.Domain.Entities.Workspaces", null)
                         .WithMany()
@@ -7516,6 +8270,12 @@ namespace ReleaseMgmt.Infrastructure.Migrations
                         .HasForeignKey("RequestedByUserId")
                         .OnDelete(DeleteBehavior.NoAction);
 
+                    b.HasOne("ReleaseMgmt.Domain.Entities.Tenants", null)
+                        .WithMany()
+                        .HasForeignKey("TenantId")
+                        .OnDelete(DeleteBehavior.NoAction)
+                        .IsRequired();
+
                     b.HasOne("ReleaseMgmt.Domain.Entities.Workspaces", null)
                         .WithMany()
                         .HasForeignKey("WorkspaceId")
@@ -7534,6 +8294,12 @@ namespace ReleaseMgmt.Infrastructure.Migrations
                         .WithMany()
                         .HasForeignKey("LastChangedByUserId")
                         .OnDelete(DeleteBehavior.NoAction);
+
+                    b.HasOne("ReleaseMgmt.Domain.Entities.Tenants", null)
+                        .WithMany()
+                        .HasForeignKey("TenantId")
+                        .OnDelete(DeleteBehavior.NoAction)
+                        .IsRequired();
 
                     b.HasOne("ReleaseMgmt.Domain.Entities.Workspaces", null)
                         .WithMany()
@@ -7626,6 +8392,12 @@ namespace ReleaseMgmt.Infrastructure.Migrations
                         .HasForeignKey("ResolvedByUserId")
                         .OnDelete(DeleteBehavior.NoAction);
 
+                    b.HasOne("ReleaseMgmt.Domain.Entities.Tenants", null)
+                        .WithMany()
+                        .HasForeignKey("TenantId")
+                        .OnDelete(DeleteBehavior.NoAction)
+                        .IsRequired();
+
                     b.HasOne("ReleaseMgmt.Domain.Entities.Workspaces", null)
                         .WithMany()
                         .HasForeignKey("WorkspaceId")
@@ -7649,6 +8421,12 @@ namespace ReleaseMgmt.Infrastructure.Migrations
 
             modelBuilder.Entity("ReleaseMgmt.Domain.Entities.Teams", b =>
                 {
+                    b.HasOne("ReleaseMgmt.Domain.Entities.Tenants", null)
+                        .WithMany()
+                        .HasForeignKey("TenantId")
+                        .OnDelete(DeleteBehavior.NoAction)
+                        .IsRequired();
+
                     b.HasOne("ReleaseMgmt.Domain.Entities.WebhookDestinations", null)
                         .WithMany()
                         .HasForeignKey("WebhookDestinationId")
@@ -7746,6 +8524,12 @@ namespace ReleaseMgmt.Infrastructure.Migrations
                         .OnDelete(DeleteBehavior.NoAction)
                         .IsRequired();
 
+                    b.HasOne("ReleaseMgmt.Domain.Entities.Tenants", null)
+                        .WithMany()
+                        .HasForeignKey("TenantId")
+                        .OnDelete(DeleteBehavior.NoAction)
+                        .IsRequired();
+
                     b.HasOne("ReleaseMgmt.Domain.Entities.Workspaces", null)
                         .WithMany()
                         .HasForeignKey("WorkspaceId")
@@ -7819,6 +8603,12 @@ namespace ReleaseMgmt.Infrastructure.Migrations
                         .HasForeignKey("SupersedesTemplateId")
                         .OnDelete(DeleteBehavior.NoAction);
 
+                    b.HasOne("ReleaseMgmt.Domain.Entities.Tenants", null)
+                        .WithMany()
+                        .HasForeignKey("TenantId")
+                        .OnDelete(DeleteBehavior.NoAction)
+                        .IsRequired();
+
                     b.HasOne("ReleaseMgmt.Domain.Entities.Workspaces", null)
                         .WithMany()
                         .HasForeignKey("WorkspaceId")
@@ -7840,6 +8630,15 @@ namespace ReleaseMgmt.Infrastructure.Migrations
                         .IsRequired();
                 });
 
+            modelBuilder.Entity("ReleaseMgmt.Domain.Entities.Users", b =>
+                {
+                    b.HasOne("ReleaseMgmt.Domain.Entities.Tenants", null)
+                        .WithMany()
+                        .HasForeignKey("TenantId")
+                        .OnDelete(DeleteBehavior.NoAction)
+                        .IsRequired();
+                });
+
             modelBuilder.Entity("ReleaseMgmt.Domain.Entities.WebhookDeliveries", b =>
                 {
                     b.HasOne("ReleaseMgmt.Domain.Entities.WebhookDeliveries", null)
@@ -7850,6 +8649,12 @@ namespace ReleaseMgmt.Infrastructure.Migrations
                     b.HasOne("ReleaseMgmt.Domain.Entities.WebhookSubscriptions", null)
                         .WithMany()
                         .HasForeignKey("SubscriptionId")
+                        .OnDelete(DeleteBehavior.NoAction)
+                        .IsRequired();
+
+                    b.HasOne("ReleaseMgmt.Domain.Entities.Tenants", null)
+                        .WithMany()
+                        .HasForeignKey("TenantId")
                         .OnDelete(DeleteBehavior.NoAction)
                         .IsRequired();
 
@@ -7868,6 +8673,12 @@ namespace ReleaseMgmt.Infrastructure.Migrations
                         .OnDelete(DeleteBehavior.NoAction)
                         .IsRequired();
 
+                    b.HasOne("ReleaseMgmt.Domain.Entities.Tenants", null)
+                        .WithMany()
+                        .HasForeignKey("TenantId")
+                        .OnDelete(DeleteBehavior.NoAction)
+                        .IsRequired();
+
                     b.HasOne("ReleaseMgmt.Domain.Entities.Workspaces", null)
                         .WithMany()
                         .HasForeignKey("WorkspaceId")
@@ -7877,6 +8688,12 @@ namespace ReleaseMgmt.Infrastructure.Migrations
 
             modelBuilder.Entity("ReleaseMgmt.Domain.Entities.WebhookDestinations", b =>
                 {
+                    b.HasOne("ReleaseMgmt.Domain.Entities.Tenants", null)
+                        .WithMany()
+                        .HasForeignKey("TenantId")
+                        .OnDelete(DeleteBehavior.NoAction)
+                        .IsRequired();
+
                     b.HasOne("ReleaseMgmt.Domain.Entities.Workspaces", null)
                         .WithMany()
                         .HasForeignKey("WorkspaceId")
@@ -7897,6 +8714,12 @@ namespace ReleaseMgmt.Infrastructure.Migrations
                         .HasForeignKey("LastChangedByUserId")
                         .OnDelete(DeleteBehavior.NoAction);
 
+                    b.HasOne("ReleaseMgmt.Domain.Entities.Tenants", null)
+                        .WithMany()
+                        .HasForeignKey("TenantId")
+                        .OnDelete(DeleteBehavior.NoAction)
+                        .IsRequired();
+
                     b.HasOne("ReleaseMgmt.Domain.Entities.Workspaces", null)
                         .WithMany()
                         .HasForeignKey("WorkspaceId")
@@ -7906,6 +8729,12 @@ namespace ReleaseMgmt.Infrastructure.Migrations
 
             modelBuilder.Entity("ReleaseMgmt.Domain.Entities.WorkspaceMembers", b =>
                 {
+                    b.HasOne("ReleaseMgmt.Domain.Entities.Tenants", null)
+                        .WithMany()
+                        .HasForeignKey("TenantId")
+                        .OnDelete(DeleteBehavior.NoAction)
+                        .IsRequired();
+
                     b.HasOne("ReleaseMgmt.Domain.Entities.Users", null)
                         .WithMany()
                         .HasForeignKey("UserId")
@@ -7931,9 +8760,24 @@ namespace ReleaseMgmt.Infrastructure.Migrations
                         .HasForeignKey("LastChangedByUserId")
                         .OnDelete(DeleteBehavior.NoAction);
 
+                    b.HasOne("ReleaseMgmt.Domain.Entities.Tenants", null)
+                        .WithMany()
+                        .HasForeignKey("TenantId")
+                        .OnDelete(DeleteBehavior.NoAction)
+                        .IsRequired();
+
                     b.HasOne("ReleaseMgmt.Domain.Entities.Workspaces", null)
                         .WithMany()
                         .HasForeignKey("WorkspaceId")
+                        .OnDelete(DeleteBehavior.NoAction)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("ReleaseMgmt.Domain.Entities.Workspaces", b =>
+                {
+                    b.HasOne("ReleaseMgmt.Domain.Entities.Tenants", null)
+                        .WithMany()
+                        .HasForeignKey("TenantId")
                         .OnDelete(DeleteBehavior.NoAction)
                         .IsRequired();
                 });

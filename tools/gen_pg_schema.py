@@ -25,6 +25,8 @@ Usage:
   python3 tools/gen_pg_schema.py --out FILE      # write it
   python3 tools/gen_pg_schema.py --report        # print the TODO list and statement counts
   python3 tools/gen_pg_schema.py --check         # exit 1 only if the schema CANNOT be produced (parse failure, count mismatch)
+  python3 tools/gen_pg_schema.py --rls           # print the row-level-security policies (REOS-199): tenant isolation, one policy per table family
+  python3 tools/gen_pg_schema.py --rls-report    # the same as a Markdown table (embedded in docs/TENANCY.md); --check-rls exits 1 if a table is unclassified
 Library use: generate(schema_text) -> Generated; translate_sql(sql, idents) for the oracle's per-case SQL.
 """
 import argparse, os, re, sys
@@ -626,12 +628,162 @@ def report(gen):
     return "\n".join(out)
 
 
+# --------------------------------------------------------------------------------------------------------- row-level security
+# REOS-199 (D45, D66). Tenant isolation on Postgres, generated from db/schema.sql and NEVER run against SQLite (SQLite has no row-level security: the app's query
+# filters and the trg_Tn_* triggers keep a tenant from crossing there). Three table families:
+#   tenant   Tenants: a tenant sees its own row only.
+#   direct   a table with a TenantId column (Users, Workspaces and every table with WorkspaceId): the row's TenantId must be the current tenant, and the workspace it names
+#            (and, for a membership, the person) must be visible, i.e. the tenant's own.
+#   child    no TenantId of its own: the row belongs to the tenant of its parent, so the policy asks whether the parent row is visible (the parent's own policy applies
+#            inside the subquery, so a chain of any depth ends at a direct table). CHILD_PARENT names the parent column and table of every child, as the EF query filters do.
+#   chain    AuditChainHeads: ChainId is a workspace id ('*' = host-wide rows, the default tenant's), so a head is visible when its workspace is.
+# A table that is none of these makes the generator fail: a new table must be classified here, never defaulted silently (CLAUDE.md: never pick a default silently).
+# Every policy is FORCEd, so the table's owner is held to it too; only a superuser or a role with BYPASSRLS (migrations, the sign-in lookup, background services that
+# declare themselves host-wide) passes. The tenant is the transaction's: set_config('app.tenant_id', <id>, true). With none set, app_tenant() raises (SQLSTATE RE002), so a
+# query that runs without a tenant fails instead of showing nothing.
+CHILD_PARENT = {
+    "TeamMembers": ("TeamId", "Teams"), "UserSessionState": ("UserId", "Users"), "SessionRevocations": ("UserId", "Users"),
+    "TemplateGates": ("TemplateId", "TrainTemplates"), "TemplateSteps": ("TemplateId", "TrainTemplates"), "TemplateTasks": ("TemplateId", "TrainTemplates"),
+    "TemplateMilestones": ("TemplateId", "TrainTemplates"), "TemplateCommSchedule": ("TemplateId", "TrainTemplates"),
+    "ChangeRecords": ("ReleaseTrainId", "ReleaseTrains"), "AffectedCIs": ("ReleaseTrainId", "ReleaseTrains"), "DeploymentWindows": ("ReleaseTrainId", "ReleaseTrains"),
+    "BundledProducts": ("ReleaseTrainId", "ReleaseTrains"), "StageGates": ("ReleaseTrainId", "ReleaseTrains"), "Attachments": ("ReleaseTrainId", "ReleaseTrains"),
+    "RunbookSteps": ("ReleaseTrainId", "ReleaseTrains"), "RunbookRuns": ("ReleaseTrainId", "ReleaseTrains"), "Blockers": ("ReleaseTrainId", "ReleaseTrains"),
+    "KnownIssues": ("ReleaseTrainId", "ReleaseTrains"), "GoNoGoDecisions": ("ReleaseTrainId", "ReleaseTrains"), "PostImplementationReviews": ("ReleaseTrainId", "ReleaseTrains"),
+    "FreezeOverrides": ("ReleaseTrainId", "ReleaseTrains"), "Baselines": ("ReleaseTrainId", "ReleaseTrains"), "ExternalLinks": ("ReleaseTrainId", "ReleaseTrains"),
+    "CommTemplates": ("ReleaseTrainId", "ReleaseTrains"), "CommSchedule": ("ReleaseTrainId", "ReleaseTrains"), "ParsePreviews": ("ReleaseTrainId", "ReleaseTrains"),
+    "TrainMilestones": ("ReleaseTrainId", "ReleaseTrains"), "TrainEnvironments": ("ReleaseTrainId", "ReleaseTrains"),
+    "MilestoneDependencies": ("MilestoneId", "TrainMilestones"), "MetricSnapshots": ("ExportJobId", "ExportJobs"),
+    "DeploymentEvents": ("DeploymentId", "Deployments"), "ApprovalPolicyRequirements": ("PolicyId", "ApprovalPolicies"), "ApprovalDecisions": ("ApprovalId", "Approvals"),
+    "GateTransitions": ("StageGateId", "StageGates"), "GateWaivers": ("StageGateId", "StageGates"), "ChecklistTasks": ("StageGateId", "StageGates"),
+    "StepDependencies": ("StepId", "RunbookSteps"), "StepExecutions": ("RunId", "RunbookRuns"), "GoNoGoConditions": ("DecisionId", "GoNoGoDecisions"),
+    "PirActions": ("PirId", "PostImplementationReviews"), "CommDispatches": ("CommTemplateId", "CommTemplates"),
+    "CabAgendaItems": ("MeetingId", "CabMeetings"), "CabAttendees": ("MeetingId", "CabMeetings"), "CabDecisions": ("ChangeRequestId", "ChangeRequests"),
+}
+
+RLS_PREAMBLE = """CREATE OR REPLACE FUNCTION app_tenant() RETURNS text LANGUAGE plpgsql STABLE AS $f$
+DECLARE t text := current_setting('app.tenant_id', true);
+BEGIN
+    IF t IS NULL OR t = '' THEN
+        RAISE EXCEPTION 'No tenant context: set app.tenant_id for this transaction (set_config(''app.tenant_id'', <tenant id>, true))' USING ERRCODE = 'RE002';
+    END IF;
+    RETURN t;
+END $f$"""
+
+
+def rls_plan(schema_text=None):
+    """[(table, family, parent_column_or_None, parent_table_or_None, policy_condition)] for every table of db/schema.sql, in schema order."""
+    import sqlite3
+    text = schema_text if schema_text is not None else open(SCHEMA, encoding="utf-8").read()
+    db = sqlite3.connect(":memory:")
+    db.executescript(text)
+    tables = [r[0] for r in db.execute("SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%' ORDER BY rowid")]
+    columns = {t: [c[1] for c in db.execute(f"PRAGMA table_info({t})")] for t in tables}
+    direct = {t for t in tables if "TenantId" in columns[t]}
+    plan, problems = [], []
+    for t in tables:
+        if t == "Tenants":
+            plan.append((t, "tenant", None, None, '"Id" = app_tenant()'))
+        elif t in direct:
+            cond = '"TenantId" = app_tenant()'
+            if "WorkspaceId" in columns[t] and t != "Workspaces":   # the workspace named must be visible too, i.e. the tenant's own (the trg_Tn_* trigger cannot see another tenant's workspace under RLS)
+                cond += ' AND ("WorkspaceId" IS NULL OR EXISTS (SELECT 1 FROM "Workspaces" w WHERE w."Id" = "' + t + '"."WorkspaceId"))'
+            if t == "WorkspaceMembers":                     # and so must the person
+                cond += ' AND EXISTS (SELECT 1 FROM "Users" u WHERE u."Id" = "WorkspaceMembers"."UserId")'
+            plan.append((t, "direct", None, None, cond))
+        elif t == "AuditChainHeads":
+            plan.append((t, "chain", "ChainId", "Workspaces",
+                         '("ChainId" = \'*\' AND app_tenant() = \'default\') OR EXISTS (SELECT 1 FROM "Workspaces" p WHERE p."Id" = "AuditChainHeads"."ChainId")'))
+        elif t in CHILD_PARENT:
+            col, parent = CHILD_PARENT[t]
+            if col not in columns[t]:
+                problems.append(f"{t}: parent column {col} is not a column")
+            elif parent not in tables:
+                problems.append(f"{t}: parent table {parent} does not exist")
+            else:
+                plan.append((t, "child", col, parent, f'EXISTS (SELECT 1 FROM "{parent}" p WHERE p."Id" = "{t}"."{col}")'))
+        else:
+            problems.append(f"{t}: not classified for row-level security (add it to CHILD_PARENT, or give it a TenantId)")
+    stale = sorted(set(CHILD_PARENT) - set(tables))
+    problems += [f"CHILD_PARENT names {s}, which is not a table" for s in stale]
+    # a child's parent must be visible: it is direct, or a child that resolves further up
+    kinds = {p[0]: p[1] for p in plan}
+    for t, fam, col, parent, _ in plan:
+        if fam == "child" and kinds.get(parent) not in ("direct", "child", "tenant"):
+            problems.append(f"{t}: parent {parent} is not itself covered")
+    if problems:
+        raise ValueError("; ".join(problems))
+    return plan
+
+
+def rls_statements(schema_text=None):
+    """The Postgres DDL for tenant isolation: the app_tenant() function, then per table ENABLE + FORCE ROW LEVEL SECURITY and one policy."""
+    out = [("function", "app_tenant", RLS_PREAMBLE)]
+    for t, fam, col, parent, cond in rls_plan(schema_text):
+        out.append(("rls", t, f'ALTER TABLE "{t}" ENABLE ROW LEVEL SECURITY'))
+        out.append(("rls", t, f'ALTER TABLE "{t}" FORCE ROW LEVEL SECURITY'))
+        # Tenants: a tenant reads its own row; only the host (a role that bypasses RLS) creates, renames or removes one
+        check = "false" if fam == "tenant" else cond
+        out.append(("policy", t, f'CREATE POLICY tenant_isolation ON "{t}" USING ({cond}) WITH CHECK ({check})'))
+    return out
+
+
+def rls_sql(schema_text=None):
+    return "\n".join(f"-- {k}: {n}\n{sql};\n" for k, n, sql in rls_statements(schema_text))
+
+
+def rls_report(schema_text=None):
+    rows = rls_plan(schema_text)
+    fam = {}
+    for t, f, *_ in rows:
+        fam.setdefault(f, []).append(t)
+    out = ["| Family | Tables | Policy (USING, and WITH CHECK the same) |", "|---|---|---|"]
+    desc = {"tenant": 'the row is the current tenant: `"Id" = app_tenant()`; writes only by the host',
+            "direct": '`"TenantId" = app_tenant()`, and for a table with `WorkspaceId` the workspace named is visible (the tenant\'s own); `WorkspaceMembers` also needs a visible person',
+            "child": "the parent row is visible: `EXISTS (SELECT 1 FROM <parent> p WHERE p.\"Id\" = <child>.\"<parent column>\")`",
+            "chain": "the chain is a visible workspace, or `'*'` (host-wide rows) for the default tenant"}
+    for f in ("tenant", "direct", "child", "chain"):
+        names = fam.get(f, [])
+        shown = ", ".join(f"`{t}`" for t in names) if f != "child" else ", ".join(f"`{t}` (via {c}->{p})" for t, ff, c, p, _ in rows if ff == "child")
+        out.append(f"| **{f}** ({len(names)}) | {shown} | {desc[f]} |")
+    return "\n".join(out)
+
+
 def main():
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     ap.add_argument("--out")
     ap.add_argument("--report", action="store_true")
     ap.add_argument("--check", action="store_true")
+    ap.add_argument("--rls", action="store_true")
+    ap.add_argument("--rls-report", action="store_true")
+    ap.add_argument("--check-rls", action="store_true")
+    ap.add_argument("--embed", metavar="FILE", help="rewrite the policy table between the RLS markers of FILE (docs/TENANCY.md)")
+    ap.add_argument("--check-embed", metavar="FILE", help="exit 1 if the policy table in FILE is stale")
     a = ap.parse_args()
+    if a.embed or a.check_embed:
+        path = a.embed or a.check_embed
+        text = open(path, encoding="utf-8").read()
+        m = re.search(r"(<!-- RLS-POLICIES:BEGIN[^>]*-->\n)(.*?)(\n<!-- RLS-POLICIES:END -->)", text, re.S)
+        if not m:
+            print(f"gen_pg_schema: {path} has no RLS-POLICIES markers", file=sys.stderr)
+            return 1
+        fresh = m.group(1) + rls_report() + m.group(3)
+        if a.check_embed:
+            if fresh != m.group(0):
+                print(f"gen_pg_schema: the policy table in {path} is stale: run python3 tools/gen_pg_schema.py --embed {path}", file=sys.stderr)
+                return 1
+            print("policy table is current")
+            return 0
+        open(path, "w", encoding="utf-8").write(text[:m.start()] + fresh + text[m.end():])
+        return 0
+    if a.rls or a.rls_report or a.check_rls:
+        try:
+            if a.rls: print(rls_sql())
+            elif a.rls_report: print(rls_report())
+            else: print(f"{len(rls_plan())} tables classified for row-level security")
+        except ValueError as e:
+            print(f"gen_pg_schema: row-level security: {e}", file=sys.stderr)
+            return 1
+        return 0
     try:
         gen = generate()
     except Exception as e:                                # a parse failure IS the drift signal

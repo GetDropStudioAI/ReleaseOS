@@ -28,10 +28,10 @@ public static class WorkspaceScope
     {
         var previous = Ambient.Value;
         Ambient.Value = null;
-        return new Exit(previous);
+        return new Exit(previous, TenantScope.HostWide());   // REOS-199: host-wide work has no tenant either, and says so
     }
 
-    private sealed class Exit(string? previous) : IDisposable
+    private sealed class Exit(string? previous, IDisposable? tenant = null) : IDisposable
     {
         private bool _done;
         public void Dispose()
@@ -39,6 +39,7 @@ public static class WorkspaceScope
             if (_done) return;
             _done = true;
             Ambient.Value = previous;
+            tenant?.Dispose();
         }
     }
 }

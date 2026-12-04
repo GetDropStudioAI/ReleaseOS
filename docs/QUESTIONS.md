@@ -2347,3 +2347,105 @@ The owner said never to wait on a question, so each call below was **built to th
 - **The Postgres wiring** (per-transaction `set_config`, the application and host roles, the sign-in lookup, running the app's own API suite on Postgres): Q-199f. The policies are generated and proven in `test_rls.py`; the EF app does not run on Postgres yet.
 - **The silo option** is designed in `docs/TENANCY.md`, not built.
 - **Per-tenant background loops** and **strict mode on by default** (Q-199e), **refusing a suspended tenant's sign-in** (Q-199g), and **the 85 pre-existing Postgres parity problems** (Q-199i).
+
+## Q-202 · REOS-202 · Per-tenant secrets, step 1: schema (upgrade 030)
+**Built to the following; say if any is wrong.** Upgrade **030** (`db/upgrades/030_tenant_secrets.sql`), written against the state after 028 (guard `20261204033411_Schema` + `20261204033431_Triggers`; result `20261204061205_Schema` + `20261204061231_Triggers`; the places marked `CHAIN 1/2/3` are for the coordinator to re-chain when 029 (REOS-200) merges). Two tables (`TenantKeys`, `SecretAccessLog`), 12 triggers, 2 indexes in three delimited `>>> UPGRADE 030` blocks. After it: **115 tables, 436 triggers, 87 indexes**; the oracle is **1376 cases** (it was 1321). Design: `docs/TENANT_SECRETS_DESIGN.md`. No services, endpoints or screens: that is step 2.
+
+### Q-202a: `TenantId` has no DEFAULT on the two new tables
+**Built:** `TenantId TEXT NOT NULL REFERENCES Tenants(Id)` exactly as the design says, without the `DEFAULT 'default'` every 028 table has. A key or a log row that does not name its tenant is refused (NOT NULL), it never lands in the default tenant by accident, which matters more for a key than for a train. The generated entities default `TenantId` to `""`; `ReleaseDbContext.EnforceTenantAsync` stamps it from the tenant scope (or the workspace's tenant) as for other rows, and with neither it leaves `""`, which `trg_Tn_*_TenantExists` refuses ("A row must belong to an existing tenant"). Step 2's services must set the tenant explicitly (`default` for host-wide work, as the design says). Say if wrong: add `DEFAULT 'default'` in a later upgrade.
+
+### Q-202b: `SecretAccessLog.WorkspaceId`, and why the log counts as a root table
+**Built:** the design's column list has `WorkspaceId NULL` on the log while its header says "no WorkspaceId". Built to the column list: a nullable `WorkspaceId REFERENCES Workspaces(Id)` (context: the workspace the work ran for; NULL for host-wide work). `TenantKeys` has none. Consequences: the log is a *root* table of the oracle and the tenant model (`trg_Tn_SecretAccessLog_Insert` is the standard "a row carries its workspace's tenant" rule; no `trg_Ws_*` and no `trg_Tn_*_Update`, because the append-only rule refuses every update, like `AuditEvents`); the generated RLS policy also requires the named workspace to be visible. The query filter is tenant-only (the log is the tenant's, not a workspace's). `test_schema.py`, `TriggerSuiteTests` and `test_upgrades.py` now say 66 root tables with `WorkspaceId` + `TenantId` (SecretAccessLog included) and exclude `TenantKeys` from the generic "WorkspaceId, TenantId" loops.
+
+### Q-202c: two triggers the design did not list
+**Built:** `trg_Tn_SecretAccessLog_KeyTenant` (a log row cannot name another tenant's key: otherwise the log itself could cross the boundary) and the split of the design's "TenantId must exist and never change" into `trg_Tn_<Table>_TenantExists` (insert, a readable message before the foreign key, as 028 does for unknown tenants) and, for `TenantKeys`, `trg_Tn_TenantKeys_Update` (the move rule; the log needs none, it is append-only). `trg_Secrets_KeyIdentityIsFixed` also lists `TenantId` as the design says, so a tenant move on a live key reports the move rule (newest trigger fires first) and any other identity change reports the identity rule.
+
+### Q-202d: what the CHECKs and triggers say about key states
+**Built:** CHECK: `Destroyed` goes with `DestroyedAt` NOT NULL and `WrappedDataKey = ''`; any other status has `DestroyedAt` NULL. Trigger: an `Active` key must hold a non-empty wrapped key (insert, and update of status or wrapped key). A `Retired` key is **not** forced to hold a wrapped key by the database (it must, to decrypt, but the service guarantees that; the design only asks the rule for Active). `KeyVersion >= 1`, `KekVersion >= 1`, `KmsKeyRef` 1 to 500 characters and NOT NULL (the KEK's non-secret id), `DestroyReason` 1 to 500 characters when present (a blank reason is refused; "reason mandatory" for a shred is the service's rule, the column stays nullable because only a destroyed key has one). `trg_Secrets_KeyDestroyedIsFinal` is the newest update rule on `TenantKeys` after the identity and tenant rules, so touching a destroyed key reports "final" first.
+
+### Q-202e: delete rules
+**Built:** a `TenantKeys` row is never deleted, destroyed or not (`trg_Secrets_KeyIsKept`; the design's "no delete once destroyed" and "a key row is never deleted" are one rule). A tenant that holds keys or log rows cannot be deleted either (foreign keys, as for workspaces). Removing a tenant is therefore a documented operator procedure for a later story (shred, then archive), not a `DELETE`.
+
+### Q-202f: the migration did not drop and re-create triggers
+**Built:** 028 dropped every trigger because it changed five existing ones. 030 only adds triggers on two new tables, appended after every existing one, which is where `db/schema.sql` has them (027 did the same), so no drop is needed and same-event order is preserved. `tests/reference/test_upgrades.py` proves a populated 028-state database upgrades with every row of every table unchanged, the existing shape unchanged, 16 new objects (2 tables, 12 triggers, 2 indexes), the new rules live, and a second run refused. Because 029 may also add triggers, the coordinator must keep the 030 blocks after 029's in `db/schema.sql` when re-chaining. The 010, 013 and 015 blocks of that test now leave out *every* script from 028 on (they were written to skip only 028).
+
+### Q-202g: environment notes for the parity track
+Postgres 16 was started from a temporary cluster under `/var/tmp` (the scratchpad directory's parent was reset to mode 700 mid-run, which stopped a cluster there); `psycopg2-binary` was installed into a throw-away `--target` directory for `python3.13`. The parity run still reports the **same 85 pre-existing problems** as before this change (Q-199i): the drift list is identical, all 12 new triggers are proven (417 of 436 triggers proven, was 405 of 424). `docs/proposals/postgres-parity-table.md` was regenerated with `--write` and so also picked up rows that were stale for earlier upgrades.
+
+### Not done (REOS-202 step 1)
+- Everything in `docs/TENANT_SECRETS_DESIGN.md` outside the Schema section: `IKmsProvider` and its four implementations, envelope files, rotation, rewrap, shredding, the scan test (steps 2 and 3). No services write the two tables yet.
+- The 85 pre-existing Postgres parity problems (Q-199i).
+
+## Q-202 (step 2) · REOS-202 · Per-tenant secrets: services (no UI)
+**Built to the following; say if any is wrong.** Design and the list of what was built: `docs/TENANT_SECRETS_DESIGN.md`, "Step 2". Every item below was a judgment call.
+
+### Q-202h: a tenant's Local KEK is a ring-protected random key file, not the ring itself
+**Built:** the design says the Local KEK "is the Data Protection key ring, one protector purpose per tenant". Built: per tenant and KEK version a random 256-bit key in `{Sync:Credentials:Directory}/kek/{tenant}/v{n}.kek`, protected by the ring under the purpose `ReleaseMgmt.TenantKek.v1:{tenant}:{version}`; the wrapped data key is AES-GCM under it. Why: with the ring itself as the KEK a shred could not destroy anything (the ring cannot forget one purpose, and a database backup plus the ring would still unwrap), so "unrecoverable even with the ring" would be false. With a KEK file, destroying it (overwrite, delete, marker) makes every wrapped key useless without a cloud KMS. The files sit under `secrets/`, so the backup runbook and the DR drill already copy them. **Limit, stated in the runbook:** an off-box copy of `secrets/kek/` made before the shred still unwraps with an older database copy; the operator must delete those. Cloud providers do not have this limit.
+
+### Q-202i: secrets stay files, with their locations and names unchanged
+**Built:** `Jira.cred`, `workspaces/{id}/*.cred`, `github-app/{ws}/app.key`, `provider.key` stay where they are, so `BackupService`, the runbook and the DR drill copy the same directories. Only the content changes (envelope). A non-default tenant that has no workspace (host-wide work inside `TenantScope`) uses `tenants/{id}/` beside the default layout. Secret names (AAD and log): `connector:{source}`, `ws:{workspace}:connector:{source}` (so a file copied into another workspace of the *same* tenant is still refused, as Q-105f did with the purpose), `ai:provider-key`, `github-app:{workspace}`. The AI provider key is host-wide today, so it belongs to the resolved tenant (normally `default`).
+
+### Q-202j: error mapping of the stores
+**Built:** an unreadable secret (ring changed, KMS unreachable) keeps the old behaviour per store: connector credentials throw `ConnectorException` Auth ("...cannot be read: the Data Protection key ring changed; enter them again"), the listing (`KindAsync`) returns null, the AI key reads as absent, GitHub throws `InvalidOperationException` "...enter it again". New: a secret of another tenant or a tenant whose keys were shredded is the same kind of error with its own text, never a 500 and never with a value. The three exceptions (`SecretTenantMismatchException`, `TenantKeyDestroyedException`, `SecretUnreadableException`) are Domain types the API step maps (404 / 422 / 422).
+
+### Q-202k: access log: what is logged, and a log failure does not fail the operation
+**Built:** every `Read` that hands a secret to a consumer, every `Write`, `Delete`, `Rotate`, `Rewrap`, `Shred`, `Migrate` and every refusal or failure is a `SecretAccessLog` row (name only). Not logged: `KindAsync` and `HasKeyAsync` (they decrypt but return no secret; a screen listing would otherwise write a row per refresh). Reads by a store carry the workspace (when it belongs to the tenant) but no person (the stores have no current-user seam; the key service takes the actor). A *refused* cross-tenant read is filed under the **requester's** tenant (the row's trigger forbids a log row for a key of another tenant, and the crossing is the requester's act). If the log row of a read cannot be written (database busy), the read still returns, the failure is logged and a SyncAlert raised; rows that belong to a key write are in its transaction and fail with it. The log is one SQLite write per secret read: with the default 5-minute poll and the AI calls this is small; if it grows, sample `Read` Ok rows (a decision, not built).
+
+### Q-202l: the data-key cache
+**Built:** `Secrets:DekCacheSeconds` (default 300; 0 = unwrap on every read, what the tests use) keeps a tenant's unwrapped data key in process memory so a poll does not call the KMS. A shred empties the cache of the process that ran it; other processes keep the key for up to that many seconds. Shorten it for a multi-process deployment where an immediate shred matters. The key is never written, logged or returned.
+
+### Q-202m: SyncAlerts kinds
+**Built:** `SyncAlerts.Kind` is a CHECK list and the design does not add a kind (no schema change in this step), so a secrets failure (migration, rewrap, rotation, shred at the KMS, log write) is `SyncEngine` / `IntegrityFailed`, with the secret name in the text and the fingerprint key (`secrets:migrate:...`, `secrets:rewrap`, ...), filed under the tenant. A dedicated `Secrets` source and kinds are a later schema change if wanted.
+
+### Q-202n: operator guards of the key service
+**Built:** `ShredAsync` needs an `Actor` (a named person), a reason of 1 to 500 characters and the slug typed back (case-insensitive like the column); a wrong slug is logged `Shred`/`Denied`. Role checks (operator only) are the endpoint's job in step 3: the service has no role model for a platform operator. A call made inside another tenant's scope throws `SecretTenantMismatchException`; `RewrapAllAsync` refuses to run inside any tenant. Shredding the `default` tenant needs the same slug (`default`): the design's "explicit confirmation" is the slug; no second prompt exists in the service. After a shred the tenant can never get a new key (writes are refused, "destroyed"): irreversible includes the id; a re-onboarded customer is a new tenant. `RotateDataKeyAsync` takes `ifMatch` (the Active key row's Version, 409 with the current row); the other methods have none (they act on the whole tenant).
+
+### Q-202o: one provider per deployment
+**Built:** `TenantKeys.ProviderKind` records which KMS wrapped a key, but only the configured provider is loaded. Switching `Secrets:Kms:Provider` on a deployment that already holds keys makes those keys unreadable with a message naming both providers; moving keys between KMSes (unwrap with the old, wrap with the new) is a migration not built here.
+
+### Q-202p: the webhook URL vault was not moved onto the envelope
+**Built:** `DataProtectionWebhookUrlVault` and the outbound webhook signing secrets stay on Data Protection. Reasons: its `IWebhookUrlVault` is synchronous and called inside request and sender paths and a database migration (`WebhookUrlProtectionUpgrade`), the ciphertext lives **in a SQLite column** (`WebhookDestinations.Url`), which is stored form, not a file (the design's secrets are files), and a per-tenant envelope there needs async plumbing across `WebhookSeams`, `InboundSecrets`, `EmailCore`, `ExecDigestService` and a data conversion of existing rows. No schema change would be needed, but the change is a story of its own; the rest of the webhook secrets (`secrets/outbound-webhooks/...`) are other stores with their own tests. Say if it should follow.
+
+### Q-202q: cloud client interfaces and versions
+**Built:** `IAwsKmsClient`, `IAzureKeyVaultClient`, `IGcpKmsClient` mirror only what the providers call (create/resolve a key by name, encrypt/decrypt or wrap/unwrap with the context, rotate, destroy). A KEK version is reported by the client's rotate call; after a restart a wrap reports 1 until the next rotation, so the service records `max(rotated version, wrap's)`: `KekVersion` is metadata, the KMS picks the version itself. The AWS delete uses the 7-day minimum pending window and the key is unusable at once (the fake models that as `KeyPendingDeletion`). A key name is `Secrets:Kms:KeyPrefix` (default `reos-tenant-`) plus the tenant id.
+
+### Q-202r: tests and the process-wide workspace-tenant cache
+**Built:** `WorkspaceTenants` (existing) caches workspace to tenant for the life of the process, which is right for UUID ids and wrong for tests that reuse an id for two tenants; the new tests use workspace ids with a `sec-` or `lw` prefix that no other test uses (a shared id with another tenant made `NotificationSchedulerTests` fail in the full run). The existing Sync, AI and GitHub store tests now build the stores through `SecretsKit` (the same registration the host uses) because the stores need the key database; their assertions are unchanged, except that the "key ring changed" message is now "...cannot be read: the Data Protection key ring changed; enter them again" (the DR drill and its doc follow).
+
+### Not done (REOS-202 step 2)
+- Endpoints, authorization of the operator role and the screen for key lists, rotation, rewrap and shred (step 3). Nothing schedules `RewrapAllAsync` or the sweep: an operator or a later story triggers them.
+- A real AWS, Azure or Google client (human item), and moving keys between providers (Q-202o).
+- The webhook URL vault and the outbound webhook signing secrets (Q-202p).
+- The Postgres track: unchanged by this step (no schema change).
+
+## Q-202 (step 3) · REOS-202 · Per-tenant secrets: API and screen
+**Built to the following; say if any is wrong.** Design and the route table: `docs/TENANT_SECRETS_DESIGN.md`, "Step 3". Every item below was a judgment call.
+
+### Q-202s: the operator role is Admin (RTE and Release Manager)
+**Built:** the design says "operator-only" and the app has no platform-operator role. Every route is the existing `Admin` policy, the most restrictive role used for host and tenant administration (workspace creation and member changes use it; `ReleaseManager` alone is the Go/No-Go role, not an administration one). So an RTE can rotate, re-wrap, re-encrypt and **shred their own tenant**. The slug typed back, the mandatory reason, the confirmation dialog and the audit rows are the guard. If shredding should be narrower (Release Manager only, or a separate platform role), change the one policy on `/keys:shred`; the role matrix test then says who passes. Say if wrong.
+
+### Q-202t: the tenant is the session's, so there is no "shred another tenant"
+**Built:** no route takes a tenant; the API reads the tenant claim `WorkspaceResolution` set from the person's own account. That makes cross-tenant access impossible by construction (and the key service still refuses a foreign ambient tenant with `SecretTenantMismatchException`, mapped to 404, which a test proves with a substituted service). The cost: a hosting operator who administers many tenants has no screen for the others. That needs a platform-operator identity, which the app does not have; a later story.
+
+### Q-202u: the sweep is a service of its own, and its audit row says `Swept`
+**Built:** `SecretMigrator.ReencryptAsync` changes files, not rows, so it wrote no audit row. `TenantSecretsAdminService.SweepAsync` runs it and then writes one `AuditEvents` row (`TenantKeys`, `Swept`, after `{tenantId, reencrypted}`, filed host-wide like the other key rows) and one `SecretAccessLog` row (`tenant-secrets`, `Rotate`, `Ok`) in one transaction, with the actor. A failed file inside the sweep still raises its own alert and a `Failed` log row (step 2). The sweep is not behind `If-Match` (it acts on the whole tenant, like rewrap).
+
+### Q-202v: rotate needs an existing key, and the screen offers it only then
+**Built:** the service creates a first key on `rotate` when the tenant has none, but the UI offers Rotate only with an Active key (its `If-Match` is that key's `version`), and says "no key yet; the first one is created when the first secret is saved". Re-wrap, re-encrypt and shred are likewise disabled with a reason when they cannot apply. `If-Match` is required by default (428); a stale one is 409 with the current row, and the screen reloads and says so.
+
+### Q-202w: the access log shows a person by name, secrets by name only
+**Built:** `actorName` is the user's display name looked up for the page; reads by the stores carry no person (step 2, Q-202k), shown as "The system". The page lists the 50 most recent rows and has a Refresh; there is no paging, filter or export (the audit viewer covers the key rows too).
+
+### Q-202x: the e2e specs do not complete a shred
+**Built:** the Playwright shred test opens the dialog, proves the confirm button stays off until the slug is typed back and a reason is given, and cancels. The e2e database is shared and its default tenant holds the credentials the other specs use, so a completed shred would break the rest of the run, and no person of another tenant can be signed in. Completing a shred (state, audit and log rows, final, 422s) is proved in `TenantSecretsApiTests` against a second tenant.
+
+### Q-202y: test hosts get their own AI credentials directory
+**Built:** `ApiFactory` now sets `Ai:CredentialsDirectory` to a folder of the host's own. Before, every test host shared `bin/.../data/ai`; since the AI key is an envelope under the host's own tenant key, a file left by another host made the sweep fail authentication (and raise a SyncAlert) in `WorkspaceIsolationTests`, which now calls the new sweep route as every role. Production is unaffected (one database, one directory).
+
+### Q-202z: field limits of the shred body
+**Built:** `FieldLimits` gives `confirmSlug` 200 characters (like a name) and `reason` 500 (the key service's own limit), so an over-long value is 422 `FieldTooLong` before the handler runs and nothing is written. `FieldLimitTests` demanded the rows.
+
+### Not done (REOS-202 step 3)
+- Scheduling rewrap and the sweep; a platform-operator role and a multi-tenant operator screen (Q-202s, Q-202t).
+- The webhook URL vault (Q-202p), a real cloud KMS client and moving keys between providers (Q-202o): unchanged.
+

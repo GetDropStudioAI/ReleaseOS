@@ -66,6 +66,10 @@ A repository grep for `secret|password|token|bearer|apikey|credential` in `src`,
 
 **Not verified:** the key ring and `secrets` directory permissions on a real Windows Server or Linux install (an ACL, not code; runbook); log content at levels above Information or with `Microsoft.AspNetCore` raised (it is Warning in `appsettings.json`; if someone raises it to Information, request logging would print ICS feed URLs, whose path is the token); the OS secret store (only Data Protection with files is implemented); production log shipping.
 
+### 5.1 Per-tenant secrets (REOS-202, `TenantSecretsTests`)
+
+Connector credentials, the AI provider key and the GitHub App key are now per-tenant envelopes (AES-256-GCM, AAD `tenant|name`) under a tenant data key stored only wrapped by a KMS-held KEK; a database dump holds no usable secret. New tests: a **canary scan** pushes known secret values (and the Base64 of each) through every path (set, get, clear, workspace and tenant, data-key rotation, sweep, rewrap, legacy upgrade, refusals, wrong ring, shred, backup) and then searches the SQLite file, WAL and SHM, a backup, `AuditEvents`, `SecretAccessLog`, `TenantKeys`, `SyncAlerts`, every captured log line and every exception text: none appears. Isolation (header, AAD, key lookup under the tenant scope) is refused and logged `Denied`; crypto-shredding is proven unrecoverable with the key ring and with a database copy from before the shred. **Residual:** the Local KEK is a file protected by the Data Protection ring, so the host's ring-plus-`secrets/kek/` still opens a tenant's secrets (use a cloud KMS for a real separation of duties; no cloud client ships); an off-box copy of `secrets/kek/` survives a shred until deleted (runbook section 17); the webhook URL vault stays on Data Protection (Q-202p); the unwrapped data key lives in process memory for `Secrets:DekCacheSeconds`.
+
 ## 6. Accessibility (`a11y-screens.spec.ts`)
 
 Method and scope: Q-053g. 6 tests, all green; the existing `a11y.spec.ts` and the axe checks in the live, calendar, audit, governance, import/export, My work and sync specs also pass unchanged.

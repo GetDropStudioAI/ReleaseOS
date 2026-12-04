@@ -355,10 +355,10 @@ public class TriggerSuiteTests(TriggerSuiteFixture fx) : IClassFixture<TriggerSu
             "Notifications", "ImportJobs", "ExportJobs", "IcsTokens", "ConnectorState", "AuditEvents",
             "ReleaseTypes", "ReleaseVersions", "Environments", "Clients", "ReleaseClientDates", "CatalogServices", "IngestKeys", "Deployments", "MetricSamples", "MetricRollups", "ThresholdBreaches", "DeploymentControlActions",
             "ApprovalPolicies", "Approvals", "ApiTokens", "IdempotencyKeys", "WebhookSubscriptions", "WebhookDeliveries", "WebhookDeliveryAttempts", "ChangeRequests", "CabMeetings", "CabMeetingSeries", "AiActions", "EmailOutbox", "EmailSuppressions", "NotificationPreferences", "AiAllowancePeriods", "AiUsageLedger", "AiCreditPacks", "InboundWebhookEndpoints", "InboundWebhookDeliveries", "JiraWritebackSettings", "JiraWritebacks", "ExecDigestSettings", "ExecDigestRecipients", "ExecDigestSends", "ScheduledReports", "ScheduledReportRecipients", "ScheduledReportSends", "ServiceNowWritebackSettings", "ServiceNowChanges", "ServiceNowCabObservations",
-            "GitHubInstallations", "GitHubRepositories", "GitHubPullRequests", "GitHubTags", "GitHubManifests", "GitHubManifestItems"];
+            "GitHubInstallations", "GitHubRepositories", "GitHubPullRequests", "GitHubTags", "GitHubManifests", "GitHubManifestItems", "SecretAccessLog"];
         AssertTrue(roots.SequenceEqual(expectedRoots.Order()), "WorkspaceId on every root table, and only there", string.Join(",", roots));
-        var moving = roots.Where(t => t != "AuditEvents" && Count(db6, "SELECT count(*) FROM sqlite_master WHERE type='trigger' AND name=?", $"trg_Ws_{t}_Update") == 0).ToList();
-        AssertTrue(moving.Count == 0, "every root table but the append-only audit log refuses a change of workspace", string.Join(",", moving));
+        var moving = roots.Where(t => t is not ("AuditEvents" or "SecretAccessLog") && Count(db6, "SELECT count(*) FROM sqlite_master WHERE type='trigger' AND name=?", $"trg_Ws_{t}_Update") == 0).ToList();
+        AssertTrue(moving.Count == 0, "every root table but the append-only audit log and secret access log refuses a change of workspace", string.Join(",", moving));
         Check(db6, "INSERT INTO Workspaces(Id,Name,Slug,CreatedAt) VALUES('w3','X','Payments-EU',?)", false, "workspace slug with capitals", [Now], "CHECK");
         Check(db6, "INSERT INTO Workspaces(Id,Name,Slug,CreatedAt) VALUES('w3','X','payments eu',?)", false, "workspace slug with a space", [Now], "CHECK");
         Check(db6, "INSERT INTO Workspaces(Id,Name,Slug,CreatedAt) VALUES('w3','  ','w3',?)", false, "blank workspace name", [Now], "CHECK");
@@ -1276,14 +1276,14 @@ INSERT INTO TemplateTasks(Id,TemplateId,TemplateGateId,TaskDescription,SequenceO
         Check(db, "UPDATE WorkspaceMembers SET UserId='ua' WHERE WorkspaceId='default' AND UserId='dev'", false, "a membership handed to a person of another tenant", null, "own tenant");
 
         // every root table: the insert rule, and (unless an append-only rule already refuses every update) the move rule
-        var roots = Rows(db, "SELECT m.name FROM sqlite_master m WHERE m.type='table' AND m.name NOT IN ('Users','Workspaces','Tenants') AND m.name NOT LIKE '__EF%' AND m.name NOT LIKE 'sqlite_%' AND EXISTS (SELECT 1 FROM pragma_table_info(m.name) WHERE name='TenantId')")
+        var roots = Rows(db, "SELECT m.name FROM sqlite_master m WHERE m.type='table' AND m.name NOT IN ('Users','Workspaces','Tenants') AND m.name NOT LIKE '__EF%' AND m.name NOT LIKE 'sqlite_%' AND EXISTS (SELECT 1 FROM pragma_table_info(m.name) WHERE name='TenantId') AND EXISTS (SELECT 1 FROM pragma_table_info(m.name) WHERE name='WorkspaceId')")
             .Select(r => (string)r[0]!).Order().ToList();
-        string[] appendOnly = ["AiCreditPacks", "GitHubManifestItems", "GitHubManifests", "ServiceNowCabObservations"];
-        AssertTrue(roots.Count == 65, "TenantId on every table that has WorkspaceId (65), on Users and on Workspaces", roots.Count.ToString());
+        string[] appendOnly = ["AiCreditPacks", "GitHubManifestItems", "GitHubManifests", "SecretAccessLog", "ServiceNowCabObservations"];
+        AssertTrue(roots.Count == 66, "TenantId on every table that has WorkspaceId (66), on Users and on Workspaces, and on TenantKeys (REOS-202, no workspace)", roots.Count.ToString());
         AssertTrue(Rows(db, "SELECT m.name FROM sqlite_master m WHERE m.type='table' AND m.name NOT LIKE '__EF%' AND m.name NOT LIKE 'sqlite_%' AND EXISTS (SELECT 1 FROM pragma_table_info(m.name) WHERE name='WorkspaceId') AND NOT EXISTS (SELECT 1 FROM pragma_table_info(m.name) WHERE name='TenantId')").Count == 0,
             "no table with WorkspaceId lacks TenantId");
         var noMoveRule = roots.Where(t => Count(db, "SELECT count(*) FROM sqlite_master WHERE type='trigger' AND name=?", $"trg_Tn_{t}_Update") == 0).ToList();
-        AssertTrue(noMoveRule.SequenceEqual(appendOnly), "every root table but the four whose own rule refuses every update has the tenant move rule", string.Join(",", noMoveRule));
+        AssertTrue(noMoveRule.SequenceEqual(appendOnly), "every root table but the five whose own rule refuses every update has the tenant move rule", string.Join(",", noMoveRule));
         foreach (var t in roots)
             Check(db, $"INSERT INTO {t}(WorkspaceId,TenantId) VALUES('wt','default')", false, $"{t}: a row of Acme's workspace stamped with the default tenant", null, TnInsert);
 
@@ -1310,4 +1310,73 @@ INSERT INTO TemplateTasks(Id,TemplateId,TemplateGateId,TaskDescription,SequenceO
         }
     }
     // <<< UPGRADE 028 <<<
+
+    // >>> UPGRADE 030 (REOS-202): per-tenant secrets, ported from tests/reference/test_schema.py. The database here is the one the EF migrations build. >>>
+    [Fact]
+    public void Tenant_keys_hold_only_wrapped_keys_and_the_secret_access_log_is_append_only()
+    {
+        using var db = fx.Fresh();
+        Exec(db, "INSERT INTO Tenants(Id,Name,Slug,CreatedAt) VALUES('acme','Acme','acme',?)", Now);
+        Exec(db, "INSERT INTO Tenants(Id,Name,Slug,CreatedAt) VALUES('beta','Beta','beta',?)", Now);
+        Exec(db, "INSERT INTO Workspaces(Id,Name,Slug,CreatedAt,TenantId) VALUES('wt','Acme prod','acme-prod',?,'acme')", Now);
+        Check(db, "INSERT INTO TenantKeys(Id,TenantId,KeyVersion,ProviderKind,KmsKeyRef,KekVersion,WrappedDataKey,Status,CreatedAt,CreatedByUserId) VALUES(?,?,?,?,?,?,?,?,?,?)", true, "a first active data key for a tenant", ["k1", "acme", 1, "Local", "ReleaseMgmt.TenantKek.v1:acme:1", 1, "d3JhcHBlZC1rZXk=", "Active", Now, "rte"]);
+        Exec(db, "SELECT TenantId, KeyVersion, Status, KekVersion, Version FROM TenantKeys WHERE Id='k1'");
+        AssertTrue(string.Join("|", Rows(db, "SELECT TenantId, KeyVersion, Status, KekVersion, Version FROM TenantKeys WHERE Id='k1'").Single()) == "acme|1|Active|1|1", "a key row starts at KeyVersion 1 and Version 1 with its wrapped key");
+        Check(db, "INSERT INTO TenantKeys(Id,TenantId,KeyVersion,ProviderKind,KmsKeyRef,KekVersion,WrappedDataKey,Status,CreatedAt,CreatedByUserId) VALUES(?,?,?,?,?,?,?,?,?,?)", false, "a second active key for the same tenant", ["k2", "acme", 2, "Local", "ref", 1, "d3JhcHBlZA==", "Active", Now, "rte"], "UNIQUE");
+        Check(db, "INSERT INTO TenantKeys(Id,TenantId,KeyVersion,ProviderKind,KmsKeyRef,KekVersion,WrappedDataKey,Status,CreatedAt,CreatedByUserId) VALUES(?,?,?,?,?,?,?,?,?,?)", false, "the same key version twice for a tenant", ["k2", "acme", 1, "Local", "ref", 1, "d3JhcHBlZA==", "Retired", Now, "rte"], "UNIQUE");
+        Check(db, "INSERT INTO TenantKeys(Id,TenantId,KeyVersion,ProviderKind,KmsKeyRef,KekVersion,WrappedDataKey,Status,CreatedAt,CreatedByUserId) VALUES(?,?,?,?,?,?,?,?,?,?)", true, "an active key of another tenant (one active key per tenant, not per host)", ["kb", "beta", 1, "Aws", "arn:aws:kms:eu-west-1:111122223333:key/abc", 1, "d3JhcHBlZA==", "Active", Now, null]);
+        Check(db, "INSERT INTO TenantKeys(Id,TenantId,KeyVersion,ProviderKind,KmsKeyRef,KekVersion,WrappedDataKey,Status,CreatedAt,CreatedByUserId) VALUES(?,?,?,?,?,?,?,?,?,?)", true, "a retired key of the same tenant beside the active one", ["k0", "acme", 3, "Local", "ref", 1, "d3JhcHBlZA==", "Retired", Now, "rte"]);
+        Check(db, "INSERT INTO TenantKeys(Id,TenantId,KeyVersion,ProviderKind,KmsKeyRef,KekVersion,WrappedDataKey,Status,CreatedAt,CreatedByUserId) VALUES(?,?,?,?,?,?,?,?,?,?)", false, "a key version below 1", ["kx", "acme", 0, "Local", "ref", 1, "d3JhcHBlZA==", "Retired", Now, "rte"], "CHECK");
+        Check(db, "INSERT INTO TenantKeys(Id,TenantId,KeyVersion,ProviderKind,KmsKeyRef,KekVersion,WrappedDataKey,Status,CreatedAt,CreatedByUserId) VALUES(?,?,?,?,?,?,?,?,?,?)", false, "a provider outside Local, Aws, Azure and Gcp", ["kx", "acme", 9, "Oracle", "ref", 1, "d3JhcHBlZA==", "Retired", Now, "rte"], "CHECK");
+        Check(db, "INSERT INTO TenantKeys(Id,TenantId,KeyVersion,ProviderKind,KmsKeyRef,KekVersion,WrappedDataKey,Status,CreatedAt,CreatedByUserId) VALUES(?,?,?,?,?,?,?,?,?,?)", false, "a KEK version below 1", ["kx", "acme", 9, "Local", "ref", 0, "d3JhcHBlZA==", "Retired", Now, "rte"], "CHECK");
+        Check(db, "INSERT INTO TenantKeys(Id,TenantId,KeyVersion,ProviderKind,KmsKeyRef,KekVersion,WrappedDataKey,Status,CreatedAt,CreatedByUserId) VALUES(?,?,?,?,?,?,?,?,?,?)", false, "a key status outside Active, Retired and Destroyed", ["kx", "acme", 9, "Local", "ref", 1, "d3JhcHBlZA==", "Gone", Now, "rte"], "CHECK");
+        Check(db, "INSERT INTO TenantKeys(Id,TenantId,KeyVersion,ProviderKind,KmsKeyRef,KekVersion,WrappedDataKey,Status,CreatedAt,CreatedByUserId) VALUES(?,?,?,?,?,?,?,?,?,?)", false, "a key with no KMS reference", ["kx", "acme", 9, "Local", "", 1, "d3JhcHBlZA==", "Retired", Now, "rte"], "CHECK");
+        Check(db, "INSERT INTO TenantKeys(Id,TenantId,KeyVersion,ProviderKind,KmsKeyRef,KekVersion,WrappedDataKey,Status,CreatedAt,CreatedByUserId) VALUES(?,?,?,?,?,?,?,?,?,?)", false, "a key row for a creator who does not exist", ["kx", "acme", 9, "Local", "ref", 1, "d3JhcHBlZA==", "Retired", Now, "nobody"], "FOREIGN KEY");
+        Check(db, "INSERT INTO TenantKeys(Id,TenantId,KeyVersion,ProviderKind,KmsKeyRef,KekVersion,WrappedDataKey,Status,CreatedAt,CreatedByUserId) VALUES(?,?,?,?,?,?,?,?,?,?)", false, "an active key with no wrapped data key", ["kx", "acme", 9, "Local", "ref", 1, "", "Active", Now, "rte"], "needs a wrapped data key");
+        Check(db, "INSERT INTO TenantKeys(Id,TenantId,KeyVersion,ProviderKind,KmsKeyRef,KekVersion,WrappedDataKey,Status,CreatedAt,CreatedByUserId) VALUES(?,?,?,?,?,?,?,?,?,?)", false, "a key for a tenant that does not exist is refused by the tenant rule before the foreign key", ["kx", "nobody", 1, "Local", "ref", 1, "d3JhcHBlZA==", "Active", Now, "rte"], "must belong to an existing tenant");
+        Check(db, "INSERT INTO TenantKeys(Id,TenantId,KeyVersion,ProviderKind,KmsKeyRef,WrappedDataKey,Status,CreatedAt) VALUES('kx','acme',9,'Local','ref','d3JhcHBlZA==','Destroyed',?)", false, "a destroyed key that still holds a wrapped key and has no destruction time", [Now], "CHECK");
+        Check(db, "INSERT INTO TenantKeys(Id,TenantId,KeyVersion,ProviderKind,KmsKeyRef,WrappedDataKey,Status,CreatedAt,DestroyedAt) VALUES('kx','acme',9,'Local','ref','','Destroyed',?,?)", true, "a destroyed key has an empty wrapped key and a destruction time", [Now, Now]);
+        Check(db, "INSERT INTO TenantKeys(Id,TenantId,KeyVersion,ProviderKind,KmsKeyRef,WrappedDataKey,Status,CreatedAt,DestroyedAt) VALUES('ky','acme',10,'Local','ref','','Destroyed',?,NULL)", false, "a destroyed key with no destruction time", [Now], "CHECK");
+        Check(db, "INSERT INTO TenantKeys(Id,TenantId,KeyVersion,ProviderKind,KmsKeyRef,WrappedDataKey,Status,CreatedAt,DestroyedAt) VALUES('ky','acme',10,'Local','ref','d3JhcHBlZA==','Retired',?,?)", false, "a key that is not destroyed but has a destruction time", [Now, Now], "CHECK");
+        Check(db, "INSERT INTO TenantKeys(Id,TenantId,KeyVersion,ProviderKind,KmsKeyRef,WrappedDataKey,Status,CreatedAt,DestroyedAt) VALUES('ky','acme',10,'Local','ref','','Destroyed',?,?)", true, "a second destroyed key (destroyed keys are not unique)", [Now, Now]);
+        Check(db, "INSERT INTO TenantKeys(Id,TenantId,KeyVersion,ProviderKind,KmsKeyRef,WrappedDataKey,Status,CreatedAt,DestroyReason) VALUES('kz','acme',11,'Local','ref','d3JhcHBlZA==','Retired',?,'')", false, "a blank destroy reason", [Now], "CHECK");
+        Check(db, "UPDATE TenantKeys SET WrappedDataKey='' WHERE Id='k1'", false, "an active key emptied of its wrapped key", null, "needs a wrapped data key");
+        Check(db, "UPDATE TenantKeys SET Status='Active', WrappedDataKey='' WHERE Id='k0'", false, "a retired key made active with no wrapped key", null, "needs a wrapped data key");
+        Check(db, "UPDATE TenantKeys SET KekVersion=2, RewrappedAt=?, WrappedDataKey='bmV3LXdyYXA=', Version=Version+1 WHERE Id='k1'", true, "a KEK rotation rewraps the same data key under a new KEK version", [Now]);
+        Check(db, "UPDATE TenantKeys SET KeyVersion=7 WHERE Id='k1'", false, "a key's version changed", null, "keeps its tenant, version, provider and creation time");
+        Check(db, "UPDATE TenantKeys SET ProviderKind='Gcp' WHERE Id='k1'", false, "a key's provider changed", null, "keeps its tenant, version, provider and creation time");
+        Check(db, "UPDATE TenantKeys SET CreatedAt='2020-01-01T00:00:00Z' WHERE Id='k1'", false, "a key's creation time changed", null, "keeps its tenant, version, provider and creation time");
+        Check(db, "UPDATE TenantKeys SET TenantId='beta' WHERE Id='k1'", false, "a key moved to another tenant", null, "cannot move to another tenant");
+        Check(db, "UPDATE TenantKeys SET TenantId='nobody' WHERE Id='k1'", false, "a key moved to a tenant that does not exist", null, "cannot move to another tenant");
+        Check(db, "UPDATE TenantKeys SET TenantId='acme' WHERE Id='k1'", true, "a write that leaves the tenant alone is accepted", null);
+        Check(db, "UPDATE TenantKeys SET Status='Retired', RetiredAt=?, Version=Version+1 WHERE Id='k1'", true, "the active key is retired", [Now]);
+        Check(db, "UPDATE TenantKeys SET Status='Destroyed' WHERE Id='k1'", false, "a key marked destroyed while it still holds its wrapped key", null, "CHECK");
+        Check(db, "UPDATE TenantKeys SET Status='Destroyed', WrappedDataKey='', DestroyedAt=?, DestroyedByUserId='rte', DestroyReason='tenant offboarded', Version=Version+1 WHERE Id='k1'", true, "a retired key is destroyed: wrapped key cleared, time, person and reason recorded", [Now]);
+        Exec(db, "SELECT Status, WrappedDataKey, DestroyReason FROM TenantKeys WHERE Id='k1'");
+        AssertTrue(string.Join("|", Rows(db, "SELECT Status, WrappedDataKey, DestroyReason FROM TenantKeys WHERE Id='k1'").Single()) == "Destroyed||tenant offboarded", "a destroyed key holds no wrapped key");
+        Check(db, "UPDATE TenantKeys SET Status='Retired', RetiredAt=? WHERE Id='k1'", false, "a destroyed key brought back", [Now], "destroyed tenant key is final");
+        Check(db, "UPDATE TenantKeys SET WrappedDataKey='cmVzdXJyZWN0ZWQ=' WHERE Id='k1'", false, "a destroyed key given a wrapped key again", null, "destroyed tenant key is final");
+        Check(db, "UPDATE TenantKeys SET Version=Version+1 WHERE Id='k1'", false, "a destroyed key touched at all", null, "destroyed tenant key is final");
+        Check(db, "DELETE FROM TenantKeys WHERE Id='k1'", false, "a destroyed key deleted", null, "never deleted");
+        Check(db, "DELETE FROM TenantKeys WHERE Id='kb'", false, "an active key deleted", null, "never deleted");
+        Check(db, "INSERT INTO TenantKeys(Id,TenantId,KeyVersion,ProviderKind,KmsKeyRef,KekVersion,WrappedDataKey,Status,CreatedAt,CreatedByUserId) VALUES(?,?,?,?,?,?,?,?,?,?)", true, "a new active key after the old one was destroyed", ["k3", "acme", 12, "Local", "ref", 1, "bmV3LWtleQ==", "Active", Now, "rte"]);
+        Check(db, "INSERT INTO SecretAccessLog(Id,TenantId,KeyId,SecretName,Operation,Outcome,ActorUserId,WorkspaceId,OccurredAt) VALUES(?,?,?,?,?,?,?,?,?)", true, "a secret read is logged with its tenant, key, workspace and person", ["l1", "acme", "k3", "connector:Jira", "Read", "Ok", "rte", "wt", Now]);
+        Check(db, "INSERT INTO SecretAccessLog(Id,TenantId,KeyId,SecretName,Operation,Outcome,ActorUserId,WorkspaceId,OccurredAt) VALUES(?,?,?,?,?,?,?,?,?)", true, "host-wide work is logged with no workspace, person or key", ["l2", "acme", null, "connector:Jira", "Shred", "Failed", null, null, Now]);
+        Check(db, "INSERT INTO SecretAccessLog(Id,TenantId,KeyId,SecretName,Operation,Outcome,ActorUserId,WorkspaceId,OccurredAt) VALUES(?,?,?,?,?,?,?,?,?)", false, "an operation outside the seven", ["lx", "acme", null, "connector:Jira", "Peek", "Ok", null, null, Now], "CHECK");
+        Check(db, "INSERT INTO SecretAccessLog(Id,TenantId,KeyId,SecretName,Operation,Outcome,ActorUserId,WorkspaceId,OccurredAt) VALUES(?,?,?,?,?,?,?,?,?)", false, "an outcome outside Ok, Denied and Failed", ["lx", "acme", null, "connector:Jira", "Read", "Maybe", null, null, Now], "CHECK");
+        Check(db, "INSERT INTO SecretAccessLog(Id,TenantId,KeyId,SecretName,Operation,Outcome,ActorUserId,WorkspaceId,OccurredAt) VALUES(?,?,?,?,?,?,?,?,?)", false, "a log row that names no secret", ["lx", "acme", null, "", "Read", "Ok", null, null, Now], "CHECK");
+        Check(db, "INSERT INTO SecretAccessLog(Id,TenantId,KeyId,SecretName,Operation,Outcome,ActorUserId,WorkspaceId,OccurredAt) VALUES(?,?,?,?,?,?,?,?,?)", false, "a log row for a person who does not exist", ["lx", "acme", null, "connector:Jira", "Read", "Ok", "nobody", null, Now], "FOREIGN KEY");
+        Check(db, "INSERT INTO SecretAccessLog(Id,TenantId,KeyId,SecretName,Operation,Outcome,ActorUserId,WorkspaceId,OccurredAt) VALUES(?,?,?,?,?,?,?,?,?)", false, "a log row for a key that does not exist", ["lx", "acme", "nokey", "connector:Jira", "Read", "Ok", null, null, Now], "FOREIGN KEY");
+        Check(db, "INSERT INTO SecretAccessLog(Id,TenantId,KeyId,SecretName,Operation,Outcome,ActorUserId,WorkspaceId,OccurredAt) VALUES(?,?,?,?,?,?,?,?,?)", false, "a log row for a workspace that does not exist", ["lx", "acme", null, "connector:Jira", "Read", "Ok", null, "nowhere", Now], "FOREIGN KEY");
+        Check(db, "INSERT INTO SecretAccessLog(Id,TenantId,KeyId,SecretName,Operation,Outcome,ActorUserId,WorkspaceId,OccurredAt) VALUES(?,?,?,?,?,?,?,?,?)", false, "a log row for a tenant that does not exist is refused by the tenant rule before the foreign key", ["lx", "nobody", null, "connector:Jira", "Read", "Denied", null, null, Now], "must belong to an existing tenant");
+        Check(db, "INSERT INTO SecretAccessLog(Id,TenantId,KeyId,SecretName,Operation,Outcome,ActorUserId,WorkspaceId,OccurredAt) VALUES(?,?,?,?,?,?,?,?,?)", false, "a log row naming another tenant's key", ["lx", "beta", "k3", "connector:Jira", "Read", "Denied", null, null, Now], "cannot name the key of another tenant");
+        Check(db, "INSERT INTO SecretAccessLog(Id,TenantId,KeyId,SecretName,Operation,Outcome,ActorUserId,WorkspaceId,OccurredAt) VALUES(?,?,?,?,?,?,?,?,?)", false, "a log row of Acme's workspace stamped with another tenant", ["lx", "beta", null, "connector:Jira", "Read", "Denied", null, "wt", Now], "must belong to the tenant of its workspace");
+        Check(db, "UPDATE SecretAccessLog SET Outcome='Ok' WHERE Id='l2'", false, "a log row edited", null, "SecretAccessLog is append-only");
+        Check(db, "UPDATE SecretAccessLog SET TenantId='beta' WHERE Id='l2'", false, "a log row moved to another tenant", null, "SecretAccessLog is append-only");
+        Check(db, "DELETE FROM SecretAccessLog WHERE Id='l1'", false, "a log row deleted", null, "SecretAccessLog is append-only");
+        Check(db, "DELETE FROM Tenants WHERE Id='acme'", false, "a tenant that holds keys and log rows deleted", null, "FOREIGN KEY");
+        Exec(db, "PRAGMA index_info(IX_TenantKeys_Active)");
+        AssertTrue((string)Rows(db, "SELECT group_concat(name) FROM pragma_index_info('IX_TenantKeys_Active')").Single()[0]! == "TenantId" && (string)Rows(db, "SELECT group_concat(name) FROM pragma_index_info('IX_SecretAccessLog_Tenant')").Single()[0]! == "TenantId,OccurredAt", "the two indexes exist: one active key per tenant, and the access log by tenant and time");
+    }
+    // <<< UPGRADE 030 <<<
 }

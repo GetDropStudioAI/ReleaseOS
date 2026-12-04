@@ -322,6 +322,12 @@ public class EndpointRoleMatrixTests
         PUT /api/v1/runtime-settings/ai-key                      Admin
         DELETE /api/v1/runtime-settings/ai-key                   Admin
         POST /api/v1/runtime-settings/ai-key:test                Admin
+        GET /api/v1/tenant-secrets/keys                          Admin
+        POST /api/v1/tenant-secrets/keys:rotate                  Admin
+        POST /api/v1/tenant-secrets/keys:rewrap                  Admin
+        POST /api/v1/tenant-secrets/keys:sweep                   Admin
+        POST /api/v1/tenant-secrets/keys:shred                   Admin
+        GET /api/v1/tenant-secrets/access-log                    Admin
         GET /api/v1/ai/preflight                                 Read
         GET /api/v1/cab/risk-rules                               Read
         GET /api/v1/cab/conflict-rules                           Read

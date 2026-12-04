@@ -201,6 +201,10 @@ public static class FieldLimits
         [typeof(ServiceNowWritebackEndpoints.RequestBody)] = new() { ["TrainId"] = Id },
         [typeof(ServiceNowWritebackEndpoints.ApproveBody)] = new() { ["Ids"] = Id, ["TrainId"] = Id },
         [typeof(ServiceNowWritebackEndpoints.ClientBody)] = new() { ["ClientId"] = 256, ["ClientSecret"] = 2048 },   // the same bounds ServiceNowWritebackService.SetClientCredentialsAsync checks
+        [typeof(SlackEndpoints.ConnectBody)] = new() { ["BotToken"] = 300, ["SigningSecret"] = 128 },   // REOS-173: the bound SlackConnectionService.ConnectAsync checks
+        [typeof(SlackEndpoints.ChannelsBody)] = new() { ["AnnouncementChannelId"] = 32, ["AnnouncementChannelName"] = 101, ["StatusChannelId"] = 32, ["StatusChannelName"] = 101 },
+        [typeof(SlackEndpoints.LinkBody)] = new() { ["SlackUserId"] = 32, ["UserId"] = Id },
+        [typeof(SlackEndpoints.MessageBody)] = new() { ["Kind"] = Code, ["Text"] = 2800, ["SubjectType"] = Code, ["SubjectId"] = Id, ["ConfirmChannelId"] = 32 },
         [typeof(InboundWebhookEndpoints.RenameBody)] = new() { ["Name"] = ReleaseModelLimits.MaxKeyName },
         [typeof(EmailEndpoints.PreferenceBody)] = new() { ["Category"] = Code, ["Channel"] = Code, ["Mode"] = Code },   // REOS-167
         [typeof(EmailEndpoints.CredentialBody)] = new() { ["Value"] = 512 },   // a password or API key; write-only

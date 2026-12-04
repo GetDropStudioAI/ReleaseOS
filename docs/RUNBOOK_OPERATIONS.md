@@ -440,3 +440,11 @@ What the receivers are told is in `docs/WEBHOOKS.md`; this is what an operator d
 - **Size.** Finished deliveries (and their attempts) are deleted after `Webhooks:Out:RetentionDays` (30). Pending ones are never deleted. `Webhooks:Out:Worker:Enabled=false` stops the sender; events keep queueing and are sent when it is turned on.
 - **Replay** after an outage: Management → Webhooks → Delivery log → filter Dead letter → open a delivery → Replay. Each replay is audited with the person who did it.
 
+## 10. Background jobs (the durable queue)
+
+`docs/JOB_QUEUE.md` is the design. Day to day: Integrations > **Background jobs** shows the queue's depth, running and retrying jobs and every **dead letter** (a job that used its attempts: it raised an alert, and waits for you to requeue or discard it). A dead letter's alert says which job and why; fix the cause first (a full export disk, a refused mail provider), then **Requeue**; **Discard** only when the work is no longer wanted.
+
+- **Switching a service onto the queue:** set `Jobs:Queue:Email` and/or `Jobs:Queue:Exports` to `true` and restart. The in-process loop for that service does not start; the queue runs it. Switching back: unset the key and restart; jobs already queued stay and the old loop resumes (the email outbox and export rows are the record in both modes).
+- **A stuck Running job:** a worker that dies leaves its job Running until its lease ends (`Jobs:LeaseSeconds`, 60 s), then the next worker takes it back and runs it again. Nothing to do.
+- **Two hosts:** run both with the same database and the same configuration; each takes its own jobs, a schedule's slot fires once, a type never runs more than `Jobs:Concurrency:<type>` at once across both.
+- **Housekeeping:** finished jobs are pruned after `Jobs:RetentionDays` (14); dead letters are never pruned.

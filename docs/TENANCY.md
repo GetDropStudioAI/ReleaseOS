@@ -66,6 +66,10 @@ A large or regulated customer may need its own database rather than rows in a sh
 
 A tenant's identity-provider connection, its SAML certificates, its group-to-role table, its SCIM tokens, people and groups and its replay cache are tables **of the tenant** (`TenantId`, no `WorkspaceId`): `docs/SSO_SCIM.md`. Triggers keep them inside the tenant and refuse an identity of one tenant on an account of another; sign-in entry points name the tenant by address (`/sso/<tenant>/...`), SCIM by token, and neither ever by a header, cookie or body.
 
+## Background jobs (REOS-201, upgrade 031)
+
+`Jobs` and `JobSchedules` are tables **of the tenant** (`TenantId`, no `WorkspaceId`): a job belongs to one tenant (host-wide work to `default`), a trigger keeps it there, the claim gives each tenant its turn and its own ceiling on jobs running at once (`docs/JOB_QUEUE.md`), and the operations screen and `/api/v1/jobs` show only the signed-in person's tenant (another tenant's job answers 404).
+
 ## Not done
 
 See `docs/QUESTIONS.md`, Q-199.

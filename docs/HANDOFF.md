@@ -261,6 +261,7 @@ Outside Development the app refuses to start without an encrypted key ring (a ce
 **What is NOT verified** (also in the runbook):
 
 - Sign-in against your real identity provider, and the per-tenant OIDC, SAML and SCIM connections of REOS-200 (recorded fakes only; trial steps in `docs/SSO_IDP_CHECKLIST.md`).
+- Two hosts against one database for the durable job queue of REOS-201 (`docs/JOB_QUEUE.md`): proved with two service instances over one SQLite file and a frozen clock, not with two operating-system processes; and only the email sender and the export renderer are on the queue (the rest: `docs/QUESTIONS.md`, Q-201).
 - Connectors against real Jira and ServiceNow tenants.
 - The service definitions and certificate commands in the runbook on a real Windows Server, Linux or macOS host.
 - Reverse-proxy WebSocket and logging configuration.

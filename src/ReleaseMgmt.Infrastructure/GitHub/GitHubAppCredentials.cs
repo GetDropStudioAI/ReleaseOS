@@ -2,6 +2,8 @@ using System.Security.Cryptography;
 using System.Text.Json;
 using Microsoft.AspNetCore.DataProtection;
 using ReleaseMgmt.Domain.Common;
+using ReleaseMgmt.Domain.Secrets;
+using ReleaseMgmt.Infrastructure.Secrets;
 using ReleaseMgmt.Infrastructure.Sync;
 
 namespace ReleaseMgmt.Infrastructure.GitHub;
@@ -13,7 +15,7 @@ public sealed record GitHubAppSecret(long AppId, string PrivateKeyPem)
 }
 
 /// <summary>
-/// The GitHub App's private key (CLAUDE.md rule 11): one file per workspace under <c>{Sync:Credentials:Directory}/github-app/{workspace}/app.key</c>, protected with ASP.NET Data Protection and a purpose naming the workspace,
+/// The GitHub App's private key (CLAUDE.md rule 11): one file per workspace under <c>{Sync:Credentials:Directory}/github-app/{workspace}/app.key</c>, a per-tenant envelope (REOS-202; a Data Protection blob from before is still read and upgraded) whose secret name names the workspace,
 /// so a file copied elsewhere cannot be read there. Never in SQLite, configuration, an audit row, a log or an answer: the screen can only say that a key is set.
 /// </summary>
 public interface IGitHubAppCredentials
@@ -25,65 +27,52 @@ public interface IGitHubAppCredentials
     Task<bool> ClearAsync(CancellationToken ct = default);
 }
 
-public sealed class DataProtectionGitHubAppCredentials(IDataProtectionProvider provider, SyncOptions options) : IGitHubAppCredentials
+public sealed class DataProtectionGitHubAppCredentials(IDataProtectionProvider provider, SyncOptions options, SecretFileStore files, ISecretTenantResolver tenants) : IGitHubAppCredentials
 {
+    /// <summary>The legacy Data Protection purpose (files written before REOS-202).</summary>
     public const string Purpose = "ReleaseMgmt.GitHubApp.PrivateKey.v1";
-    private readonly IDataProtector _protector = provider.CreateProtector(Purpose);
-    private readonly SemaphoreSlim _gate = new(1, 1);
     private static string Workspace => WorkspaceScope.Current ?? WorkspaceIds.Default;
 
-    private string PathFor()
+    /// <summary>The name in the AAD and the access log; it names the workspace, so a file copied to another workspace cannot be read there.</summary>
+    public static string SecretName(string workspace) => "github-app:" + workspace;
+    public static string PathFor(string credentialsDirectory, string workspace) => Path.Combine(credentialsDirectory, "github-app", SecretFileStore.Safe(workspace), "app.key");
+    public static Func<string, string> Legacy(IDataProtectionProvider provider, string workspace) => provider.CreateProtector(Purpose).CreateProtector("workspace:" + workspace).Unprotect;
+
+    private string Path_()
     {
         if (!Workspace.All(c => char.IsAsciiLetterOrDigit(c) || c == '-')) throw new InvalidOperationException("The workspace id cannot name a folder");
-        return Path.Combine(options.CredentialsDirectory, "github-app", Workspace, "app.key");
+        return PathFor(options.CredentialsDirectory, Workspace);
     }
 
-    private IDataProtector Protector => _protector.CreateProtector("workspace:" + Workspace);
-
-    public Task<bool> ExistsAsync(CancellationToken ct = default) => Task.FromResult(File.Exists(PathFor()));
+    public Task<bool> ExistsAsync(CancellationToken ct = default) => Task.FromResult(files.Exists(Path_()));
 
     public async Task<GitHubAppSecret?> GetAsync(CancellationToken ct = default)
     {
-        var path = PathFor();
-        string blob;
-        await _gate.WaitAsync(ct);
-        try { if (!File.Exists(path)) return null; blob = await File.ReadAllTextAsync(path, ct); }
-        finally { _gate.Release(); }
+        var path = Path_();
+        var tenant = await tenants.ResolveAsync(ct);
         try
         {
-            var o = JsonSerializer.Deserialize<GitHubAppSecret>(Protector.Unprotect(blob));
+            var text = await files.ReadAsync(path, tenant, SecretName(Workspace), Legacy(provider, Workspace), logRead: true, ct);
+            if (text is null) return null;
+            var o = JsonSerializer.Deserialize<GitHubAppSecret>(text);
             return o is { AppId: > 0 } && !string.IsNullOrWhiteSpace(o.PrivateKeyPem) ? o : throw new InvalidOperationException("The stored GitHub App key is unreadable; enter it again");
         }
-        catch (CryptographicException) { throw new InvalidOperationException("The GitHub App private key cannot be read (the Data Protection key ring changed); enter it again"); }
+        catch (SecretUnreadableException ex) { throw new InvalidOperationException($"The GitHub App private key cannot be read: {ex.Message}; enter it again"); }
+        catch (SecretTenantMismatchException) { throw new InvalidOperationException("The stored GitHub App key does not belong to this tenant; enter it again"); }
+        catch (TenantKeyDestroyedException) { throw new InvalidOperationException("The GitHub App private key was destroyed with the tenant's keys; enter it again"); }
         catch (JsonException) { throw new InvalidOperationException("The stored GitHub App key is unreadable; enter it again"); }
     }
 
     public async Task SetAsync(GitHubAppSecret secret, CancellationToken ct = default)
     {
-        var path = PathFor();
-        var blob = Protector.Protect(JsonSerializer.Serialize(secret));
-        await _gate.WaitAsync(ct);
-        try
-        {
-            Directory.CreateDirectory(Path.GetDirectoryName(path)!);
-            var tmp = path + ".tmp";
-            await File.WriteAllTextAsync(tmp, blob, ct);
-            File.Move(tmp, path, overwrite: true);
-            if (!OperatingSystem.IsWindows())
-            {
-                try { File.SetUnixFileMode(path, UnixFileMode.UserRead | UnixFileMode.UserWrite); }
-                catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or PlatformNotSupportedException) { /* best effort: the content is encrypted anyway */ }
-            }
-        }
-        finally { _gate.Release(); }
+        var tenant = await tenants.ResolveAsync(ct);
+        await files.WriteAsync(Path_(), tenant, SecretName(Workspace), JsonSerializer.Serialize(secret), ct);
     }
 
     public async Task<bool> ClearAsync(CancellationToken ct = default)
     {
-        var path = PathFor();
-        await _gate.WaitAsync(ct);
-        try { var had = File.Exists(path); if (had) File.Delete(path); return had; }
-        finally { _gate.Release(); }
+        var tenant = await tenants.ResolveAsync(ct);
+        return await files.DeleteAsync(Path_(), tenant, SecretName(Workspace), ct);
     }
 }
 

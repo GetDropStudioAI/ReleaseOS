@@ -233,6 +233,12 @@ await using (var scope = app.Services.CreateAsyncScope())
     // REOS-73 (Q-053e): webhook addresses stored before the change are encrypted now; idempotent, and before anything reads WebhookDestinations.
     await ReleaseMgmt.Infrastructure.Comms.WebhookUrlProtectionUpgrade.RunAsync(connectionString, scope.ServiceProvider.GetRequiredService<ReleaseMgmt.Infrastructure.Comms.IWebhookUrlVault>(),
         app.Services.GetRequiredService<TimeProvider>().GetUtcNow().UtcDateTime, app.Logger);
+    // REOS-202: credential files written before per-tenant envelopes are upgraded; idempotent, never loses a credential, failures become SyncAlerts (the app still starts).
+    using (ReleaseMgmt.Domain.Common.TenantScope.HostWide())
+    {
+        var secretsReport = await scope.ServiceProvider.GetRequiredService<ReleaseMgmt.Infrastructure.Secrets.SecretMigrator>().RunAsync();
+        if (secretsReport.Migrated + secretsReport.Failed > 0) app.Logger.LogInformation("Secrets upgraded to envelopes: {Migrated} migrated, {Failed} failed, {Already} already done", secretsReport.Migrated, secretsReport.Failed, secretsReport.AlreadyEnvelope);
+    }
     // REOS-104 (Q-090e): the default workspace's name and region come from configuration when set.
     await scope.ServiceProvider.GetRequiredService<WorkspaceService>().ApplyDefaultSettingsAsync(config["Workspace:DefaultName"], config["Workspace:Region"]);
     var seed = scope.ServiceProvider.GetRequiredService<SeedService>();

@@ -149,27 +149,29 @@ public sealed class RuntimeSettingsService(IDbContextFactory<ReleaseDbContext> d
         return await db.Set<Users>().AsNoTracking().Where(u => wanted.Contains(u.Id)).ToDictionaryAsync(u => u.Id, u => u.DisplayName, ct);
     }
 
-    /// <summary>The write, then the audit row in one transaction; if the audit cannot be committed the write is undone. The audit row is host-wide (these are the host's settings, not a workspace's).</summary>
+    /// <summary>The write, then the audit row; if the audit cannot be committed the write is undone. The audit row is host-wide (these are the host's settings, not a workspace's).</summary>
     private async Task<ServiceResult<RuntimeSettingsView>> WriteAsync(Actor actor, string entityType, string entityId, string action, object? before, object? after, Func<Task<Action>> apply, CancellationToken ct)
     {
         using var _ = WorkspaceScope.HostWide();
         Action? undo = null;
         try
         {
+            // The write goes first and the audit row after it, in its own transaction: the AI key store (REOS-202) writes its tenant key rows and access log through its own connection, and
+            // a transaction here (BEGIN IMMEDIATE) would hold the write lock against it. If the audit row cannot be written the change is put back.
+            try { undo = await apply(); }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            {
+                log.LogError(ex, "A runtime setting could not be written ({Action})", action);
+                return ServiceResult<RuntimeSettingsView>.Fail(new GuardFailure(RuntimeSettingsGuards.Storage, $"The setting could not be saved because the host settings file or key folder is not writable ({ex.GetType().Name}). Nothing was changed."));
+            }
             var result = await RunAsync(async db =>
             {
-                try { undo = await apply(); }
-                catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
-                {
-                    log.LogError(ex, "A runtime setting could not be written ({Action})", action);
-                    return ServiceResult<bool>.Fail(new GuardFailure(RuntimeSettingsGuards.Storage, $"The setting could not be saved because the host settings file or key folder is not writable ({ex.GetType().Name}). Nothing was changed."));
-                }
                 var row = Audit(db, actor, null, entityType, entityId, action, before, after);
                 row.WorkspaceId = null;
                 await db.SaveChangesAsync(ct);
                 return ServiceResult<bool>.Ok(true);
             }, ct);
-            if (!result.IsOk) return result.Failed<RuntimeSettingsView>();
+            if (!result.IsOk) { undo?.Invoke(); undo = null; return result.Failed<RuntimeSettingsView>(); }
             undo = null;   // committed: keep the write
             log.LogInformation("Runtime setting {Entity}/{Id} {Action} by user {User}", entityType, entityId, action, actor.UserId);   // names the change, never a value that is secret
             return ServiceResult<RuntimeSettingsView>.Ok(await GetAsync(ct));

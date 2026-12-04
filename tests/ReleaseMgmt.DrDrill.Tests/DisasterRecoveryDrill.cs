@@ -11,9 +11,13 @@ using Microsoft.Data.Sqlite;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
+using Microsoft.EntityFrameworkCore;
 using ReleaseMgmt.Domain.Common;
+using ReleaseMgmt.Domain.Secrets;
 using ReleaseMgmt.Domain.Sync;
 using ReleaseMgmt.Infrastructure.Backup;
+using ReleaseMgmt.Infrastructure.Persistence;
+using ReleaseMgmt.Infrastructure.Secrets;
 using ReleaseMgmt.Infrastructure.Sync;
 using ReleaseMgmt.LoadTests;
 
@@ -172,14 +176,23 @@ public static class DisasterRecoveryDrill
         if (Directory.Exists(dir)) throw new IOException($"Could not delete {dir}");
     }
 
-    /// <summary>The store exactly as the API builds it: application name ReleaseMgmt, keys in a directory, one protected file per connector.</summary>
-    public static DataProtectionCredentialStore OpenCredentialStore(string keysDir, string secretsDir)
+    /// <summary>
+    /// The secrets stack exactly as the API builds it (REOS-202): application name ReleaseMgmt, the key ring in a directory, the tenant keys in the database at <paramref name="dbPath"/>, the local KEK files
+    /// and one envelope file per connector under <paramref name="secretsDir"/> (<c>AddTenantSecrets</c> and the real <see cref="DataProtectionCredentialStore"/>).
+    /// </summary>
+    public static ServiceProvider OpenSecrets(string keysDir, string secretsDir, string dbPath)
     {
+        var config = new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?> { ["Db:Path"] = dbPath, ["Sync:Credentials:Directory"] = secretsDir, ["Secrets:DekCacheSeconds"] = "0" }).Build();
         var services = new ServiceCollection();
+        services.AddLogging();
+        services.AddSingleton<IConfiguration>(config);
+        services.AddSingleton(TimeProvider.System);
         services.AddDataProtection().SetApplicationName("ReleaseMgmt").PersistKeysToFileSystem(new DirectoryInfo(keysDir));
-        var provider = services.BuildServiceProvider().GetRequiredService<IDataProtectionProvider>();
-        var options = SyncOptions.From(new ConfigurationBuilder().Build(), secretsDir);
-        return new DataProtectionCredentialStore(provider, options);
+        services.AddReleaseMgmtDb($"Data Source={dbPath};Pooling=False");
+        services.AddSingleton(SyncOptions.From(config, secretsDir));
+        services.AddTenantSecrets(config);
+        services.AddSingleton<ICredentialStore, DataProtectionCredentialStore>();
+        return services.BuildServiceProvider();
     }
 
     public static async Task<DrReport> RunAsync(DrScale scale, string scratch)
@@ -338,24 +351,53 @@ public static class DisasterRecoveryDrill
         // ------------------------------------------------------------------------------------------------------------------------------ credentials and the key ring
         var t3 = Stopwatch.GetTimestamp();
         var keys = Path.Combine(data, "keys"); var secrets = Path.Combine(data, "secrets");
-        var withRing = OpenCredentialStore(keys, secrets);
+        using var withRingSp = OpenSecrets(keys, secrets, db);
+        var withRing = withRingSp.GetRequiredService<ICredentialStore>();
         var jira = await withRing.GetAsync("Jira"); var sn = await withRing.GetAsync("ServiceNow");
-        Check("Stored connector credentials decrypt with the restored key ring", jira is { Secret: JiraSecret, Username: "drill@example.com" } && sn is { Secret: ServiceNowSecret, Username: "svc-release" },
-            "Jira API token and ServiceNow basic secret read back exactly (through DataProtectionCredentialStore, the API's own class)");
+        Check("Stored connector credentials decrypt with the restored key ring and tenant keys", jira is { Secret: JiraSecret, Username: "drill@example.com" } && sn is { Secret: ServiceNowSecret, Username: "svc-release" },
+            "Jira API token and ServiceNow basic secret read back exactly (through DataProtectionCredentialStore and the envelope, the API's own classes; the wrapped data key comes from the restored database, the KEK from secrets/kek, protected by the restored key ring)");
 
         var noRing = Path.Combine(scratch, "restore-without-key-ring"); var noRingSecrets = Path.Combine(noRing, "secrets");
-        CopyDirectory(Path.Combine(offsite, "secrets"), noRingSecrets);   // the restore that forgot the key ring: same secrets directory, a brand-new empty key ring
-        var withoutRing = OpenCredentialStore(Path.Combine(noRing, "keys"), noRingSecrets);
+        CopyDirectory(Path.Combine(offsite, "secrets"), noRingSecrets);   // the restore that forgot the key ring: same secrets directory (KEK files included) and database, a brand-new empty key ring
+        var noRingDb = Path.Combine(noRing, "releasemgmt.db"); File.Copy(db, noRingDb);
+        using var withoutRingSp = OpenSecrets(Path.Combine(noRing, "keys"), noRingSecrets, noRingDb);
+        var withoutRing = withoutRingSp.GetRequiredService<ICredentialStore>();
         string failure;
         try { await withoutRing.GetAsync("Jira"); failure = "NO ERROR: the credentials were readable without the original key ring"; }
         catch (ConnectorException ex) { failure = ex.Message; }
-        Check("Without the key ring the credentials cannot be read, with a clear error", failure.Contains("key ring changed") && failure.Contains("enter them again"), failure);
+        Check("Without the key ring the credentials cannot be read, with a clear error", failure.Contains("key ring changed") && failure.Contains("enter them again") && !failure.Contains(JiraSecret), failure);
         Check("A restore without the key ring lists the connector as having no credentials (tolerant listing)", await withoutRing.KindAsync("Jira") is null, "KindAsync returns null, so the admin screen shows NoCredentials and the poller reports AuthFailed until the token is re-entered");
 
         var blob = File.ReadAllText(Path.Combine(secrets, "Jira.cred"));
         var dbBytes = File.ReadAllBytes(db);
-        Check("The secrets are encrypted at rest and never in SQLite", !blob.Contains(JiraSecret) && !blob.Contains("drill@example.com") && Encoding.UTF8.GetString(dbBytes).IndexOf(JiraSecret, StringComparison.Ordinal) < 0 && Encoding.UTF8.GetString(dbBytes).IndexOf(ServiceNowSecret, StringComparison.Ordinal) < 0,
-            $"Jira.cred is {blob.Length} characters of protected payload; neither secret appears in it or anywhere in the {dbBytes.Length / 1048576.0:0.0} MB database file");
+        Check("The secrets are envelopes at rest and never in SQLite", blob.StartsWith("REOSENV1.", StringComparison.Ordinal) && !blob.Contains(JiraSecret) && !blob.Contains("drill@example.com") && Encoding.UTF8.GetString(dbBytes).IndexOf(JiraSecret, StringComparison.Ordinal) < 0 && Encoding.UTF8.GetString(dbBytes).IndexOf(ServiceNowSecret, StringComparison.Ordinal) < 0,
+            $"Jira.cred is a REOSENV1 envelope of {blob.Length} characters; neither secret appears in it or anywhere in the {dbBytes.Length / 1048576.0:0.0} MB database file (which holds only the wrapped data key)");
+
+        // Crypto-shredding (REOS-202): on a copy of the restored instance, destroy the default tenant's keys. The credentials become unrecoverable, even with the key ring and the database as it was before the shred.
+        var shredRoot = Path.Combine(scratch, "shred"); var shredSecrets = Path.Combine(shredRoot, "secrets"); var shredDb = Path.Combine(shredRoot, "releasemgmt.db");
+        Directory.CreateDirectory(shredRoot); CopyDirectory(secrets, shredSecrets); File.Copy(db, shredDb);
+        string shredActor;
+        using (var c = new SqliteConnection($"Data Source={db};Mode=ReadOnly;Pooling=False")) { c.Open(); using var cmd = c.CreateCommand(); cmd.CommandText = "SELECT Id FROM Users LIMIT 1"; shredActor = (string)cmd.ExecuteScalar()!; }
+        using (var shredSp = OpenSecrets(keys, shredSecrets, shredDb))
+        {
+            var guard = await shredSp.GetRequiredService<ITenantKeyService>().ShredAsync(TenantIds.Default, "wrong-slug", "drill", new ReleaseMgmt.Domain.Services.Actor(shredActor));
+            Check("A shred without the tenant's slug is refused and destroys nothing", !guard.IsOk && guard.Failures[0].Guard == SecretGuards.SlugMismatch && (await shredSp.GetRequiredService<ICredentialStore>().GetAsync("Jira"))?.Secret == JiraSecret, "ShredAsync with a wrong slug returns SlugMismatch; the Jira token still reads");
+            var shred = await shredSp.GetRequiredService<ITenantKeyService>().ShredAsync(TenantIds.Default, "default", "disaster recovery drill: tenant offboarded", new ReleaseMgmt.Domain.Services.Actor(shredActor));
+            Check("Crypto-shredding the tenant succeeds", shred.IsOk && shred.Value!.KeysDestroyed >= 1, $"{shred.Value?.KeysDestroyed} key(s) destroyed, KEK files deleted");
+            string afterShred;
+            try { await shredSp.GetRequiredService<ICredentialStore>().GetAsync("Jira"); afterShred = "NO ERROR"; } catch (ConnectorException ex) { afterShred = ex.Message; }
+            Check("After a crypto-shred the credentials are unrecoverable, with a clear error", afterShred.Contains("destroyed") && afterShred.Contains("enter them again") && !afterShred.Contains(JiraSecret), afterShred);
+        }
+        SqliteConnection.ClearAllPools();
+        // the database as it was BEFORE the shred (it still holds the wrapped data key), the same key ring, and the secrets directory as the shred left it
+        var preShredDb = Path.Combine(shredRoot, "pre-shred.db"); File.Copy(db, preShredDb);
+        using (var oldSp = OpenSecrets(keys, shredSecrets, preShredDb))
+        {
+            string old;
+            try { await oldSp.GetRequiredService<ICredentialStore>().GetAsync("Jira"); old = "NO ERROR"; } catch (ConnectorException ex) { old = ex.Message; }
+            Check("Even the pre-shred database plus the key ring cannot recover them (the KEK is gone)", old.Contains("destroyed") && !old.Contains(JiraSecret), old);
+        }
+        SqliteConnection.ClearAllPools();
         report.Verify.Add(new StepTiming("Credential and key ring checks", Stopwatch.GetElapsedTime(t3).TotalSeconds, ""));
 
         // ------------------------------------------------------------------------------------------------------------------------------ attachments

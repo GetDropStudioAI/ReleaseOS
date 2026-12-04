@@ -442,6 +442,10 @@ public class EndpointRoleMatrixTests
         DELETE /api/v1/sso/mappings/{id}                         Admin
         POST /api/v1/sso/scim-tokens                             Admin
         DELETE /api/v1/sso/scim-tokens/{id}                      Admin
+        GET /api/v1/jobs/summary                                 Admin
+        GET /api/v1/jobs                                         Admin
+        POST /api/v1/jobs/{id}:requeue                           Admin
+        POST /api/v1/jobs/{id}:discard                           Admin
         GET /sso/{tenant}/login                                  Anonymous
         GET /sso/{tenant}/oidc/callback                          Anonymous
         POST /sso/{tenant}/saml/acs                              Anonymous

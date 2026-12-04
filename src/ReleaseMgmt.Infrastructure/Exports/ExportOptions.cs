@@ -11,8 +11,9 @@ namespace ReleaseMgmt.Infrastructure.Exports;
 /// <c>Exports:RetentionDays</c> (365, REOS-72: a generated file is deleted that many days after it was completed; the job row and its audit trail stay).
 /// </summary>
 public sealed record ExportOptions(string Directory, string? License, bool AllowEvaluationLicense, int PollSeconds, TimeSpan StaleAfter, int MaxAttempts, int AuditRowLimit, string? PdfA, bool UseSystemFonts = true,
-    int MaxOpenJobsPerUser = ExportOptions.DefaultMaxOpenJobsPerUser, int RetentionDays = ExportOptions.DefaultRetentionDays)
+    int MaxOpenJobsPerUser = ExportOptions.DefaultMaxOpenJobsPerUser, int RetentionDays = ExportOptions.DefaultRetentionDays, bool UseJobQueue = false)
 {
+    /// <summary>REOS-201: <c>Jobs:Queue:Exports</c>. True: a new export also queues a durable <c>export.render</c> job, the durable queue renders it (and runs the retention purge), and the in-process <see cref="ExportWorker"/> loop is not started. Default false: nothing changes.</summary>
     /// <summary>Default for <c>Exports:RetentionDays</c> (REOS-72, Q-050c, decided 2026-09-30 by John): every generated file, evidence packs and ZIPs included, is kept 365 days.</summary>
     public const int DefaultRetentionDays = 365;
     /// <summary>How often the worker looks for files past retention (at start-up, then this often).</summary>
@@ -46,7 +47,8 @@ public sealed record ExportOptions(string Directory, string? License, bool Allow
             config["Pdf:PdfA"],
             !bool.TryParse(config["Pdf:UseSystemFonts"], out var usf) || usf,
             Int(config["Exports:MaxOpenJobsPerUser"], DefaultMaxOpenJobsPerUser, 1),
-            ReadRetentionDays(config));
+            ReadRetentionDays(config),
+            config.GetValue("Jobs:Queue:Exports", false));
     }
 
     /// <summary><c>Exports:RetentionDays</c>: a whole number of days, at least 1. A value that is not one stops the start-up naming the key (fail fast: a typo must not delete evidence early).</summary>

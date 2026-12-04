@@ -27,6 +27,7 @@ public sealed class ExportWorker(ExportService jobs, ExportModelLoader loader, M
 
     protected override async Task ExecuteAsync(CancellationToken stop)
     {
+        if (options.UseJobQueue) return;   // REOS-201: the durable queue renders exports and runs the purge (Jobs:Queue:Exports)
         try
         {
             // Nothing else can be rendering at startup, so every Running job is an orphan of the previous process.
@@ -86,6 +87,19 @@ public sealed class ExportWorker(ExportService jobs, ExportModelLoader loader, M
     {
         if (!Directory.Exists(TempDir)) return;
         foreach (var f in Directory.EnumerateFiles(TempDir))
+            if (ExportFiles.TryDelete(f) is { } problem) log.LogWarning("{Problem}", problem);
+    }
+
+    /// <summary>REOS-201: renders one export the durable queue claimed (the same render the in-process loop does). Never throws for a failed render: the export is marked Failed and alerted, as always; only a shutdown is rethrown.</summary>
+    public Task RenderClaimedAsync(ExportJobs job, CancellationToken ct) => ProcessAsync(job, ct);
+
+    /// <summary>REOS-201: the retention purge and the sweep of abandoned temporary files, for the queue's <c>export.maintenance</c> job (every host may run it: only files older than the stale window are swept).</summary>
+    public async Task MaintainAsync(CancellationToken ct)
+    {
+        await jobs.PurgeExpiredAsync(ct);
+        if (!Directory.Exists(TempDir)) return;
+        var cutoff = time.GetUtcNow().UtcDateTime - options.StaleAfter;
+        foreach (var f in Directory.EnumerateFiles(TempDir).Where(f => File.GetLastWriteTimeUtc(f) < cutoff))
             if (ExportFiles.TryDelete(f) is { } problem) log.LogWarning("{Problem}", problem);
     }
 

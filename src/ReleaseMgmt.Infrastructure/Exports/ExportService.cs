@@ -9,6 +9,8 @@ using ReleaseMgmt.Infrastructure.Persistence;
 using ReleaseMgmt.Infrastructure.Reminders;
 using ReleaseMgmt.Infrastructure.Services;
 
+using ReleaseMgmt.Infrastructure.JobQueue;
+
 namespace ReleaseMgmt.Infrastructure.Exports;
 
 public static class ExportGuards
@@ -93,6 +95,12 @@ public sealed class ExportService(IDbContextFactory<ReleaseDbContext> dbf, TimeP
                 Parameters = Pack(new ExportJobParams(fmt, fmt == ExportKinds.Zip ? "application/zip" : "application/pdf")),
             };
             db.Set<ExportJobs>().Add(job);
+            // REOS-201: with the durable queue on, the render is queued in this same transaction (the job exists exactly when the export does), keyed by the export's id so a repeat can never queue it twice
+            if (options.UseJobQueue)
+            {
+                var workspace = WorkspaceScope.Current ?? WorkspaceIds.Default;
+                JobQueueService.Add(db, now, JobOptions.ExportRender, new { exportJobId = id, workspaceId = workspace }, await JobQueueService.TenantOfWorkspaceAsync(db, workspace, ct), "export:" + id, maxAttempts: options.MaxAttempts);
+            }
             Audit(db, actor, trainId, "ExportJob", id, "Enqueue", null, new { kind = k, format = fmt, job.FileName });
             await db.SaveChangesAsync(ct);
             return ServiceResult<ExportJobView>.Ok(await ViewAsync(db, job, ct));
@@ -198,6 +206,27 @@ public sealed class ExportService(IDbContextFactory<ReleaseDbContext> dbf, TimeP
             return ServiceResult<ExportJobs?>.Ok(job);
         }, ct);
         return r.IsOk ? r.Value : throw new InvalidOperationException("Could not claim an export job: " + Describe(r));
+    }
+
+    /// <summary>
+    /// REOS-201: the durable queue's claim of ONE export it was told about. Queued becomes Running (attempt counted); a job found Running was interrupted (its worker died and the queue gave the job to this one), so it is rendered
+    /// again and the attempt is counted; Done or Failed means there is nothing left to do (null). Runs inside the export's workspace.
+    /// </summary>
+    public async Task<ExportJobs?> ClaimByIdAsync(string jobId, CancellationToken ct = default)
+    {
+        var r = await RunAsync<ExportJobs?>(async db =>
+        {
+            var job = await db.Set<ExportJobs>().SingleOrDefaultAsync(j => j.Id == jobId, ct);
+            if (job is null || job.Status is "Done" or "Failed") return ServiceResult<ExportJobs?>.Ok(null);
+            var p = ParamsOf(job);
+            var resumed = job.Status == "Running";
+            job.Status = "Running"; job.Version++;
+            job.Parameters = Pack(p with { Attempts = p.Attempts + 1, StartedAt = Now, Error = null });
+            Audit(db, null, job.ReleaseTrainId, "ExportJob", job.Id, resumed ? "Resume" : "Start", null, new { attempt = p.Attempts + 1 });
+            await db.SaveChangesAsync(ct);
+            return ServiceResult<ExportJobs?>.Ok(job);
+        }, ct);
+        return r.IsOk ? r.Value : throw new InvalidOperationException("Could not claim the export job: " + Describe(r));
     }
 
     public async Task CompleteAsync(string jobId, string storagePath, string sha256, long sizeBytes, int? pages, CancellationToken ct = default)

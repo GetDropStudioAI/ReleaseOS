@@ -355,7 +355,7 @@ public class TriggerSuiteTests(TriggerSuiteFixture fx) : IClassFixture<TriggerSu
             "Notifications", "ImportJobs", "ExportJobs", "IcsTokens", "ConnectorState", "AuditEvents",
             "ReleaseTypes", "ReleaseVersions", "Environments", "Clients", "ReleaseClientDates", "CatalogServices", "IngestKeys", "Deployments", "MetricSamples", "MetricRollups", "ThresholdBreaches", "DeploymentControlActions",
             "ApprovalPolicies", "Approvals", "ApiTokens", "IdempotencyKeys", "WebhookSubscriptions", "WebhookDeliveries", "WebhookDeliveryAttempts", "ChangeRequests", "CabMeetings", "CabMeetingSeries", "AiActions", "EmailOutbox", "EmailSuppressions", "NotificationPreferences", "AiAllowancePeriods", "AiUsageLedger", "AiCreditPacks", "InboundWebhookEndpoints", "InboundWebhookDeliveries", "JiraWritebackSettings", "JiraWritebacks", "ExecDigestSettings", "ExecDigestRecipients", "ExecDigestSends", "ScheduledReports", "ScheduledReportRecipients", "ScheduledReportSends", "ServiceNowWritebackSettings", "ServiceNowChanges", "ServiceNowCabObservations",
-            "GitHubInstallations", "GitHubRepositories", "GitHubPullRequests", "GitHubTags", "GitHubManifests", "GitHubManifestItems", "SecretAccessLog"];
+            "GitHubInstallations", "GitHubRepositories", "GitHubPullRequests", "GitHubTags", "GitHubManifests", "GitHubManifestItems", "SecretAccessLog", "SlackConnections", "SlackUserLinks", "SlackMessages", "SlackEvents"];
         AssertTrue(roots.SequenceEqual(expectedRoots.Order()), "WorkspaceId on every root table, and only there", string.Join(",", roots));
         var moving = roots.Where(t => t is not ("AuditEvents" or "SecretAccessLog") && Count(db6, "SELECT count(*) FROM sqlite_master WHERE type='trigger' AND name=?", $"trg_Ws_{t}_Update") == 0).ToList();
         AssertTrue(moving.Count == 0, "every root table but the append-only audit log and secret access log refuses a change of workspace", string.Join(",", moving));
@@ -1279,7 +1279,7 @@ INSERT INTO TemplateTasks(Id,TemplateId,TemplateGateId,TaskDescription,SequenceO
         var roots = Rows(db, "SELECT m.name FROM sqlite_master m WHERE m.type='table' AND m.name NOT IN ('Users','Workspaces','Tenants') AND m.name NOT LIKE '__EF%' AND m.name NOT LIKE 'sqlite_%' AND EXISTS (SELECT 1 FROM pragma_table_info(m.name) WHERE name='TenantId') AND EXISTS (SELECT 1 FROM pragma_table_info(m.name) WHERE name='WorkspaceId')")   // REOS-200's tables are the tenant's own: TenantId, no WorkspaceId
             .Select(r => (string)r[0]!).Order().ToList();
         string[] appendOnly = ["AiCreditPacks", "GitHubManifestItems", "GitHubManifests", "SecretAccessLog", "ServiceNowCabObservations"];
-        AssertTrue(roots.Count == 66, "TenantId on every table that has WorkspaceId (66), on Users and on Workspaces, and on TenantKeys (REOS-202, no workspace)", roots.Count.ToString());
+        AssertTrue(roots.Count == 70, "TenantId on every table that has WorkspaceId (70), on Users and on Workspaces, and on TenantKeys (REOS-202, no workspace)", roots.Count.ToString());
         AssertTrue(Rows(db, "SELECT m.name FROM sqlite_master m WHERE m.type='table' AND m.name NOT LIKE '__EF%' AND m.name NOT LIKE 'sqlite_%' AND EXISTS (SELECT 1 FROM pragma_table_info(m.name) WHERE name='WorkspaceId') AND NOT EXISTS (SELECT 1 FROM pragma_table_info(m.name) WHERE name='TenantId')").Count == 0,
             "no table with WorkspaceId lacks TenantId");
         var noMoveRule = roots.Where(t => Count(db, "SELECT count(*) FROM sqlite_master WHERE type='trigger' AND name=?", $"trg_Tn_{t}_Update") == 0).ToList();
@@ -1477,4 +1477,74 @@ INSERT INTO TemplateTasks(Id,TemplateId,TemplateGateId,TaskDescription,SequenceO
         Check(db, "UPDATE JobSchedules SET TenantId='globex' WHERE Id='s2'", false, "a schedule moved to another tenant", null, TnMove);
     }
     // <<< UPGRADE 031 <<<
+
+    // >>> UPGRADE 033 (REOS-173): Slack app, ported from tests/reference/test_schema.py. >>>
+    [Fact]
+    public void Slack_connection_is_opt_in_a_disabled_connector_sends_nothing_and_links_messages_and_events_never_move()
+    {
+        const string TnMove = "cannot move to another tenant", TnInsert = "must belong to the tenant of its workspace", WsMove = "cannot move to another workspace";
+        using var db = fx.Fresh();
+        Exec(db, "INSERT INTO Tenants(Id,Name,Slug,CreatedAt) VALUES('acme','Acme','acme',?),('globex','Globex','globex',?)", Now, Now);
+        Exec(db, "INSERT INTO Workspaces(Id,Name,Slug,CreatedAt,TenantId) VALUES('wa','Acme prod','acme-prod',?,'acme'),('wb','Acme test','acme-test',?,'acme'),('wg','Globex','globex',?,'globex')", Now, Now, Now);
+        Exec(db, "INSERT INTO Users(Id,Email,DisplayName,Role,TenantId) VALUES('ua','a@acme.example','Acme RTE','RTE','acme'),('ug','g@globex.example','Globex RTE','RTE','globex')");
+        const string Sc = "INSERT INTO SlackConnections(Id,WorkspaceId,SlackTeamId,SlackTeamName,BotUserId,Status,AnnouncementChannelId,AnnouncementChannelName,CredentialsSetAt,CreatedByUserId,CreatedAt,TenantId) VALUES(?,?,?,?,?,?,?,?,?,?,?,?)";
+        object?[] Conn(string id, string ws, string team, string? bot, string status, string? chan, string? at, string by, string tenant) => [id, ws, team, "Slack", bot, status, chan, chan is null ? null : "announcements", at, by, Now, tenant];
+        Check(db, Sc, true, "a connection starts Disabled", Conn("c1", "wa", "T01ACME", null, "Disabled", null, null, "ua", "acme"));
+        AssertTrue(Rows(db, "SELECT Status, CredentialVersion, Version FROM SlackConnections WHERE Id='c1'").Single().SequenceEqual(new object?[] { "Disabled", 1L, 1L }), "a new connection is Disabled (opt-in) at credential version 1");
+        Check(db, Sc, false, "a second live connection for the same workspace", Conn("c2", "wa", "T02ACME", null, "Disabled", null, null, "ua", "acme"), "UNIQUE");
+        Check(db, Sc, false, "the same Slack workspace connected twice", Conn("c2", "wb", "T01ACME", null, "Disabled", null, null, "ua", "acme"), "UNIQUE");
+        Check(db, Sc, true, "an Active connection with verified credentials", Conn("c2", "wb", "T02ACME", "U0BOT2", "Active", "C0ANN", Now, "ua", "acme"));
+        Check(db, Sc, false, "an Active connection whose credentials were never verified", Conn("c3", "wg", "T03GLOBEX", null, "Active", null, null, "ug", "globex"), "CHECK");
+        Check(db, Sc, false, "a connection of Globex stamped into Acme's workspace", Conn("c3", "wa", "T03GLOBEX", null, "Disabled", null, null, "ug", "globex"), TnInsert);
+        Check(db, Sc, true, "a connection of Globex in Globex's workspace", Conn("c3", "wg", "T03GLOBEX", null, "Disabled", null, null, "ug", "globex"));
+        Check(db, "UPDATE SlackConnections SET WorkspaceId='wb' WHERE Id='c1'", false, "a connection moved to another workspace", null, WsMove);
+        Check(db, "UPDATE SlackConnections SET TenantId='globex' WHERE Id='c1'", false, "a connection moved to another tenant", null, TnMove);
+        Check(db, "UPDATE SlackConnections SET SlackTeamId='T09OTHER' WHERE Id='c1'", false, "a connection pointed at another Slack workspace", null, "keeps its Slack workspace");
+        Check(db, "UPDATE SlackConnections SET Status='Active', BotUserId='U0BOT1', CredentialsSetAt=?, CredentialVersion=2, Version=2 WHERE Id='c1'", true, "a connection verified and enabled", [Now]);
+        Check(db, "UPDATE SlackConnections SET Status='Revoked' WHERE Id='c2'", true, "a connection revoked");
+        Check(db, "UPDATE SlackConnections SET Status='Active' WHERE Id='c2'", false, "a revoked connection brought back", null, "revoked Slack connection is final");
+        Check(db, Sc, true, "the Slack workspace of a revoked connection connected again as a new connection", Conn("c4", "wb", "T02ACME", null, "Disabled", null, null, "ua", "acme"));
+        const string Su = "INSERT INTO SlackUserLinks(Id,WorkspaceId,ConnectionId,SlackUserId,UserId,VerifiedEmail,Status,LinkedAt,TenantId) VALUES(?,?,?,?,?,?,'Active',?,?)";
+        Check(db, Su, true, "a Slack user linked to an Acme person", ["l1", "wa", "c1", "U0ALICE", "ua", "a@acme.example", Now, "acme"]);
+        Check(db, Su, false, "the same Slack user linked twice at once", ["l2", "wa", "c1", "U0ALICE", "ua", "a@acme.example", Now, "acme"], "UNIQUE");
+        Check(db, Su, false, "a link of another workspace to this connection", ["l2", "wb", "c1", "U0BOB", "ua", "a@acme.example", Now, "acme"], "belongs to another workspace");
+        Check(db, Su, false, "a link to a person of another tenant", ["l2", "wa", "c1", "U0BOB", "ug", "g@globex.example", Now, "acme"], "own tenant");
+        Check(db, "UPDATE SlackUserLinks SET WorkspaceId='wb' WHERE Id='l1'", false, "a link moved to another workspace", null, WsMove);
+        Check(db, "UPDATE SlackUserLinks SET TenantId='globex' WHERE Id='l1'", false, "a link moved to another tenant", null, TnMove);
+        Check(db, "UPDATE SlackUserLinks SET UserId='rte' WHERE Id='l1'", false, "a link handed to another person", null, "keeps its Slack user and its person");
+        Check(db, "UPDATE SlackUserLinks SET Status='Revoked', RevokedAt=?, RevokedByUserId='ua', Version=2 WHERE Id='l1'", true, "a link revoked", [Now]);
+        Check(db, "UPDATE SlackUserLinks SET Status='Active', RevokedAt=NULL WHERE Id='l1'", false, "a revoked link reactivated", null, "revoked Slack link is final");
+        Check(db, Su, true, "the same Slack user linked again after the first link was revoked", ["l3", "wa", "c1", "U0ALICE", "ua", "a@acme.example", Now, "acme"]);
+        const string Sm = "INSERT INTO SlackMessages(Id,WorkspaceId,ConnectionId,Kind,ChannelId,ChannelName,SubjectType,SubjectId,Text,CreatedByUserId,CreatedAt,TenantId) VALUES(?,?,?,?,'C0ANN','announcements',?,?,'hello','ua',?,?)";
+        Check(db, Sm, true, "an announcement queued for an Active connection", ["m1", "wa", "c1", "Announcement", null, null, Now, "acme"]);
+        Check(db, Sm, false, "a message queued for a Disabled connection", ["m2", "wg", "c3", "Announcement", null, null, Now, "globex"], "sends nothing");
+        Check(db, Sm, false, "a message queued for a Revoked connection", ["m2", "wb", "c2", "Announcement", null, null, Now, "acme"], "sends nothing");
+        Check(db, Sm, false, "a message of another workspace on this connection", ["m2", "wb", "c1", "Announcement", null, null, Now, "acme"], "belongs to another workspace");
+        Check(db, Sm, false, "a message stamped with another tenant", ["m2", "wa", "c1", "Announcement", null, null, Now, "globex"], TnInsert);
+        Check(db, Sm, false, "an approval prompt with no approval to decide", ["m2", "wa", "c1", "ApprovalPrompt", null, null, Now, "acme"], "CHECK");
+        Check(db, Sm, true, "an approval prompt for an approval", ["m3", "wa", "c1", "ApprovalPrompt", "Approval", "ap1", Now, "acme"]);
+        Check(db, "UPDATE SlackMessages SET WorkspaceId='wb' WHERE Id='m1'", false, "a message moved to another workspace", null, WsMove);
+        Check(db, "UPDATE SlackMessages SET TenantId='globex' WHERE Id='m1'", false, "a message moved to another tenant", null, TnMove);
+        Check(db, "UPDATE SlackMessages SET Text='something else' WHERE Id='m1'", false, "a queued message reworded after it was confirmed", null, "never change after it is queued");
+        Check(db, "UPDATE SlackMessages SET ChannelId='C0ELSE' WHERE Id='m1'", false, "a queued message sent to another channel after it was confirmed", null, "never change after it is queued");
+        Check(db, "UPDATE SlackMessages SET Status='Sent', SlackTs='1733310000.000100', SentAt=?, AttemptCount=1, Version=2 WHERE Id='m1'", true, "a message sent", [Now]);
+        Check(db, "UPDATE SlackMessages SET Status='Queued', SlackTs=NULL, SentAt=NULL WHERE Id='m1'", false, "a sent message queued again", null, "sent Slack message is final");
+        Check(db, "UPDATE SlackMessages SET Status='Failed', LastError='channel_not_found' WHERE Id='m3'", true, "a message that could not be delivered");
+        Check(db, "UPDATE SlackMessages SET Status='Queued', Version=3 WHERE Id='m3'", true, "a failed message queued again by a person");
+        const string Se = "INSERT INTO SlackEvents(Id,WorkspaceId,ConnectionId,EventKey,Kind,SlackUserId,BodySha256,Status,RefusalGuard,ReceivedAt,TenantId) VALUES(?,?,?,?,'Interaction','U0ALICE',?,?,?,?,?)";
+        var sha = new string('a', 64);
+        Check(db, Se, true, "a verified button press recorded", ["e1", "wa", "c1", "1337.42.abc", sha, "Processed", null, Now, "acme"]);
+        Check(db, Se, false, "the same Slack id twice on a connection", ["e2", "wa", "c1", "1337.42.abc", sha, "Processed", null, Now, "acme"], "UNIQUE");
+        Check(db, Se, true, "a refusal recorded with its guard", ["e2", "wa", "c1", "1337.43.abc", sha, "Refused", "SlackUserNotMapped", Now, "acme"]);
+        Check(db, Se, false, "a refusal with no guard", ["e3", "wa", "c1", "1337.44.abc", sha, "Refused", null, Now, "acme"], "CHECK");
+        Check(db, Se, false, "an event of another workspace on this connection", ["e3", "wb", "c1", "1337.44.abc", sha, "Processed", null, Now, "acme"], "belongs to another workspace");
+        Check(db, Se, false, "an event stamped with another tenant", ["e3", "wa", "c1", "1337.44.abc", sha, "Processed", null, Now, "globex"], TnInsert);
+        Check(db, "UPDATE SlackEvents SET DuplicateCount=1, Version=2 WHERE Id='e1'", true, "a repeat counted");
+        Check(db, "UPDATE SlackEvents SET WorkspaceId='wb' WHERE Id='e1'", false, "an event moved to another workspace", null, WsMove);
+        Check(db, "UPDATE SlackEvents SET TenantId='globex' WHERE Id='e1'", false, "an event moved to another tenant", null, TnMove);
+        Check(db, "UPDATE SlackEvents SET BodySha256=? WHERE Id='e1'", false, "an event given another body hash", [new string('b', 64)], "never changes who sent it");
+        Check(db, "UPDATE SlackEvents SET Status='Refused', RefusalGuard='X' WHERE Id='e1'", false, "a processed event turned into a refusal afterwards", null, "recorded once");
+        AssertTrue(Count(db, "SELECT count(*) FROM sqlite_master WHERE type='trigger' AND (name LIKE 'trg_Slack_%' OR name LIKE 'trg_Ws_Slack%' OR name LIKE 'trg_Tn_Slack%')") == 25, "the Slack tables carry 25 triggers");
+    }
+    // <<< UPGRADE 033 <<<
 }

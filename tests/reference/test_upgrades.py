@@ -979,6 +979,34 @@ for sql, want, label in [
     except sqlite3.DatabaseError as e:
         check(want is not None and want in str(e), label + f" ({e})")
 # <<< UPGRADE 031 <<<
+# >>> UPGRADE 033 (REOS-173): the four Slack tables are new and EMPTY (a connection starts Disabled), 25 triggers and 5 indexes are added, and nothing existing changes >>>
+t33 = baseline_db()
+for s in SCRIPTS:
+    if s.name[:3] >= "033":
+        break
+    t33.executescript(s.read_text())
+before33 = shape(t33)
+rows33 = {t: t33.execute(f"SELECT COUNT(*) FROM {t}").fetchone()[0] for t in ("Users", "ReleaseTrains", "AuditEvents", "Tenants", "Workspaces", "Jobs", "SecretAccessLog")}
+for s in SCRIPTS:
+    if s.name.startswith("033_"):
+        t33.executescript(s.read_text())
+check(all(t33.execute(f"SELECT COUNT(*) FROM {t}").fetchone() == (0,) for t in ("SlackConnections", "SlackUserLinks", "SlackMessages", "SlackEvents")), "033: the Slack tables start empty (nothing is connected after the upgrade)")
+check({t: t33.execute(f"SELECT COUNT(*) FROM {t}").fetchone()[0] for t in rows33} == rows33, "033: existing rows are untouched")
+check(t33.execute("SELECT COUNT(*) FROM sqlite_master WHERE type='trigger' AND (name LIKE 'trg_Slack_%' OR name LIKE 'trg_Ws_Slack%' OR name LIKE 'trg_Tn_Slack%')").fetchone() == (25,), "033: the 25 Slack triggers exist")
+check(t33.execute("SELECT COUNT(*) FROM sqlite_master WHERE type='index' AND (name LIKE 'UX_Slack%' OR name LIKE 'IX_Slack%')").fetchone() == (5,), "033: and its five indexes")
+check({k: v for k, v in shape(t33).items() if k in before33} == before33, "033: no existing table, index or trigger changes")
+t33.execute("PRAGMA foreign_keys=ON")
+for sql, want, label in [
+    ("INSERT INTO SlackConnections (Id, SlackTeamId, SlackTeamName, CreatedByUserId, CreatedAt) VALUES ('c1', 'T01ACME', 'Acme', 'u1', '2026-12-04T00:00:00Z')", None, "033: a connection can be made, and starts Disabled in the default tenant"),
+    ("INSERT INTO SlackMessages (Id, ConnectionId, Kind, ChannelId, ChannelName, Text, CreatedByUserId, CreatedAt) VALUES ('m1', 'c1', 'Announcement', 'C0ANN', 'announcements', 'hello', 'u1', '2026-12-04T00:00:00Z')", "sends nothing", "033: a Disabled connection sends nothing"),
+    ("UPDATE SlackConnections SET SlackTeamId = 'T09OTHER' WHERE Id = 'c1'", "keeps its Slack workspace", "033: a connection keeps its Slack workspace"),
+]:
+    try:
+        t33.execute(sql)
+        check(want is None, label)
+    except sqlite3.DatabaseError as e:
+        check(want is not None and want in str(e), label + f" ({e})")
+# <<< UPGRADE 033 <<<
 again = baseline_db()
 for s in SCRIPTS:
     again.executescript(s.read_text())

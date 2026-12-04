@@ -2093,5 +2093,61 @@ check(d29, "INSERT INTO Users(Id,Email,DisplayName,Role,TenantId,IdpIssuer,IdpSu
 check(d29, "INSERT INTO Users(Id,Email,DisplayName,Role,TenantId,IdpIssuer,IdpSubject) VALUES('uy','y@acme.example','Y','Viewer','acme','https://login.example/acme/v2.0','sub-8')", True, "an Acme account created bound to Acme's identity")
 # <<< UPGRADE 029 <<<
 
+# >>> UPGRADE 031 (REOS-201): durable job queue. A job is a tenant's own row, never moves, never changes what it is, and a finished job is never reopened >>>
+SECTION = "Durable job queue: jobs, schedules, leases, idempotency, dead letters (REOS-201)"
+print(SECTION)
+d31 = db_fresh()
+d31.executescript(f"""
+INSERT INTO Tenants(Id,Name,Slug,CreatedAt) VALUES('acme','Acme','acme','{NOW}'),('globex','Globex','globex','{NOW}');
+""")
+JB = "INSERT INTO Jobs(Id,Type,Payload,IdempotencyKey,Status,RunAt,AttemptCount,MaxAttempts,LeaseOwner,LeaseExpiresAt,StartedAt,FinishedAt,LastError,CreatedAt,TenantId) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,'" + NOW + "',?)"
+Z = '2026-12-04T10:00:00Z'
+check(d31, JB, True, "a queued job of Acme", ('j1', 'email.pass', '{}', 'email.pass:2026-12-04T10:00:00Z', 'Queued', Z, 0, 5, None, None, None, None, None, 'acme'))
+check(d31, JB, False, "the same key for the same type twice in a tenant", ('j2', 'email.pass', '{}', 'email.pass:2026-12-04T10:00:00Z', 'Queued', Z, 0, 5, None, None, None, None, None, 'acme'), expect="UNIQUE")
+check(d31, JB, True, "the same key in another tenant", ('j2', 'email.pass', '{}', 'email.pass:2026-12-04T10:00:00Z', 'Queued', Z, 0, 5, None, None, None, None, None, 'globex'))
+check(d31, JB, True, "the same key for another type", ('j3', 'export.render', '{}', 'email.pass:2026-12-04T10:00:00Z', 'Queued', Z, 0, 5, None, None, None, None, None, 'acme'))
+check(d31, JB, True, "two jobs with no key", ('j4', 'export.render', '{"id":"e1"}', None, 'Queued', Z, 0, 5, None, None, None, None, None, 'acme'))
+check(d31, JB, True, "a second job with no key", ('j5', 'export.render', '{"id":"e2"}', None, 'Queued', Z, 0, 5, None, None, None, None, None, 'acme'))
+check(d31, JB, False, "a job of a tenant that does not exist", ('j6', 'x', '{}', None, 'Queued', Z, 0, 5, None, None, None, None, None, 'nobody'), expect="FOREIGN KEY")
+check(d31, JB, False, "a type with a capital letter", ('j6', 'Email.Pass', '{}', None, 'Queued', Z, 0, 5, None, None, None, None, None, 'acme'), expect="CHECK")
+check(d31, JB, False, "a payload that is not JSON", ('j6', 'x', 'not json', None, 'Queued', Z, 0, 5, None, None, None, None, None, 'acme'), expect="CHECK")
+check(d31, JB, False, "a status that does not exist", ('j6', 'x', '{}', None, 'Stuck', Z, 0, 5, None, None, None, None, None, 'acme'), expect="CHECK")
+check(d31, JB, False, "a running job with no lease", ('j6', 'x', '{}', None, 'Running', Z, 1, 5, None, None, Z, None, None, 'acme'), expect="CHECK")
+check(d31, JB, False, "a queued job holding a lease", ('j6', 'x', '{}', None, 'Queued', Z, 0, 5, 'host-a', Z, None, None, None, 'acme'), expect="CHECK")
+check(d31, JB, True, "a running job with its lease", ('j6', 'x', '{}', None, 'Running', Z, 1, 5, 'host-a:1', '2026-12-04T10:05:00Z', Z, None, None, 'acme'))
+check(d31, JB, False, "a done job with no finish time", ('j7', 'x', '{}', None, 'Done', Z, 1, 5, None, None, Z, None, None, 'acme'), expect="CHECK")
+check(d31, JB, False, "a queued job with a finish time", ('j7', 'x', '{}', None, 'Queued', Z, 0, 5, None, None, None, Z, None, 'acme'), expect="CHECK")
+check(d31, JB, False, "a dead letter that says nothing about why", ('j7', 'x', '{}', None, 'DeadLetter', Z, 5, 5, None, None, Z, Z, None, 'acme'), expect="CHECK")
+check(d31, JB, False, "a retrying job that says nothing about why", ('j7', 'x', '{}', None, 'Retrying', Z, 1, 5, None, None, Z, None, None, 'acme'), expect="CHECK")
+check(d31, JB, False, "more attempts than are allowed", ('j7', 'x', '{}', None, 'Queued', Z, 6, 5, None, None, None, None, None, 'acme'), expect="CHECK")
+check(d31, JB, True, "a dead letter with its reason", ('j7', 'x', '{}', None, 'DeadLetter', Z, 5, 5, None, None, Z, Z, 'The provider refused five times', 'acme'))
+check(d31, JB, True, "a retrying job with its reason", ('j8', 'x', '{}', None, 'Retrying', Z, 1, 5, None, None, Z, None, 'timeout', 'acme'))
+check(d31, "UPDATE Jobs SET TenantId='globex' WHERE Id='j1'", False, "a job moved to another tenant", expect=TN_MOVE)
+check(d31, "UPDATE Jobs SET Type='export.render' WHERE Id='j1'", False, "a queued job turned into another type", expect="never change after it is queued")
+check(d31, "UPDATE Jobs SET Payload='{\"x\":1}' WHERE Id='j1'", False, "a queued job given another payload", expect="never change after it is queued")
+check(d31, "UPDATE Jobs SET IdempotencyKey='other' WHERE Id='j1'", False, "a queued job given another key", expect="never change after it is queued")
+check(d31, "UPDATE Jobs SET Type=Type, Payload=Payload WHERE Id='j1'", True, "a write that leaves the job's identity alone")
+check(d31, "UPDATE Jobs SET Status='Running', AttemptCount=1, LeaseOwner='host-a:1', LeaseExpiresAt='2026-12-04T10:05:00Z', StartedAt='" + Z + "' WHERE Id='j1'", True, "a job claimed")
+check(d31, "UPDATE Jobs SET Status='Done', LeaseOwner=NULL, LeaseExpiresAt=NULL, FinishedAt='" + Z + "' WHERE Id='j1'", True, "a job finished")
+check(d31, "UPDATE Jobs SET Status='Queued', FinishedAt=NULL WHERE Id='j1'", False, "a finished job reopened", expect="cannot be reopened")
+check(d31, "UPDATE Jobs SET Status='Discarded' WHERE Id='j1'", False, "a finished job discarded afterwards", expect="cannot be reopened")
+check(d31, "UPDATE Jobs SET Status='Discarded', FinishedAt='" + Z + "' WHERE Id='j7'", True, "a dead letter discarded by a person")
+check(d31, JB, True, "another dead letter", ('j9', 'x', '{}', None, 'DeadLetter', Z, 5, 5, None, None, Z, Z, 'gave up', 'acme'))
+check(d31, "UPDATE Jobs SET Status='Running', LeaseOwner='h', LeaseExpiresAt='" + Z + "', FinishedAt=NULL WHERE Id='j9'", False, "a dead letter put straight back to running", expect="can only be requeued or discarded")
+check(d31, "UPDATE Jobs SET Status='Retrying', FinishedAt=NULL WHERE Id='j9'", False, "a dead letter put back to retrying", expect="can only be requeued or discarded")
+check(d31, "UPDATE Jobs SET Status='Queued', AttemptCount=0, FinishedAt=NULL, LastError=NULL WHERE Id='j9'", True, "a dead letter requeued by a person")
+SCH = "INSERT INTO JobSchedules(Id,Name,Type,Payload,IntervalSeconds,NextRunAt,Enabled,CreatedAt,TenantId) VALUES(?,?,?,?,?,?,?,'" + NOW + "',?)"
+check(d31, SCH, True, "a schedule", ('s1', 'email.pass', 'email.pass', '{}', 30, Z, 1, 'default'))
+check(d31, SCH, False, "the same schedule name twice in a tenant", ('s2', 'email.pass', 'email.pass', '{}', 30, Z, 1, 'default'), expect="UNIQUE")
+check(d31, SCH, True, "the same schedule name in another tenant", ('s2', 'email.pass', 'email.pass', '{}', 30, Z, 1, 'acme'))
+check(d31, SCH, False, "a schedule that runs every zero seconds", ('s3', 'x', 'x', '{}', 0, Z, 1, 'acme'), expect="CHECK")
+check(d31, SCH, False, "a schedule that is neither on nor off", ('s3', 'x', 'x', '{}', 30, Z, 2, 'acme'), expect="CHECK")
+check(d31, "UPDATE JobSchedules SET TenantId='globex' WHERE Id='s2'", False, "a schedule moved to another tenant", expect=TN_MOVE)
+check(d31, "UPDATE JobSchedules SET NextRunAt='2026-12-04T10:00:30Z' WHERE Id='s1' AND NextRunAt='" + Z + "'", True, "a slot taken: the schedule moves forward only if it is still where it was")
+n_before = d31.execute("SELECT COUNT(*) FROM JobSchedules WHERE NextRunAt='2026-12-04T10:00:30Z'").fetchone()[0]
+cur = d31.execute("UPDATE JobSchedules SET NextRunAt='2026-12-04T10:01:00Z' WHERE Id='s1' AND NextRunAt='" + Z + "'")
+assert_true(cur.rowcount == 0 and n_before == 1, "a second host taking the same slot changes nothing (the compare-and-set that makes a slot run once)")
+# <<< UPGRADE 031 <<<
+
 print(f"\n{passed} passed, {failed} failed")
 sys.exit(1 if failed else 0)

@@ -16,6 +16,7 @@ namespace ReleaseMgmt.Api.Auth;
 /// <item>A workspace the person is not a member of, an archived one, or one that does not exist is the same 404 <c>WorkspaceNotFound</c>: the answer does
 /// not say whether it exists.</item>
 /// </list>
+/// The tenant is never named by the request: it is the signed-in person's own (REOS-199), and only that tenant's workspaces can be reached. A suspended tenant gets 403 <c>TenantSuspended</c>.
 /// The person's role claims are replaced by the role held in that workspace, so every policy and inline role check is per workspace, and the rest of the
 /// request runs inside <see cref="WorkspaceScope"/>. A signed-in person who is a member of no workspace holds no role (every role policy refuses) and
 /// runs in a workspace that has no rows, so nothing is shown or written by mistake.
@@ -27,10 +28,15 @@ public sealed class WorkspaceResolution(RequestDelegate next, IDbContextFactory<
     /// <summary>REOS-106: the workspace the person last chose, set by the SPA. A last resort for requests that cannot carry the header (links, downloads); never an error.</summary>
     public const string Cookie = "reos.workspace";
     public const string Claim = "ws";
+    /// <summary>REOS-199: the signed-in person's tenant, set here from the account row. Never read from the request: no header, query value or cookie can name a tenant.</summary>
+    public const string TenantClaim = "tn";
+    public const string TenantSuspended = "TenantSuspended";
     public const string NotFound = "WorkspaceNotFound";
     public const string Required = "WorkspaceRequired";
     /// <summary>The workspace of a person who is a member of none: no row has it, so its queries are empty and its writes fail.</summary>
     public const string Nowhere = "~none";
+    /// <summary>The tenant of an account that does not exist: no row has it.</summary>
+    public const string NoTenant = "~none";
 
     public async Task InvokeAsync(HttpContext http)
     {
@@ -44,12 +50,26 @@ public sealed class WorkspaceResolution(RequestDelegate next, IDbContextFactory<
         string? remembered = null;
         if (asked is null && http.Request.Cookies.TryGetValue(Cookie, out var c) && !string.IsNullOrWhiteSpace(c)) remembered = c.Trim();
 
+        // REOS-199: the tenant is the signed-in person's own (their account row, read here by the server). Only that tenant's workspaces can be reached,
+        // whatever the request names; an account that is not found is in no tenant, so nothing is visible.
+        string tenant;
+        bool suspended;
         List<(string Id, string Slug, string Role)> mine;
         await using (var db = await dbf.CreateDbContextAsync(http.RequestAborted))
+        {
+            tenant = await db.Set<Users>().IgnoreQueryFilters().AsNoTracking().Where(x => x.Id == uid).Select(x => x.TenantId).FirstOrDefaultAsync(http.RequestAborted) ?? NoTenant;
+            suspended = await db.Set<Tenants>().IgnoreQueryFilters().AsNoTracking().AnyAsync(x => x.Id == tenant && x.Status != "Active", http.RequestAborted);
             mine = [.. (await (from m in db.Set<WorkspaceMembers>().IgnoreQueryFilters().AsNoTracking()
-                               join w in db.Set<Workspaces>().AsNoTracking() on m.WorkspaceId equals w.Id
-                               where m.UserId == uid && w.ArchivedAt == null
+                               join w in db.Set<Workspaces>().IgnoreQueryFilters().AsNoTracking() on m.WorkspaceId equals w.Id
+                               where m.UserId == uid && w.ArchivedAt == null && w.TenantId == tenant && m.TenantId == tenant
                                select new { w.Id, w.Slug, m.Role }).ToListAsync(http.RequestAborted)).Select(x => (x.Id, x.Slug, x.Role))];
+        }
+        if (suspended)
+        {
+            http.Response.StatusCode = StatusCodes.Status403Forbidden;
+            await http.Response.WriteAsJsonAsync(new { guard = TenantSuspended, message = "Your organisation's access to ReleaseOS is suspended" });
+            return;
+        }
 
         (string Id, string Slug, string Role)? current;
         if (asked is not null)
@@ -75,7 +95,8 @@ public sealed class WorkspaceResolution(RequestDelegate next, IDbContextFactory<
             return;
         }
 
-        http.User = WithRole(http.User, current?.Id ?? Nowhere, current?.Role);
+        http.User = WithRole(http.User, current?.Id ?? Nowhere, current?.Role, tenant);
+        using (TenantScope.Enter(tenant))
         using (WorkspaceScope.Enter(current?.Id ?? Nowhere))
             await next(http);
     }
@@ -85,18 +106,19 @@ public sealed class WorkspaceResolution(RequestDelegate next, IDbContextFactory<
         HttpMethods.IsGet(r.Method) && (r.Path.Equals("/api/v1/me", StringComparison.OrdinalIgnoreCase) || r.Path.Equals("/api/v1/workspaces", StringComparison.OrdinalIgnoreCase));
 
     /// <summary>The principal with its role claims replaced by the workspace role (none for a non-member) and the workspace in <see cref="Claim"/>.</summary>
-    private static ClaimsPrincipal WithRole(ClaimsPrincipal user, string workspaceId, string? role)
+    private static ClaimsPrincipal WithRole(ClaimsPrincipal user, string workspaceId, string? role, string tenantId)
     {
         var principal = new ClaimsPrincipal();
         foreach (var identity in user.Identities)
         {
-            var copy = new ClaimsIdentity(identity.Claims.Where(c => c.Type != identity.RoleClaimType && c.Type != ClaimTypes.Role && c.Type != Claim),
+            var copy = new ClaimsIdentity(identity.Claims.Where(c => c.Type != identity.RoleClaimType && c.Type != ClaimTypes.Role && c.Type != Claim && c.Type != TenantClaim),
                 identity.AuthenticationType, identity.NameClaimType, identity.RoleClaimType);
             if (identity == user.Identity)
             {
                 if (role is not null) copy.AddClaim(new Claim(identity.RoleClaimType, role));
                 if (role is not null && identity.RoleClaimType != ClaimTypes.Role) copy.AddClaim(new Claim(ClaimTypes.Role, role));
                 copy.AddClaim(new Claim(Claim, workspaceId));
+                copy.AddClaim(new Claim(TenantClaim, tenantId));
             }
             principal.AddIdentity(copy);
         }

@@ -92,7 +92,7 @@ public static class WebhookUrlProtectionUpgrade
                     throw new InvalidOperationException($"Webhook destination '{row.Name}' ({row.Id}) does not hold an absolute URL; fix or remove it before upgrading");
                 var host = HostOf(uri);
                 var p = vault.Protect(row.Url);
-                await ExecAsync(c, "INSERT INTO WebhookDestinations(Id,Name,Host,ProtectedUrl,UrlHmac,Kind,Version,WorkspaceId) VALUES($id,$n,$h,$p,$m,$k,$v,$w)", ct, tx,
+                await ExecAsync(c, "INSERT INTO WebhookDestinations(Id,Name,Host,ProtectedUrl,UrlHmac,Kind,Version,WorkspaceId,TenantId) VALUES($id,$n,$h,$p,$m,$k,$v,$w,(SELECT TenantId FROM Workspaces WHERE Id=$w))", ct, tx,
                     ("$id", row.Id), ("$n", row.Name), ("$h", host), ("$p", p.ProtectedUrl), ("$m", p.UrlHmac), ("$k", row.Kind), ("$v", row.Version + 1), ("$w", row.Workspace));
                 await AuditAsync(c, tx, now, row.Id, row.Workspace, "ProtectUrl", new { row.Name, row.Kind, Host = host }, ct);
             }
@@ -125,7 +125,7 @@ public static class WebhookUrlProtectionUpgrade
     }
 
     private static Task AuditAsync(SqliteConnection c, SqliteTransaction tx, string now, string id, string workspace, string action, object after, CancellationToken ct) =>
-        ExecAsync(c, "INSERT INTO AuditEvents(OccurredAt,ActorUserId,EntityType,EntityId,Action,AfterJson,WorkspaceId) VALUES($t,NULL,'WebhookDestination',$id,$a,$j,$w)", ct, tx,
+        ExecAsync(c, "INSERT INTO AuditEvents(OccurredAt,ActorUserId,EntityType,EntityId,Action,AfterJson,WorkspaceId,TenantId) VALUES($t,NULL,'WebhookDestination',$id,$a,$j,$w,COALESCE((SELECT TenantId FROM Workspaces WHERE Id=$w),'default'))", ct, tx,
             ("$t", now), ("$id", id), ("$a", action), ("$j", JsonSerializer.Serialize(after, new JsonSerializerOptions(JsonSerializerDefaults.Web))), ("$w", workspace));
 
     private static async Task ExecAsync(SqliteConnection c, string sql, CancellationToken ct, SqliteTransaction? tx = null, params (string Name, object Value)[] args)

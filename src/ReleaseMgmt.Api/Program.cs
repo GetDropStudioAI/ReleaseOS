@@ -53,6 +53,7 @@ builder.Host.UseSerilog((ctx, cfg) => cfg
     preserveStaticLogger: true);
 
 var config = builder.Configuration;
+TenantScope.Strict = config.GetValue<bool>("Tenancy:RequireTenantContext");   // REOS-199: on for the multi-tenant SaaS edition (a context with no tenant, workspace or host-wide declaration is refused); off for a self-hosted install, which has one tenant
 AllowedHostsGuard.Enforce(builder.Environment, config);   // REOS-68: outside Development, AllowedHosts must name the host (fail fast)
 builder.Services.AddSingleton(ReleaseMgmt.Infrastructure.Services.PublicLinks.From(config));   // REOS-139 / D52: App:PublicBaseUrl; a bad value stops the host here, an unset one means no links
 var dbPath = config["Db:Path"] ?? "data/releasemgmt.db";
@@ -272,6 +273,7 @@ api.MapGet("/me", (ClaimsPrincipal u) => new
     name = u.Identity?.Name,
     roles = u.FindAll(ClaimTypes.Role).Select(c => c.Value),   // the role held in the current workspace (REOS-105)
     workspaceId = u.FindFirstValue(WorkspaceResolution.Claim),
+    tenantId = u.FindFirstValue(WorkspaceResolution.TenantClaim),   // REOS-199: the signed-in person's own tenant
 }).RequireAuthorization(Policies.Read);
 api.MapLifecycle();
 api.MapTrainQueries();

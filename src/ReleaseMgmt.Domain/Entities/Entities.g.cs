@@ -4,6 +4,16 @@ using ReleaseMgmt.Domain.Common;
 
 namespace ReleaseMgmt.Domain.Entities;
 
+public class Tenants
+{
+    public string Id { get; set; } = Ids.New();
+    public string Name { get; set; } = "";
+    public string Slug { get; set; } = "";
+    public string Status { get; set; } = "Active";
+    public DateTime CreatedAt { get; set; }
+    public int Version { get; set; } = 1;
+}
+
 public class Users
 {
     public string Id { get; set; } = Ids.New();
@@ -15,6 +25,7 @@ public class Users
     public string? IdpIssuer { get; set; }
     public string? IdpSubject { get; set; }
     public int Version { get; set; } = 1;
+    public string TenantId { get; set; } = "default";
 }
 
 public class Workspaces
@@ -28,6 +39,7 @@ public class Workspaces
     public int Version { get; set; } = 1;
     public string KeyPrefix { get; set; } = "RLS";
     public int NextKeyNumber { get; set; } = 1;
+    public string TenantId { get; set; } = "default";
 }
 
 public class WorkspaceMembers
@@ -37,6 +49,7 @@ public class WorkspaceMembers
     public string Role { get; set; } = "";
     public DateTime AddedAt { get; set; }
     public int Version { get; set; } = 1;
+    public string TenantId { get; set; } = "default";
 }
 
 public class WorkspaceModules
@@ -50,6 +63,7 @@ public class WorkspaceModules
     public string? LastChangedByUserId { get; set; }
     public DateTime? LastChangedAt { get; set; }
     public int Version { get; set; } = 1;
+    public string TenantId { get; set; } = "default";
 }
 
 public class Teams
@@ -60,6 +74,7 @@ public class Teams
     public string? WebhookDestinationId { get; set; }
     public int Version { get; set; } = 1;
     public string WorkspaceId { get; set; } = "default";
+    public string TenantId { get; set; } = "default";
 }
 
 public class TeamMembers
@@ -74,6 +89,7 @@ public class Holidays
     public string Name { get; set; } = "";
     public int Version { get; set; } = 1;
     public string WorkspaceId { get; set; } = "default";
+    public string TenantId { get; set; } = "default";
 }
 
 public class TrainTemplates
@@ -91,6 +107,7 @@ public class TrainTemplates
     public string? LastEditedByUserId { get; set; }
     public int VersionNo { get; set; } = 1;
     public string? SupersedesTemplateId { get; set; }
+    public string TenantId { get; set; } = "default";
 }
 
 public class TemplateGates
@@ -160,6 +177,7 @@ public class CommTemplateLibrary
     public string MarkdownBody { get; set; } = "";
     public int Version { get; set; } = 1;
     public string WorkspaceId { get; set; } = "default";
+    public string TenantId { get; set; } = "default";
 }
 
 public class ReleaseTrains
@@ -196,6 +214,7 @@ public class ReleaseTrains
     public string? ReleaseTypeId { get; set; }
     public int? BetaNumber { get; set; }
     public string? ReleaseVersionId { get; set; }
+    public string TenantId { get; set; } = "default";
 }
 
 public class ChangeRecords
@@ -454,6 +473,7 @@ public class FreezeWindows
     public string CreatedByUserId { get; set; } = "";
     public int Version { get; set; } = 1;
     public string WorkspaceId { get; set; } = "default";
+    public string TenantId { get; set; } = "default";
 }
 
 public class FreezeOverrides
@@ -510,6 +530,7 @@ public class SyncAlerts
     public string? ResolvedByUserId { get; set; }
     public int Version { get; set; } = 1;
     public string? WorkspaceId { get; set; } = "default";
+    public string TenantId { get; set; } = "default";
 }
 
 public class WebhookDestinations
@@ -522,6 +543,7 @@ public class WebhookDestinations
     public string Kind { get; set; } = "";
     public int Version { get; set; } = 1;
     public string WorkspaceId { get; set; } = "default";
+    public string TenantId { get; set; } = "default";
 }
 
 public class CommTemplates
@@ -575,6 +597,7 @@ public class Notifications
     public DateTime? ReadAt { get; set; }
     public int Version { get; set; } = 1;
     public string WorkspaceId { get; set; } = "default";
+    public string TenantId { get; set; } = "default";
 }
 
 public class UserSessionState
@@ -603,6 +626,7 @@ public class ImportJobs
     public DateTime? CommittedAt { get; set; }
     public int Version { get; set; } = 1;
     public string WorkspaceId { get; set; } = "default";
+    public string TenantId { get; set; } = "default";
 }
 
 public class ExportJobs
@@ -620,6 +644,7 @@ public class ExportJobs
     public string Status { get; set; } = "Queued";
     public int Version { get; set; } = 1;
     public string WorkspaceId { get; set; } = "default";
+    public string TenantId { get; set; } = "default";
 }
 
 public class MetricSnapshots
@@ -642,6 +667,7 @@ public class IcsTokens
     public DateTime CreatedAt { get; set; }
     public DateTime? RevokedAt { get; set; }
     public string WorkspaceId { get; set; } = "default";
+    public string TenantId { get; set; } = "default";
 }
 
 public class SessionRevocations
@@ -676,6 +702,7 @@ public class ConnectorState
     public int ConsecutiveFailures { get; set; } = 0;
     public int Version { get; set; } = 1;
     public string WorkspaceId { get; set; } = "default";
+    public string TenantId { get; set; } = "default";
 }
 
 public class AuditEvents
@@ -692,6 +719,7 @@ public class AuditEvents
     public string? WorkspaceId { get; set; } = "default";
     public string? PrevHash { get; set; }
     public string? Hash { get; set; }
+    public string TenantId { get; set; } = "default";
 }
 
 public class TrainMilestones
@@ -722,6 +750,7 @@ public class ReleaseTypes
     public int Version { get; set; } = 1;
     public string WorkspaceId { get; set; } = "default";
     public bool IsBeta { get; set; } = false;
+    public string TenantId { get; set; } = "default";
 }
 
 public class ReleaseVersions
@@ -732,6 +761,7 @@ public class ReleaseVersions
     public int Version { get; set; } = 1;
     public DateTime CreatedAt { get; set; }
     public string WorkspaceId { get; set; } = "default";
+    public string TenantId { get; set; } = "default";
 }
 
 public class Environments
@@ -756,6 +786,7 @@ public class Environments
     public string WorkspaceId { get; set; } = "default";
     public int ThresholdForSeconds { get; set; } = 120;
     public int CanaryObservationSeconds { get; set; } = 600;
+    public string TenantId { get; set; } = "default";
 }
 
 public class Clients
@@ -770,6 +801,7 @@ public class Clients
     public DateTime CreatedAt { get; set; }
     public int Version { get; set; } = 1;
     public string WorkspaceId { get; set; } = "default";
+    public string TenantId { get; set; } = "default";
 }
 
 public class ReleaseClientDates
@@ -786,6 +818,7 @@ public class ReleaseClientDates
     public DateTime CreatedAt { get; set; }
     public int Version { get; set; } = 1;
     public string WorkspaceId { get; set; } = "default";
+    public string TenantId { get; set; } = "default";
 }
 
 public class TrainEnvironments
@@ -808,6 +841,7 @@ public class CatalogServices
     public DateTime CreatedAt { get; set; }
     public int Version { get; set; } = 1;
     public string WorkspaceId { get; set; } = "default";
+    public string TenantId { get; set; } = "default";
 }
 
 public class IngestKeys
@@ -823,6 +857,7 @@ public class IngestKeys
     public string? RevokedByUserId { get; set; }
     public int Version { get; set; } = 1;
     public string WorkspaceId { get; set; } = "default";
+    public string TenantId { get; set; } = "default";
 }
 
 public class ApiTokens
@@ -841,6 +876,7 @@ public class ApiTokens
     public string? RevokedByUserId { get; set; }
     public int Version { get; set; } = 1;
     public string WorkspaceId { get; set; } = "default";
+    public string TenantId { get; set; } = "default";
 }
 
 public class IdempotencyKeys
@@ -855,6 +891,7 @@ public class IdempotencyKeys
     public DateTime CreatedAt { get; set; }
     public DateTime ExpiresAt { get; set; }
     public string WorkspaceId { get; set; } = "default";
+    public string TenantId { get; set; } = "default";
 }
 
 public class Deployments
@@ -882,6 +919,7 @@ public class Deployments
     public string WorkspaceId { get; set; } = "default";
     public DateTime? StepStartedAt { get; set; }
     public DateTime? AutoRollbackArmedAt { get; set; }
+    public string TenantId { get; set; } = "default";
 }
 
 public class DeploymentEvents
@@ -907,6 +945,7 @@ public class MetricSamples
     public double? AvailabilityPct { get; set; }
     public long? RequestCount { get; set; }
     public string WorkspaceId { get; set; } = "default";
+    public string TenantId { get; set; } = "default";
 }
 
 public class MetricRollups
@@ -923,6 +962,7 @@ public class MetricRollups
     public double? AvailabilityMinPct { get; set; }
     public long? RequestCount { get; set; }
     public string WorkspaceId { get; set; } = "default";
+    public string TenantId { get; set; } = "default";
 }
 
 public class ThresholdBreaches
@@ -942,6 +982,7 @@ public class ThresholdBreaches
     public int SampleCount { get; set; } = 1;
     public int Version { get; set; } = 1;
     public string WorkspaceId { get; set; } = "default";
+    public string TenantId { get; set; } = "default";
 }
 
 public class DeploymentControlActions
@@ -960,6 +1001,7 @@ public class DeploymentControlActions
     public DateTime? CompletedAt { get; set; }
     public int Version { get; set; } = 1;
     public string WorkspaceId { get; set; } = "default";
+    public string TenantId { get; set; } = "default";
 }
 
 public class ApprovalPolicies
@@ -976,6 +1018,7 @@ public class ApprovalPolicies
     public DateTime CreatedAt { get; set; }
     public int Version { get; set; } = 1;
     public string WorkspaceId { get; set; } = "default";
+    public string TenantId { get; set; } = "default";
 }
 
 public class ApprovalPolicyRequirements
@@ -1004,6 +1047,7 @@ public class Approvals
     public DateTime? LastChangedAt { get; set; }
     public int Version { get; set; } = 1;
     public string WorkspaceId { get; set; } = "default";
+    public string TenantId { get; set; } = "default";
 }
 
 public class ApprovalDecisions
@@ -1052,6 +1096,7 @@ public class WebhookSubscriptions
     public DateTime? LastChangedAt { get; set; }
     public int Version { get; set; } = 1;
     public string WorkspaceId { get; set; } = "default";
+    public string TenantId { get; set; } = "default";
 }
 
 public class WebhookDeliveries
@@ -1074,6 +1119,7 @@ public class WebhookDeliveries
     public DateTime CreatedAt { get; set; }
     public int Version { get; set; } = 1;
     public string WorkspaceId { get; set; } = "default";
+    public string TenantId { get; set; } = "default";
 }
 
 public class WebhookDeliveryAttempts
@@ -1086,6 +1132,7 @@ public class WebhookDeliveryAttempts
     public int DurationMs { get; set; } = 0;
     public string? Error { get; set; }
     public string WorkspaceId { get; set; } = "default";
+    public string TenantId { get; set; } = "default";
 }
 
 public class ChangeRequests
@@ -1115,6 +1162,7 @@ public class ChangeRequests
     public string? LastChangedByUserId { get; set; }
     public DateTime? LastChangedAt { get; set; }
     public int Version { get; set; } = 1;
+    public string TenantId { get; set; } = "default";
 }
 
 public class CabMeetings
@@ -1135,6 +1183,7 @@ public class CabMeetings
     public int Version { get; set; } = 1;
     public string? SeriesId { get; set; }
     public int? SeriesIndex { get; set; }
+    public string TenantId { get; set; } = "default";
 }
 
 public class CabAgendaItems
@@ -1212,6 +1261,7 @@ public class AiActions
     public string? LastChangedByUserId { get; set; }
     public DateTime? LastChangedAt { get; set; }
     public int Version { get; set; } = 1;
+    public string TenantId { get; set; } = "default";
 }
 
 public class AiWorkspaceSettings
@@ -1222,6 +1272,7 @@ public class AiWorkspaceSettings
     public string? LastChangedByUserId { get; set; }
     public DateTime? LastChangedAt { get; set; }
     public int Version { get; set; } = 1;
+    public string TenantId { get; set; } = "default";
 }
 
 public class AiAllowancePeriods
@@ -1243,6 +1294,7 @@ public class AiAllowancePeriods
     public DateTime OpenedAt { get; set; }
     public DateTime? LastChangedAt { get; set; }
     public int Version { get; set; } = 1;
+    public string TenantId { get; set; } = "default";
 }
 
 public class AiUsageLedger
@@ -1268,6 +1320,7 @@ public class AiUsageLedger
     public DateTime? SettledAt { get; set; }
     public DateTime? LastChangedAt { get; set; }
     public int Version { get; set; } = 1;
+    public string TenantId { get; set; } = "default";
 }
 
 public class AiCreditPacks
@@ -1282,6 +1335,7 @@ public class AiCreditPacks
     public string? GrantedByUserId { get; set; }
     public DateTime GrantedAt { get; set; }
     public int Version { get; set; } = 1;
+    public string TenantId { get; set; } = "default";
 }
 
 public class EmailOutbox
@@ -1309,6 +1363,7 @@ public class EmailOutbox
     public DateTime? FinishedAt { get; set; }
     public DateTime CreatedAt { get; set; }
     public int Version { get; set; } = 1;
+    public string TenantId { get; set; } = "default";
 }
 
 public class EmailSuppressions
@@ -1322,6 +1377,7 @@ public class EmailSuppressions
     public string? CreatedByUserId { get; set; }
     public DateTime CreatedAt { get; set; }
     public int Version { get; set; } = 1;
+    public string TenantId { get; set; } = "default";
 }
 
 public class NotificationPreferences
@@ -1334,6 +1390,7 @@ public class NotificationPreferences
     public string Mode { get; set; } = "";
     public DateTime UpdatedAt { get; set; }
     public int Version { get; set; } = 1;
+    public string TenantId { get; set; } = "default";
 }
 
 public class CabMeetingSeries
@@ -1348,6 +1405,7 @@ public class CabMeetingSeries
     public string CreatedByUserId { get; set; } = "";
     public DateTime CreatedAt { get; set; }
     public int Version { get; set; } = 1;
+    public string TenantId { get; set; } = "default";
 }
 
 public class InboundWebhookEndpoints
@@ -1365,6 +1423,7 @@ public class InboundWebhookEndpoints
     public string? LastChangedByUserId { get; set; }
     public DateTime? LastChangedAt { get; set; }
     public int Version { get; set; } = 1;
+    public string TenantId { get; set; } = "default";
 }
 
 public class InboundWebhookDeliveries
@@ -1386,6 +1445,7 @@ public class InboundWebhookDeliveries
     public DateTime ReceivedAt { get; set; }
     public DateTime? ProcessedAt { get; set; }
     public int Version { get; set; } = 1;
+    public string TenantId { get; set; } = "default";
 }
 
 public class JiraWritebackSettings
@@ -1401,6 +1461,7 @@ public class JiraWritebackSettings
     public string? LastChangedByUserId { get; set; }
     public DateTime? LastChangedAt { get; set; }
     public int Version { get; set; } = 1;
+    public string TenantId { get; set; } = "default";
 }
 
 public class JiraWritebacks
@@ -1425,6 +1486,7 @@ public class JiraWritebacks
     public string? LastChangedByUserId { get; set; }
     public DateTime? LastChangedAt { get; set; }
     public int Version { get; set; } = 1;
+    public string TenantId { get; set; } = "default";
 }
 
 public class ExecDigestSettings
@@ -1441,6 +1503,7 @@ public class ExecDigestSettings
     public string? LastChangedByUserId { get; set; }
     public DateTime? LastChangedAt { get; set; }
     public int Version { get; set; } = 1;
+    public string TenantId { get; set; } = "default";
 }
 
 public class ExecDigestRecipients
@@ -1453,6 +1516,7 @@ public class ExecDigestRecipients
     public string CreatedByUserId { get; set; } = "";
     public DateTime CreatedAt { get; set; }
     public int Version { get; set; } = 1;
+    public string TenantId { get; set; } = "default";
 }
 
 public class ExecDigestSends
@@ -1478,6 +1542,7 @@ public class ExecDigestSends
     public DateTime CreatedAt { get; set; }
     public DateTime? FinishedAt { get; set; }
     public int Version { get; set; } = 1;
+    public string TenantId { get; set; } = "default";
 }
 
 public class MilestoneDependencies
@@ -1516,6 +1581,7 @@ public class ScheduledReports
     public string? LastChangedByUserId { get; set; }
     public DateTime? LastChangedAt { get; set; }
     public int Version { get; set; } = 1;
+    public string TenantId { get; set; } = "default";
 }
 
 public class ScheduledReportRecipients
@@ -1529,6 +1595,7 @@ public class ScheduledReportRecipients
     public string CreatedByUserId { get; set; } = "";
     public DateTime CreatedAt { get; set; }
     public int Version { get; set; } = 1;
+    public string TenantId { get; set; } = "default";
 }
 
 public class ScheduledReportSends
@@ -1561,6 +1628,7 @@ public class ScheduledReportSends
     public DateTime CreatedAt { get; set; }
     public DateTime? FinishedAt { get; set; }
     public int Version { get; set; } = 1;
+    public string TenantId { get; set; } = "default";
 }
 
 public class ServiceNowWritebackSettings
@@ -1577,6 +1645,7 @@ public class ServiceNowWritebackSettings
     public string? LastChangedByUserId { get; set; }
     public DateTime? LastChangedAt { get; set; }
     public int Version { get; set; } = 1;
+    public string TenantId { get; set; } = "default";
 }
 
 public class ServiceNowChanges
@@ -1607,6 +1676,7 @@ public class ServiceNowChanges
     public string? LastChangedByUserId { get; set; }
     public DateTime? LastChangedAt { get; set; }
     public int Version { get; set; } = 1;
+    public string TenantId { get; set; } = "default";
 }
 
 public class ServiceNowCabObservations
@@ -1621,6 +1691,7 @@ public class ServiceNowCabObservations
     public string? ChangeState { get; set; }
     public string EvidenceHash { get; set; } = "";
     public DateTime ObservedAt { get; set; }
+    public string TenantId { get; set; } = "default";
 }
 
 public class GitHubInstallations
@@ -1638,6 +1709,7 @@ public class GitHubInstallations
     public string? LastChangedByUserId { get; set; }
     public DateTime? LastChangedAt { get; set; }
     public int Version { get; set; } = 1;
+    public string TenantId { get; set; } = "default";
 }
 
 public class GitHubRepositories
@@ -1653,6 +1725,7 @@ public class GitHubRepositories
     public string? LastChangedByUserId { get; set; }
     public DateTime? LastChangedAt { get; set; }
     public int Version { get; set; } = 1;
+    public string TenantId { get; set; } = "default";
 }
 
 public class GitHubPullRequests
@@ -1669,6 +1742,7 @@ public class GitHubPullRequests
     public string Source { get; set; } = "";
     public DateTime FirstSeenAt { get; set; }
     public DateTime LastSeenAt { get; set; }
+    public string TenantId { get; set; } = "default";
 }
 
 public class GitHubTags
@@ -1684,6 +1758,7 @@ public class GitHubTags
     public bool IsPrerelease { get; set; } = false;
     public DateTime FirstSeenAt { get; set; }
     public DateTime LastSeenAt { get; set; }
+    public string TenantId { get; set; } = "default";
 }
 
 public class GitHubManifests
@@ -1700,6 +1775,7 @@ public class GitHubManifests
     public int PullRequestCount { get; set; }
     public string BuiltByUserId { get; set; } = "";
     public DateTime BuiltAt { get; set; }
+    public string TenantId { get; set; } = "default";
 }
 
 public class GitHubManifestItems
@@ -1712,4 +1788,5 @@ public class GitHubManifestItems
     public string? AuthorLogin { get; set; }
     public DateTime MergedAt { get; set; }
     public string MergeCommitSha { get; set; } = "";
+    public string TenantId { get; set; } = "default";
 }

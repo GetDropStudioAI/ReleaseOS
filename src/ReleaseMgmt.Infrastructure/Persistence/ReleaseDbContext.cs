@@ -17,6 +17,17 @@ public class ReleaseDbContext(DbContextOptions options) : AppDbContext(options)
     /// <summary>The workspace this context is scoped to; null = host-wide (start-up, backups, user accounts, the outer loop of a background service).</summary>
     public string? WorkspaceId { get; } = WorkspaceScope.Current;
 
+    /// <summary>REOS-199: the tenant this context is scoped to (the signed-in person's); null = no tenant filter (see <see cref="TenantScope"/>). In strict mode a context with
+    /// no tenant, no workspace and no host-wide declaration is refused at creation, so a query that forgot its tenant fails loudly.</summary>
+    public string? TenantId { get; } = ResolveTenant();
+
+    private static string? ResolveTenant()
+    {
+        var tenant = TenantScope.Current;
+        if (tenant is null && TenantScope.IsStrict && WorkspaceScope.Current is null && !TenantScope.IsHostWide) throw new TenantContextMissingException();
+        return tenant;
+    }
+
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
         ModelMap.Apply(modelBuilder);
@@ -28,117 +39,121 @@ public class ReleaseDbContext(DbContextOptions options) : AppDbContext(options)
     // the parent's own filter is written out in full, so the result does not depend on whether EF nests filters.
     private void ApplyWorkspaceFilters(ModelBuilder b)
     {
-        b.Entity<WorkspaceMembers>().HasQueryFilter(e => WorkspaceId == null || e.WorkspaceId == WorkspaceId);
-        b.Entity<WorkspaceModules>().HasQueryFilter(e => WorkspaceId == null || e.WorkspaceId == WorkspaceId);   // REOS-174
-        b.Entity<Teams>().HasQueryFilter(e => WorkspaceId == null || e.WorkspaceId == WorkspaceId);
-        b.Entity<Holidays>().HasQueryFilter(e => WorkspaceId == null || e.WorkspaceId == WorkspaceId);
-        b.Entity<TrainTemplates>().HasQueryFilter(e => WorkspaceId == null || e.WorkspaceId == WorkspaceId);
-        b.Entity<CommTemplateLibrary>().HasQueryFilter(e => WorkspaceId == null || e.WorkspaceId == WorkspaceId);
-        b.Entity<ReleaseTrains>().HasQueryFilter(e => WorkspaceId == null || e.WorkspaceId == WorkspaceId);
-        b.Entity<FreezeWindows>().HasQueryFilter(e => WorkspaceId == null || e.WorkspaceId == WorkspaceId);
-        b.Entity<WebhookDestinations>().HasQueryFilter(e => WorkspaceId == null || e.WorkspaceId == WorkspaceId);
-        b.Entity<Notifications>().HasQueryFilter(e => WorkspaceId == null || e.WorkspaceId == WorkspaceId);
-        b.Entity<ImportJobs>().HasQueryFilter(e => WorkspaceId == null || e.WorkspaceId == WorkspaceId);
-        b.Entity<ExportJobs>().HasQueryFilter(e => WorkspaceId == null || e.WorkspaceId == WorkspaceId);
-        b.Entity<IcsTokens>().HasQueryFilter(e => WorkspaceId == null || e.WorkspaceId == WorkspaceId);
-        b.Entity<ConnectorState>().HasQueryFilter(e => WorkspaceId == null || e.WorkspaceId == WorkspaceId);
-        b.Entity<ReleaseTypes>().HasQueryFilter(e => WorkspaceId == null || e.WorkspaceId == WorkspaceId);   // REOS-107/109/110
-        b.Entity<ReleaseVersions>().HasQueryFilter(e => WorkspaceId == null || e.WorkspaceId == WorkspaceId);   // REOS-117 (RT2)
-        b.Entity<Environments>().HasQueryFilter(e => WorkspaceId == null || e.WorkspaceId == WorkspaceId);
-        b.Entity<Clients>().HasQueryFilter(e => WorkspaceId == null || e.WorkspaceId == WorkspaceId);   // REOS-118 (RT3)
-        b.Entity<ReleaseClientDates>().HasQueryFilter(e => WorkspaceId == null || e.WorkspaceId == WorkspaceId);   // REOS-119 (RT4)
-        b.Entity<CatalogServices>().HasQueryFilter(e => WorkspaceId == null || e.WorkspaceId == WorkspaceId);
-        b.Entity<IngestKeys>().HasQueryFilter(e => WorkspaceId == null || e.WorkspaceId == WorkspaceId);
-        b.Entity<ApiTokens>().HasQueryFilter(e => WorkspaceId == null || e.WorkspaceId == WorkspaceId);   // REOS-162
-        b.Entity<WebhookSubscriptions>().HasQueryFilter(e => WorkspaceId == null || e.WorkspaceId == WorkspaceId);   // REOS-164
-        b.Entity<WebhookDeliveries>().HasQueryFilter(e => WorkspaceId == null || e.WorkspaceId == WorkspaceId);
-        b.Entity<WebhookDeliveryAttempts>().HasQueryFilter(e => WorkspaceId == null || e.WorkspaceId == WorkspaceId);
-        b.Entity<IdempotencyKeys>().HasQueryFilter(e => WorkspaceId == null || e.WorkspaceId == WorkspaceId);   // REOS-163
-        b.Entity<Deployments>().HasQueryFilter(e => WorkspaceId == null || e.WorkspaceId == WorkspaceId);
-        b.Entity<MetricSamples>().HasQueryFilter(e => WorkspaceId == null || e.WorkspaceId == WorkspaceId);   // REOS-111 to 114
-        b.Entity<MetricRollups>().HasQueryFilter(e => WorkspaceId == null || e.WorkspaceId == WorkspaceId);
-        b.Entity<ThresholdBreaches>().HasQueryFilter(e => WorkspaceId == null || e.WorkspaceId == WorkspaceId);
-        b.Entity<DeploymentControlActions>().HasQueryFilter(e => WorkspaceId == null || e.WorkspaceId == WorkspaceId);
-        b.Entity<ApprovalPolicies>().HasQueryFilter(e => WorkspaceId == null || e.WorkspaceId == WorkspaceId);
-        b.Entity<Approvals>().HasQueryFilter(e => WorkspaceId == null || e.WorkspaceId == WorkspaceId);
-        b.Entity<AiActions>().HasQueryFilter(e => WorkspaceId == null || e.WorkspaceId == WorkspaceId);   // REOS-184
-        b.Entity<AiWorkspaceSettings>().HasQueryFilter(e => WorkspaceId == null || e.WorkspaceId == WorkspaceId);
-        b.Entity<EmailOutbox>().HasQueryFilter(e => WorkspaceId == null || e.WorkspaceId == WorkspaceId);   // REOS-167
-        b.Entity<EmailSuppressions>().HasQueryFilter(e => WorkspaceId == null || e.WorkspaceId == WorkspaceId);
-        b.Entity<NotificationPreferences>().HasQueryFilter(e => WorkspaceId == null || e.WorkspaceId == WorkspaceId);
-        b.Entity<InboundWebhookEndpoints>().HasQueryFilter(e => WorkspaceId == null || e.WorkspaceId == WorkspaceId);   // REOS-166
-        b.Entity<InboundWebhookDeliveries>().HasQueryFilter(e => WorkspaceId == null || e.WorkspaceId == WorkspaceId);
-        b.Entity<JiraWritebackSettings>().HasQueryFilter(e => WorkspaceId == null || e.WorkspaceId == WorkspaceId);   // REOS-168
-        b.Entity<JiraWritebacks>().HasQueryFilter(e => WorkspaceId == null || e.WorkspaceId == WorkspaceId);
-        b.Entity<ExecDigestSettings>().HasQueryFilter(e => WorkspaceId == null || e.WorkspaceId == WorkspaceId);   // REOS-214
-        b.Entity<ExecDigestRecipients>().HasQueryFilter(e => WorkspaceId == null || e.WorkspaceId == WorkspaceId);
-        b.Entity<ExecDigestSends>().HasQueryFilter(e => WorkspaceId == null || e.WorkspaceId == WorkspaceId);
-        b.Entity<ScheduledReports>().HasQueryFilter(e => WorkspaceId == null || e.WorkspaceId == WorkspaceId);   // REOS-217
-        b.Entity<ScheduledReportRecipients>().HasQueryFilter(e => WorkspaceId == null || e.WorkspaceId == WorkspaceId);
-        b.Entity<ScheduledReportSends>().HasQueryFilter(e => WorkspaceId == null || e.WorkspaceId == WorkspaceId);
-        b.Entity<ServiceNowWritebackSettings>().HasQueryFilter(e => WorkspaceId == null || e.WorkspaceId == WorkspaceId);   // REOS-169
-        b.Entity<ServiceNowChanges>().HasQueryFilter(e => WorkspaceId == null || e.WorkspaceId == WorkspaceId);
-        b.Entity<ServiceNowCabObservations>().HasQueryFilter(e => WorkspaceId == null || e.WorkspaceId == WorkspaceId);
-        b.Entity<GitHubInstallations>().HasQueryFilter(e => WorkspaceId == null || e.WorkspaceId == WorkspaceId);   // REOS-170 (the read-only GitHub App)
-        b.Entity<GitHubRepositories>().HasQueryFilter(e => WorkspaceId == null || e.WorkspaceId == WorkspaceId);
-        b.Entity<GitHubPullRequests>().HasQueryFilter(e => WorkspaceId == null || e.WorkspaceId == WorkspaceId);
-        b.Entity<GitHubTags>().HasQueryFilter(e => WorkspaceId == null || e.WorkspaceId == WorkspaceId);
-        b.Entity<GitHubManifests>().HasQueryFilter(e => WorkspaceId == null || e.WorkspaceId == WorkspaceId);
-        b.Entity<GitHubManifestItems>().HasQueryFilter(e => WorkspaceId == null || e.WorkspaceId == WorkspaceId);
+        // REOS-199: a tenant sees its own tenant row, its own workspaces and its own people. Workspaces and Users had no filter before tenants (names only; accounts host-wide).
+        b.Entity<Tenants>().HasQueryFilter(e => TenantId == null || e.Id == TenantId);
+        b.Entity<Workspaces>().HasQueryFilter(e => TenantId == null || e.TenantId == TenantId);
+        b.Entity<Users>().HasQueryFilter(e => TenantId == null || e.TenantId == TenantId);
+        b.Entity<WorkspaceMembers>().HasQueryFilter(e => (WorkspaceId == null || e.WorkspaceId == WorkspaceId) && (TenantId == null || e.TenantId == TenantId));
+        b.Entity<WorkspaceModules>().HasQueryFilter(e => (WorkspaceId == null || e.WorkspaceId == WorkspaceId) && (TenantId == null || e.TenantId == TenantId));   // REOS-174
+        b.Entity<Teams>().HasQueryFilter(e => (WorkspaceId == null || e.WorkspaceId == WorkspaceId) && (TenantId == null || e.TenantId == TenantId));
+        b.Entity<Holidays>().HasQueryFilter(e => (WorkspaceId == null || e.WorkspaceId == WorkspaceId) && (TenantId == null || e.TenantId == TenantId));
+        b.Entity<TrainTemplates>().HasQueryFilter(e => (WorkspaceId == null || e.WorkspaceId == WorkspaceId) && (TenantId == null || e.TenantId == TenantId));
+        b.Entity<CommTemplateLibrary>().HasQueryFilter(e => (WorkspaceId == null || e.WorkspaceId == WorkspaceId) && (TenantId == null || e.TenantId == TenantId));
+        b.Entity<ReleaseTrains>().HasQueryFilter(e => (WorkspaceId == null || e.WorkspaceId == WorkspaceId) && (TenantId == null || e.TenantId == TenantId));
+        b.Entity<FreezeWindows>().HasQueryFilter(e => (WorkspaceId == null || e.WorkspaceId == WorkspaceId) && (TenantId == null || e.TenantId == TenantId));
+        b.Entity<WebhookDestinations>().HasQueryFilter(e => (WorkspaceId == null || e.WorkspaceId == WorkspaceId) && (TenantId == null || e.TenantId == TenantId));
+        b.Entity<Notifications>().HasQueryFilter(e => (WorkspaceId == null || e.WorkspaceId == WorkspaceId) && (TenantId == null || e.TenantId == TenantId));
+        b.Entity<ImportJobs>().HasQueryFilter(e => (WorkspaceId == null || e.WorkspaceId == WorkspaceId) && (TenantId == null || e.TenantId == TenantId));
+        b.Entity<ExportJobs>().HasQueryFilter(e => (WorkspaceId == null || e.WorkspaceId == WorkspaceId) && (TenantId == null || e.TenantId == TenantId));
+        b.Entity<IcsTokens>().HasQueryFilter(e => (WorkspaceId == null || e.WorkspaceId == WorkspaceId) && (TenantId == null || e.TenantId == TenantId));
+        b.Entity<ConnectorState>().HasQueryFilter(e => (WorkspaceId == null || e.WorkspaceId == WorkspaceId) && (TenantId == null || e.TenantId == TenantId));
+        b.Entity<ReleaseTypes>().HasQueryFilter(e => (WorkspaceId == null || e.WorkspaceId == WorkspaceId) && (TenantId == null || e.TenantId == TenantId));   // REOS-107/109/110
+        b.Entity<ReleaseVersions>().HasQueryFilter(e => (WorkspaceId == null || e.WorkspaceId == WorkspaceId) && (TenantId == null || e.TenantId == TenantId));   // REOS-117 (RT2)
+        b.Entity<Environments>().HasQueryFilter(e => (WorkspaceId == null || e.WorkspaceId == WorkspaceId) && (TenantId == null || e.TenantId == TenantId));
+        b.Entity<Clients>().HasQueryFilter(e => (WorkspaceId == null || e.WorkspaceId == WorkspaceId) && (TenantId == null || e.TenantId == TenantId));   // REOS-118 (RT3)
+        b.Entity<ReleaseClientDates>().HasQueryFilter(e => (WorkspaceId == null || e.WorkspaceId == WorkspaceId) && (TenantId == null || e.TenantId == TenantId));   // REOS-119 (RT4)
+        b.Entity<CatalogServices>().HasQueryFilter(e => (WorkspaceId == null || e.WorkspaceId == WorkspaceId) && (TenantId == null || e.TenantId == TenantId));
+        b.Entity<IngestKeys>().HasQueryFilter(e => (WorkspaceId == null || e.WorkspaceId == WorkspaceId) && (TenantId == null || e.TenantId == TenantId));
+        b.Entity<ApiTokens>().HasQueryFilter(e => (WorkspaceId == null || e.WorkspaceId == WorkspaceId) && (TenantId == null || e.TenantId == TenantId));   // REOS-162
+        b.Entity<WebhookSubscriptions>().HasQueryFilter(e => (WorkspaceId == null || e.WorkspaceId == WorkspaceId) && (TenantId == null || e.TenantId == TenantId));   // REOS-164
+        b.Entity<WebhookDeliveries>().HasQueryFilter(e => (WorkspaceId == null || e.WorkspaceId == WorkspaceId) && (TenantId == null || e.TenantId == TenantId));
+        b.Entity<WebhookDeliveryAttempts>().HasQueryFilter(e => (WorkspaceId == null || e.WorkspaceId == WorkspaceId) && (TenantId == null || e.TenantId == TenantId));
+        b.Entity<IdempotencyKeys>().HasQueryFilter(e => (WorkspaceId == null || e.WorkspaceId == WorkspaceId) && (TenantId == null || e.TenantId == TenantId));   // REOS-163
+        b.Entity<Deployments>().HasQueryFilter(e => (WorkspaceId == null || e.WorkspaceId == WorkspaceId) && (TenantId == null || e.TenantId == TenantId));
+        b.Entity<MetricSamples>().HasQueryFilter(e => (WorkspaceId == null || e.WorkspaceId == WorkspaceId) && (TenantId == null || e.TenantId == TenantId));   // REOS-111 to 114
+        b.Entity<MetricRollups>().HasQueryFilter(e => (WorkspaceId == null || e.WorkspaceId == WorkspaceId) && (TenantId == null || e.TenantId == TenantId));
+        b.Entity<ThresholdBreaches>().HasQueryFilter(e => (WorkspaceId == null || e.WorkspaceId == WorkspaceId) && (TenantId == null || e.TenantId == TenantId));
+        b.Entity<DeploymentControlActions>().HasQueryFilter(e => (WorkspaceId == null || e.WorkspaceId == WorkspaceId) && (TenantId == null || e.TenantId == TenantId));
+        b.Entity<ApprovalPolicies>().HasQueryFilter(e => (WorkspaceId == null || e.WorkspaceId == WorkspaceId) && (TenantId == null || e.TenantId == TenantId));
+        b.Entity<Approvals>().HasQueryFilter(e => (WorkspaceId == null || e.WorkspaceId == WorkspaceId) && (TenantId == null || e.TenantId == TenantId));
+        b.Entity<AiActions>().HasQueryFilter(e => (WorkspaceId == null || e.WorkspaceId == WorkspaceId) && (TenantId == null || e.TenantId == TenantId));   // REOS-184
+        b.Entity<AiWorkspaceSettings>().HasQueryFilter(e => (WorkspaceId == null || e.WorkspaceId == WorkspaceId) && (TenantId == null || e.TenantId == TenantId));
+        b.Entity<EmailOutbox>().HasQueryFilter(e => (WorkspaceId == null || e.WorkspaceId == WorkspaceId) && (TenantId == null || e.TenantId == TenantId));   // REOS-167
+        b.Entity<EmailSuppressions>().HasQueryFilter(e => (WorkspaceId == null || e.WorkspaceId == WorkspaceId) && (TenantId == null || e.TenantId == TenantId));
+        b.Entity<NotificationPreferences>().HasQueryFilter(e => (WorkspaceId == null || e.WorkspaceId == WorkspaceId) && (TenantId == null || e.TenantId == TenantId));
+        b.Entity<InboundWebhookEndpoints>().HasQueryFilter(e => (WorkspaceId == null || e.WorkspaceId == WorkspaceId) && (TenantId == null || e.TenantId == TenantId));   // REOS-166
+        b.Entity<InboundWebhookDeliveries>().HasQueryFilter(e => (WorkspaceId == null || e.WorkspaceId == WorkspaceId) && (TenantId == null || e.TenantId == TenantId));
+        b.Entity<JiraWritebackSettings>().HasQueryFilter(e => (WorkspaceId == null || e.WorkspaceId == WorkspaceId) && (TenantId == null || e.TenantId == TenantId));   // REOS-168
+        b.Entity<JiraWritebacks>().HasQueryFilter(e => (WorkspaceId == null || e.WorkspaceId == WorkspaceId) && (TenantId == null || e.TenantId == TenantId));
+        b.Entity<ExecDigestSettings>().HasQueryFilter(e => (WorkspaceId == null || e.WorkspaceId == WorkspaceId) && (TenantId == null || e.TenantId == TenantId));   // REOS-214
+        b.Entity<ExecDigestRecipients>().HasQueryFilter(e => (WorkspaceId == null || e.WorkspaceId == WorkspaceId) && (TenantId == null || e.TenantId == TenantId));
+        b.Entity<ExecDigestSends>().HasQueryFilter(e => (WorkspaceId == null || e.WorkspaceId == WorkspaceId) && (TenantId == null || e.TenantId == TenantId));
+        b.Entity<ScheduledReports>().HasQueryFilter(e => (WorkspaceId == null || e.WorkspaceId == WorkspaceId) && (TenantId == null || e.TenantId == TenantId));   // REOS-217
+        b.Entity<ScheduledReportRecipients>().HasQueryFilter(e => (WorkspaceId == null || e.WorkspaceId == WorkspaceId) && (TenantId == null || e.TenantId == TenantId));
+        b.Entity<ScheduledReportSends>().HasQueryFilter(e => (WorkspaceId == null || e.WorkspaceId == WorkspaceId) && (TenantId == null || e.TenantId == TenantId));
+        b.Entity<ServiceNowWritebackSettings>().HasQueryFilter(e => (WorkspaceId == null || e.WorkspaceId == WorkspaceId) && (TenantId == null || e.TenantId == TenantId));   // REOS-169
+        b.Entity<ServiceNowChanges>().HasQueryFilter(e => (WorkspaceId == null || e.WorkspaceId == WorkspaceId) && (TenantId == null || e.TenantId == TenantId));
+        b.Entity<ServiceNowCabObservations>().HasQueryFilter(e => (WorkspaceId == null || e.WorkspaceId == WorkspaceId) && (TenantId == null || e.TenantId == TenantId));
+        b.Entity<GitHubInstallations>().HasQueryFilter(e => (WorkspaceId == null || e.WorkspaceId == WorkspaceId) && (TenantId == null || e.TenantId == TenantId));   // REOS-170 (the read-only GitHub App)
+        b.Entity<GitHubRepositories>().HasQueryFilter(e => (WorkspaceId == null || e.WorkspaceId == WorkspaceId) && (TenantId == null || e.TenantId == TenantId));
+        b.Entity<GitHubPullRequests>().HasQueryFilter(e => (WorkspaceId == null || e.WorkspaceId == WorkspaceId) && (TenantId == null || e.TenantId == TenantId));
+        b.Entity<GitHubTags>().HasQueryFilter(e => (WorkspaceId == null || e.WorkspaceId == WorkspaceId) && (TenantId == null || e.TenantId == TenantId));
+        b.Entity<GitHubManifests>().HasQueryFilter(e => (WorkspaceId == null || e.WorkspaceId == WorkspaceId) && (TenantId == null || e.TenantId == TenantId));
+        b.Entity<GitHubManifestItems>().HasQueryFilter(e => (WorkspaceId == null || e.WorkspaceId == WorkspaceId) && (TenantId == null || e.TenantId == TenantId));
         // REOS-175/177 (CAB module): two roots; the agenda, attendees and decisions follow their parent
-        b.Entity<ChangeRequests>().HasQueryFilter(e => WorkspaceId == null || e.WorkspaceId == WorkspaceId);
-        b.Entity<CabMeetings>().HasQueryFilter(e => WorkspaceId == null || e.WorkspaceId == WorkspaceId);
-        b.Entity<CabMeetingSeries>().HasQueryFilter(e => WorkspaceId == null || e.WorkspaceId == WorkspaceId);   // REOS-178
-        b.Entity<CabAgendaItems>().HasQueryFilter(e => WorkspaceId == null || Set<CabMeetings>().Any(p => p.Id == e.MeetingId && p.WorkspaceId == WorkspaceId));
-        b.Entity<CabAttendees>().HasQueryFilter(e => WorkspaceId == null || Set<CabMeetings>().Any(p => p.Id == e.MeetingId && p.WorkspaceId == WorkspaceId));
-        b.Entity<CabDecisions>().HasQueryFilter(e => WorkspaceId == null || Set<ChangeRequests>().Any(p => p.Id == e.ChangeRequestId && p.WorkspaceId == WorkspaceId));
+        b.Entity<ChangeRequests>().HasQueryFilter(e => (WorkspaceId == null || e.WorkspaceId == WorkspaceId) && (TenantId == null || e.TenantId == TenantId));
+        b.Entity<CabMeetings>().HasQueryFilter(e => (WorkspaceId == null || e.WorkspaceId == WorkspaceId) && (TenantId == null || e.TenantId == TenantId));
+        b.Entity<CabMeetingSeries>().HasQueryFilter(e => (WorkspaceId == null || e.WorkspaceId == WorkspaceId) && (TenantId == null || e.TenantId == TenantId));   // REOS-178
+        b.Entity<CabAgendaItems>().HasQueryFilter(e => (WorkspaceId == null && TenantId == null) || Set<CabMeetings>().Any(p => p.Id == e.MeetingId && (WorkspaceId == null || p.WorkspaceId == WorkspaceId) && (TenantId == null || p.TenantId == TenantId)));
+        b.Entity<CabAttendees>().HasQueryFilter(e => (WorkspaceId == null && TenantId == null) || Set<CabMeetings>().Any(p => p.Id == e.MeetingId && (WorkspaceId == null || p.WorkspaceId == WorkspaceId) && (TenantId == null || p.TenantId == TenantId)));
+        b.Entity<CabDecisions>().HasQueryFilter(e => (WorkspaceId == null && TenantId == null) || Set<ChangeRequests>().Any(p => p.Id == e.ChangeRequestId && (WorkspaceId == null || p.WorkspaceId == WorkspaceId) && (TenantId == null || p.TenantId == TenantId)));
         // A chain is the workspace's id; the host-wide rows' chain ('*') is read from the default workspace only, like the host-wide audit rows themselves (Q-105c).
         b.Entity<AuditChainHeads>().HasQueryFilter(e => WorkspaceId == null || e.ChainId == WorkspaceId || (e.ChainId == "*" && WorkspaceId == WorkspaceIds.Default));
         // Host-wide alerts (backups) concern every workspace; host-wide audit rows (user accounts) are read from the default workspace only (Q-105c).
-        b.Entity<SyncAlerts>().HasQueryFilter(e => WorkspaceId == null || e.WorkspaceId == WorkspaceId || e.WorkspaceId == null);
-        b.Entity<AuditEvents>().HasQueryFilter(e => WorkspaceId == null || e.WorkspaceId == WorkspaceId || (e.WorkspaceId == null && WorkspaceId == WorkspaceIds.Default));
+        b.Entity<SyncAlerts>().HasQueryFilter(e => (WorkspaceId == null || e.WorkspaceId == WorkspaceId || e.WorkspaceId == null) && (TenantId == null || e.TenantId == TenantId));
+        b.Entity<AuditEvents>().HasQueryFilter(e => (WorkspaceId == null || e.WorkspaceId == WorkspaceId || (e.WorkspaceId == null && WorkspaceId == WorkspaceIds.Default)) && (TenantId == null || e.TenantId == TenantId));
 
-        b.Entity<TeamMembers>().HasQueryFilter(e => WorkspaceId == null || Set<Teams>().Any(p => p.Id == e.TeamId && p.WorkspaceId == WorkspaceId));
-        b.Entity<TemplateGates>().HasQueryFilter(e => WorkspaceId == null || Set<TrainTemplates>().Any(p => p.Id == e.TemplateId && p.WorkspaceId == WorkspaceId));
-        b.Entity<TemplateSteps>().HasQueryFilter(e => WorkspaceId == null || Set<TrainTemplates>().Any(p => p.Id == e.TemplateId && p.WorkspaceId == WorkspaceId));
-        b.Entity<TemplateTasks>().HasQueryFilter(e => WorkspaceId == null || Set<TrainTemplates>().Any(p => p.Id == e.TemplateId && p.WorkspaceId == WorkspaceId));   // REOS-122 (RT7)
-        b.Entity<TemplateMilestones>().HasQueryFilter(e => WorkspaceId == null || Set<TrainTemplates>().Any(p => p.Id == e.TemplateId && p.WorkspaceId == WorkspaceId));
-        b.Entity<TemplateCommSchedule>().HasQueryFilter(e => WorkspaceId == null || Set<TrainTemplates>().Any(p => p.Id == e.TemplateId && p.WorkspaceId == WorkspaceId));
-        b.Entity<MetricSnapshots>().HasQueryFilter(e => WorkspaceId == null || Set<ExportJobs>().Any(p => p.Id == e.ExportJobId && p.WorkspaceId == WorkspaceId));
+        b.Entity<TeamMembers>().HasQueryFilter(e => (WorkspaceId == null && TenantId == null) || Set<Teams>().Any(p => p.Id == e.TeamId && (WorkspaceId == null || p.WorkspaceId == WorkspaceId) && (TenantId == null || p.TenantId == TenantId)));
+        b.Entity<TemplateGates>().HasQueryFilter(e => (WorkspaceId == null && TenantId == null) || Set<TrainTemplates>().Any(p => p.Id == e.TemplateId && (WorkspaceId == null || p.WorkspaceId == WorkspaceId) && (TenantId == null || p.TenantId == TenantId)));
+        b.Entity<TemplateSteps>().HasQueryFilter(e => (WorkspaceId == null && TenantId == null) || Set<TrainTemplates>().Any(p => p.Id == e.TemplateId && (WorkspaceId == null || p.WorkspaceId == WorkspaceId) && (TenantId == null || p.TenantId == TenantId)));
+        b.Entity<TemplateTasks>().HasQueryFilter(e => (WorkspaceId == null && TenantId == null) || Set<TrainTemplates>().Any(p => p.Id == e.TemplateId && (WorkspaceId == null || p.WorkspaceId == WorkspaceId) && (TenantId == null || p.TenantId == TenantId)));   // REOS-122 (RT7)
+        b.Entity<TemplateMilestones>().HasQueryFilter(e => (WorkspaceId == null && TenantId == null) || Set<TrainTemplates>().Any(p => p.Id == e.TemplateId && (WorkspaceId == null || p.WorkspaceId == WorkspaceId) && (TenantId == null || p.TenantId == TenantId)));
+        b.Entity<TemplateCommSchedule>().HasQueryFilter(e => (WorkspaceId == null && TenantId == null) || Set<TrainTemplates>().Any(p => p.Id == e.TemplateId && (WorkspaceId == null || p.WorkspaceId == WorkspaceId) && (TenantId == null || p.TenantId == TenantId)));
+        b.Entity<MetricSnapshots>().HasQueryFilter(e => (WorkspaceId == null && TenantId == null) || Set<ExportJobs>().Any(p => p.Id == e.ExportJobId && (WorkspaceId == null || p.WorkspaceId == WorkspaceId) && (TenantId == null || p.TenantId == TenantId)));
 
-        b.Entity<ChangeRecords>().HasQueryFilter(e => WorkspaceId == null || Set<ReleaseTrains>().Any(t => t.Id == e.ReleaseTrainId && t.WorkspaceId == WorkspaceId));
-        b.Entity<AffectedCIs>().HasQueryFilter(e => WorkspaceId == null || Set<ReleaseTrains>().Any(t => t.Id == e.ReleaseTrainId && t.WorkspaceId == WorkspaceId));
-        b.Entity<DeploymentWindows>().HasQueryFilter(e => WorkspaceId == null || Set<ReleaseTrains>().Any(t => t.Id == e.ReleaseTrainId && t.WorkspaceId == WorkspaceId));
-        b.Entity<BundledProducts>().HasQueryFilter(e => WorkspaceId == null || Set<ReleaseTrains>().Any(t => t.Id == e.ReleaseTrainId && t.WorkspaceId == WorkspaceId));
-        b.Entity<StageGates>().HasQueryFilter(e => WorkspaceId == null || Set<ReleaseTrains>().Any(t => t.Id == e.ReleaseTrainId && t.WorkspaceId == WorkspaceId));
-        b.Entity<Attachments>().HasQueryFilter(e => WorkspaceId == null || Set<ReleaseTrains>().Any(t => t.Id == e.ReleaseTrainId && t.WorkspaceId == WorkspaceId));
-        b.Entity<RunbookSteps>().HasQueryFilter(e => WorkspaceId == null || Set<ReleaseTrains>().Any(t => t.Id == e.ReleaseTrainId && t.WorkspaceId == WorkspaceId));
-        b.Entity<RunbookRuns>().HasQueryFilter(e => WorkspaceId == null || Set<ReleaseTrains>().Any(t => t.Id == e.ReleaseTrainId && t.WorkspaceId == WorkspaceId));
-        b.Entity<Blockers>().HasQueryFilter(e => WorkspaceId == null || Set<ReleaseTrains>().Any(t => t.Id == e.ReleaseTrainId && t.WorkspaceId == WorkspaceId));
-        b.Entity<KnownIssues>().HasQueryFilter(e => WorkspaceId == null || Set<ReleaseTrains>().Any(t => t.Id == e.ReleaseTrainId && t.WorkspaceId == WorkspaceId));
-        b.Entity<GoNoGoDecisions>().HasQueryFilter(e => WorkspaceId == null || Set<ReleaseTrains>().Any(t => t.Id == e.ReleaseTrainId && t.WorkspaceId == WorkspaceId));
-        b.Entity<PostImplementationReviews>().HasQueryFilter(e => WorkspaceId == null || Set<ReleaseTrains>().Any(t => t.Id == e.ReleaseTrainId && t.WorkspaceId == WorkspaceId));
-        b.Entity<FreezeOverrides>().HasQueryFilter(e => WorkspaceId == null || Set<ReleaseTrains>().Any(t => t.Id == e.ReleaseTrainId && t.WorkspaceId == WorkspaceId));
-        b.Entity<Baselines>().HasQueryFilter(e => WorkspaceId == null || Set<ReleaseTrains>().Any(t => t.Id == e.ReleaseTrainId && t.WorkspaceId == WorkspaceId));
-        b.Entity<ExternalLinks>().HasQueryFilter(e => WorkspaceId == null || Set<ReleaseTrains>().Any(t => t.Id == e.ReleaseTrainId && t.WorkspaceId == WorkspaceId));
-        b.Entity<CommTemplates>().HasQueryFilter(e => WorkspaceId == null || Set<ReleaseTrains>().Any(t => t.Id == e.ReleaseTrainId && t.WorkspaceId == WorkspaceId));
-        b.Entity<CommSchedule>().HasQueryFilter(e => WorkspaceId == null || Set<ReleaseTrains>().Any(t => t.Id == e.ReleaseTrainId && t.WorkspaceId == WorkspaceId));
-        b.Entity<ParsePreviews>().HasQueryFilter(e => WorkspaceId == null || Set<ReleaseTrains>().Any(t => t.Id == e.ReleaseTrainId && t.WorkspaceId == WorkspaceId));
-        b.Entity<TrainMilestones>().HasQueryFilter(e => WorkspaceId == null || Set<ReleaseTrains>().Any(t => t.Id == e.ReleaseTrainId && t.WorkspaceId == WorkspaceId));
-        b.Entity<MilestoneDependencies>().HasQueryFilter(e => WorkspaceId == null || Set<TrainMilestones>().Any(m => m.Id == e.MilestoneId && Set<ReleaseTrains>().Any(t => t.Id == m.ReleaseTrainId && t.WorkspaceId == WorkspaceId)));   // REOS-216: visible through the milestone that needs the other
-        b.Entity<TrainEnvironments>().HasQueryFilter(e => WorkspaceId == null || Set<ReleaseTrains>().Any(t => t.Id == e.ReleaseTrainId && t.WorkspaceId == WorkspaceId));
-        b.Entity<DeploymentEvents>().HasQueryFilter(e => WorkspaceId == null || Set<Deployments>().Any(d => d.Id == e.DeploymentId && d.WorkspaceId == WorkspaceId));
-        b.Entity<ApprovalPolicyRequirements>().HasQueryFilter(e => WorkspaceId == null || Set<ApprovalPolicies>().Any(p => p.Id == e.PolicyId && p.WorkspaceId == WorkspaceId));
-        b.Entity<ApprovalDecisions>().HasQueryFilter(e => WorkspaceId == null || Set<Approvals>().Any(a => a.Id == e.ApprovalId && a.WorkspaceId == WorkspaceId));
+        b.Entity<ChangeRecords>().HasQueryFilter(e => (WorkspaceId == null && TenantId == null) || Set<ReleaseTrains>().Any(t => t.Id == e.ReleaseTrainId && (WorkspaceId == null || t.WorkspaceId == WorkspaceId) && (TenantId == null || t.TenantId == TenantId)));
+        b.Entity<AffectedCIs>().HasQueryFilter(e => (WorkspaceId == null && TenantId == null) || Set<ReleaseTrains>().Any(t => t.Id == e.ReleaseTrainId && (WorkspaceId == null || t.WorkspaceId == WorkspaceId) && (TenantId == null || t.TenantId == TenantId)));
+        b.Entity<DeploymentWindows>().HasQueryFilter(e => (WorkspaceId == null && TenantId == null) || Set<ReleaseTrains>().Any(t => t.Id == e.ReleaseTrainId && (WorkspaceId == null || t.WorkspaceId == WorkspaceId) && (TenantId == null || t.TenantId == TenantId)));
+        b.Entity<BundledProducts>().HasQueryFilter(e => (WorkspaceId == null && TenantId == null) || Set<ReleaseTrains>().Any(t => t.Id == e.ReleaseTrainId && (WorkspaceId == null || t.WorkspaceId == WorkspaceId) && (TenantId == null || t.TenantId == TenantId)));
+        b.Entity<StageGates>().HasQueryFilter(e => (WorkspaceId == null && TenantId == null) || Set<ReleaseTrains>().Any(t => t.Id == e.ReleaseTrainId && (WorkspaceId == null || t.WorkspaceId == WorkspaceId) && (TenantId == null || t.TenantId == TenantId)));
+        b.Entity<Attachments>().HasQueryFilter(e => (WorkspaceId == null && TenantId == null) || Set<ReleaseTrains>().Any(t => t.Id == e.ReleaseTrainId && (WorkspaceId == null || t.WorkspaceId == WorkspaceId) && (TenantId == null || t.TenantId == TenantId)));
+        b.Entity<RunbookSteps>().HasQueryFilter(e => (WorkspaceId == null && TenantId == null) || Set<ReleaseTrains>().Any(t => t.Id == e.ReleaseTrainId && (WorkspaceId == null || t.WorkspaceId == WorkspaceId) && (TenantId == null || t.TenantId == TenantId)));
+        b.Entity<RunbookRuns>().HasQueryFilter(e => (WorkspaceId == null && TenantId == null) || Set<ReleaseTrains>().Any(t => t.Id == e.ReleaseTrainId && (WorkspaceId == null || t.WorkspaceId == WorkspaceId) && (TenantId == null || t.TenantId == TenantId)));
+        b.Entity<Blockers>().HasQueryFilter(e => (WorkspaceId == null && TenantId == null) || Set<ReleaseTrains>().Any(t => t.Id == e.ReleaseTrainId && (WorkspaceId == null || t.WorkspaceId == WorkspaceId) && (TenantId == null || t.TenantId == TenantId)));
+        b.Entity<KnownIssues>().HasQueryFilter(e => (WorkspaceId == null && TenantId == null) || Set<ReleaseTrains>().Any(t => t.Id == e.ReleaseTrainId && (WorkspaceId == null || t.WorkspaceId == WorkspaceId) && (TenantId == null || t.TenantId == TenantId)));
+        b.Entity<GoNoGoDecisions>().HasQueryFilter(e => (WorkspaceId == null && TenantId == null) || Set<ReleaseTrains>().Any(t => t.Id == e.ReleaseTrainId && (WorkspaceId == null || t.WorkspaceId == WorkspaceId) && (TenantId == null || t.TenantId == TenantId)));
+        b.Entity<PostImplementationReviews>().HasQueryFilter(e => (WorkspaceId == null && TenantId == null) || Set<ReleaseTrains>().Any(t => t.Id == e.ReleaseTrainId && (WorkspaceId == null || t.WorkspaceId == WorkspaceId) && (TenantId == null || t.TenantId == TenantId)));
+        b.Entity<FreezeOverrides>().HasQueryFilter(e => (WorkspaceId == null && TenantId == null) || Set<ReleaseTrains>().Any(t => t.Id == e.ReleaseTrainId && (WorkspaceId == null || t.WorkspaceId == WorkspaceId) && (TenantId == null || t.TenantId == TenantId)));
+        b.Entity<Baselines>().HasQueryFilter(e => (WorkspaceId == null && TenantId == null) || Set<ReleaseTrains>().Any(t => t.Id == e.ReleaseTrainId && (WorkspaceId == null || t.WorkspaceId == WorkspaceId) && (TenantId == null || t.TenantId == TenantId)));
+        b.Entity<ExternalLinks>().HasQueryFilter(e => (WorkspaceId == null && TenantId == null) || Set<ReleaseTrains>().Any(t => t.Id == e.ReleaseTrainId && (WorkspaceId == null || t.WorkspaceId == WorkspaceId) && (TenantId == null || t.TenantId == TenantId)));
+        b.Entity<CommTemplates>().HasQueryFilter(e => (WorkspaceId == null && TenantId == null) || Set<ReleaseTrains>().Any(t => t.Id == e.ReleaseTrainId && (WorkspaceId == null || t.WorkspaceId == WorkspaceId) && (TenantId == null || t.TenantId == TenantId)));
+        b.Entity<CommSchedule>().HasQueryFilter(e => (WorkspaceId == null && TenantId == null) || Set<ReleaseTrains>().Any(t => t.Id == e.ReleaseTrainId && (WorkspaceId == null || t.WorkspaceId == WorkspaceId) && (TenantId == null || t.TenantId == TenantId)));
+        b.Entity<ParsePreviews>().HasQueryFilter(e => (WorkspaceId == null && TenantId == null) || Set<ReleaseTrains>().Any(t => t.Id == e.ReleaseTrainId && (WorkspaceId == null || t.WorkspaceId == WorkspaceId) && (TenantId == null || t.TenantId == TenantId)));
+        b.Entity<TrainMilestones>().HasQueryFilter(e => (WorkspaceId == null && TenantId == null) || Set<ReleaseTrains>().Any(t => t.Id == e.ReleaseTrainId && (WorkspaceId == null || t.WorkspaceId == WorkspaceId) && (TenantId == null || t.TenantId == TenantId)));
+        b.Entity<MilestoneDependencies>().HasQueryFilter(e => (WorkspaceId == null && TenantId == null) || Set<TrainMilestones>().Any(m => m.Id == e.MilestoneId && Set<ReleaseTrains>().Any(t => t.Id == m.ReleaseTrainId && (WorkspaceId == null || t.WorkspaceId == WorkspaceId) && (TenantId == null || t.TenantId == TenantId))));   // REOS-216: visible through the milestone that needs the other
+        b.Entity<TrainEnvironments>().HasQueryFilter(e => (WorkspaceId == null && TenantId == null) || Set<ReleaseTrains>().Any(t => t.Id == e.ReleaseTrainId && (WorkspaceId == null || t.WorkspaceId == WorkspaceId) && (TenantId == null || t.TenantId == TenantId)));
+        b.Entity<DeploymentEvents>().HasQueryFilter(e => (WorkspaceId == null && TenantId == null) || Set<Deployments>().Any(d => d.Id == e.DeploymentId && (WorkspaceId == null || d.WorkspaceId == WorkspaceId) && (TenantId == null || d.TenantId == TenantId)));
+        b.Entity<ApprovalPolicyRequirements>().HasQueryFilter(e => (WorkspaceId == null && TenantId == null) || Set<ApprovalPolicies>().Any(p => p.Id == e.PolicyId && (WorkspaceId == null || p.WorkspaceId == WorkspaceId) && (TenantId == null || p.TenantId == TenantId)));
+        b.Entity<ApprovalDecisions>().HasQueryFilter(e => (WorkspaceId == null && TenantId == null) || Set<Approvals>().Any(a => a.Id == e.ApprovalId && (WorkspaceId == null || a.WorkspaceId == WorkspaceId) && (TenantId == null || a.TenantId == TenantId)));
 
-        b.Entity<GateTransitions>().HasQueryFilter(e => WorkspaceId == null || Set<StageGates>().Any(g => g.Id == e.StageGateId && Set<ReleaseTrains>().Any(t => t.Id == g.ReleaseTrainId && t.WorkspaceId == WorkspaceId)));
-        b.Entity<GateWaivers>().HasQueryFilter(e => WorkspaceId == null || Set<StageGates>().Any(g => g.Id == e.StageGateId && Set<ReleaseTrains>().Any(t => t.Id == g.ReleaseTrainId && t.WorkspaceId == WorkspaceId)));
-        b.Entity<ChecklistTasks>().HasQueryFilter(e => WorkspaceId == null || Set<StageGates>().Any(g => g.Id == e.StageGateId && Set<ReleaseTrains>().Any(t => t.Id == g.ReleaseTrainId && t.WorkspaceId == WorkspaceId)));
-        b.Entity<StepDependencies>().HasQueryFilter(e => WorkspaceId == null || Set<RunbookSteps>().Any(s => s.Id == e.StepId && Set<ReleaseTrains>().Any(t => t.Id == s.ReleaseTrainId && t.WorkspaceId == WorkspaceId)));
-        b.Entity<StepExecutions>().HasQueryFilter(e => WorkspaceId == null || Set<RunbookRuns>().Any(r => r.Id == e.RunId && Set<ReleaseTrains>().Any(t => t.Id == r.ReleaseTrainId && t.WorkspaceId == WorkspaceId)));
-        b.Entity<GoNoGoConditions>().HasQueryFilter(e => WorkspaceId == null || Set<GoNoGoDecisions>().Any(d => d.Id == e.DecisionId && Set<ReleaseTrains>().Any(t => t.Id == d.ReleaseTrainId && t.WorkspaceId == WorkspaceId)));
-        b.Entity<PirActions>().HasQueryFilter(e => WorkspaceId == null || Set<PostImplementationReviews>().Any(p => p.Id == e.PirId && Set<ReleaseTrains>().Any(t => t.Id == p.ReleaseTrainId && t.WorkspaceId == WorkspaceId)));
-        b.Entity<CommDispatches>().HasQueryFilter(e => WorkspaceId == null || Set<CommTemplates>().Any(c => c.Id == e.CommTemplateId && Set<ReleaseTrains>().Any(t => t.Id == c.ReleaseTrainId && t.WorkspaceId == WorkspaceId)));
+        b.Entity<GateTransitions>().HasQueryFilter(e => (WorkspaceId == null && TenantId == null) || Set<StageGates>().Any(g => g.Id == e.StageGateId && Set<ReleaseTrains>().Any(t => t.Id == g.ReleaseTrainId && (WorkspaceId == null || t.WorkspaceId == WorkspaceId) && (TenantId == null || t.TenantId == TenantId))));
+        b.Entity<GateWaivers>().HasQueryFilter(e => (WorkspaceId == null && TenantId == null) || Set<StageGates>().Any(g => g.Id == e.StageGateId && Set<ReleaseTrains>().Any(t => t.Id == g.ReleaseTrainId && (WorkspaceId == null || t.WorkspaceId == WorkspaceId) && (TenantId == null || t.TenantId == TenantId))));
+        b.Entity<ChecklistTasks>().HasQueryFilter(e => (WorkspaceId == null && TenantId == null) || Set<StageGates>().Any(g => g.Id == e.StageGateId && Set<ReleaseTrains>().Any(t => t.Id == g.ReleaseTrainId && (WorkspaceId == null || t.WorkspaceId == WorkspaceId) && (TenantId == null || t.TenantId == TenantId))));
+        b.Entity<StepDependencies>().HasQueryFilter(e => (WorkspaceId == null && TenantId == null) || Set<RunbookSteps>().Any(s => s.Id == e.StepId && Set<ReleaseTrains>().Any(t => t.Id == s.ReleaseTrainId && (WorkspaceId == null || t.WorkspaceId == WorkspaceId) && (TenantId == null || t.TenantId == TenantId))));
+        b.Entity<StepExecutions>().HasQueryFilter(e => (WorkspaceId == null && TenantId == null) || Set<RunbookRuns>().Any(r => r.Id == e.RunId && Set<ReleaseTrains>().Any(t => t.Id == r.ReleaseTrainId && (WorkspaceId == null || t.WorkspaceId == WorkspaceId) && (TenantId == null || t.TenantId == TenantId))));
+        b.Entity<GoNoGoConditions>().HasQueryFilter(e => (WorkspaceId == null && TenantId == null) || Set<GoNoGoDecisions>().Any(d => d.Id == e.DecisionId && Set<ReleaseTrains>().Any(t => t.Id == d.ReleaseTrainId && (WorkspaceId == null || t.WorkspaceId == WorkspaceId) && (TenantId == null || t.TenantId == TenantId))));
+        b.Entity<PirActions>().HasQueryFilter(e => (WorkspaceId == null && TenantId == null) || Set<PostImplementationReviews>().Any(p => p.Id == e.PirId && Set<ReleaseTrains>().Any(t => t.Id == p.ReleaseTrainId && (WorkspaceId == null || t.WorkspaceId == WorkspaceId) && (TenantId == null || t.TenantId == TenantId))));
+        b.Entity<CommDispatches>().HasQueryFilter(e => (WorkspaceId == null && TenantId == null) || Set<CommTemplates>().Any(c => c.Id == e.CommTemplateId && Set<ReleaseTrains>().Any(t => t.Id == c.ReleaseTrainId && (WorkspaceId == null || t.WorkspaceId == WorkspaceId) && (TenantId == null || t.TenantId == TenantId))));
     }
 
     // One path for both: the workspace checks and the webhook outbox (REOS-164) live in the async save, so a synchronous caller cannot skip either.
@@ -146,7 +161,8 @@ public class ReleaseDbContext(DbContextOptions options) : AppDbContext(options)
 
     public override async Task<int> SaveChangesAsync(bool acceptAllChangesOnSuccess, CancellationToken cancellationToken = default)
     {
-        await EnforceWorkspaceAsync(cancellationToken);
+        await EnforceWorkspaceAsync(cancellationToken);   // first: a new row's 'default' workspace becomes the current one, and the tenant follows the workspace
+        await EnforceTenantAsync(cancellationToken);
         if (_queueingWebhooks || !ChangeTracker.HasChanges()) return await base.SaveChangesAsync(acceptAllChangesOnSuccess, cancellationToken);
         // REOS-164: the outbox row is written in the transaction of the audit row. Inside a service's transaction this one is used; a save made on its own gets one for the two steps.
         await using var own = Database.CurrentTransaction is null ? await Database.BeginTransactionAsync(cancellationToken) : null;
@@ -219,6 +235,50 @@ public class ReleaseDbContext(DbContextOptions options) : AppDbContext(options)
         }
     }
 
+
+    /// <summary>
+    /// REOS-199: every row written carries a tenant, and it is never one the database would refuse. Inside a tenant, a new row takes that tenant (the entities default to
+    /// 'default') and a row written for another tenant is refused before it reaches the database (<see cref="TenantBoundaryException"/>, answered 404 like a row that does not
+    /// exist). Outside a tenant, a row takes the tenant of its workspace. A row's tenant never changes. The triggers (trg_Tn_*) are the backstop for rows written outside the app.
+    /// </summary>
+    private async Task EnforceTenantAsync(CancellationToken ct)
+    {
+        var entries = ChangeTracker.Entries().Where(e => e.State is EntityState.Added or EntityState.Modified && e.Metadata.FindProperty("TenantId") is not null).ToList();
+        if (entries.Count == 0) return;
+        var newWorkspaces = ChangeTracker.Entries<Workspaces>().Where(e => e.State == EntityState.Added).ToDictionary(e => e.Entity.Id, e => e.Entity.TenantId);
+        var unknown = new HashSet<string>();
+        foreach (var e in entries)
+        {
+            if (e.State == EntityState.Modified)
+            {
+                if (e.Property("TenantId").IsModified && !Equals(e.Property("TenantId").CurrentValue, e.Property("TenantId").OriginalValue))
+                    throw new TenantBoundaryException($"{e.Metadata.ClrType.Name}: a row never changes tenant");
+                continue;
+            }
+            if (e.Entity is Workspaces or Users) continue;   // stamped below, from the tenant scope
+            if (e.Metadata.FindProperty("WorkspaceId") is not null && e.Property("WorkspaceId").CurrentValue is string w && !newWorkspaces.ContainsKey(w) && !WorkspaceTenants.TryGet(w, out _)) unknown.Add(w);
+        }
+        if (unknown.Count > 0) await WorkspaceTenants.LoadAsync(this, unknown, ct);
+        foreach (var e in entries.Where(e => e.State == EntityState.Added))
+        {
+            var tenant = e.Property("TenantId");
+            var current = tenant.CurrentValue as string;
+            string? wanted = TenantId;
+            if (e.Entity is not (Workspaces or Users) && e.Metadata.FindProperty("WorkspaceId") is not null && e.Property("WorkspaceId").CurrentValue is string ws)
+            {
+                string? own = newWorkspaces.TryGetValue(ws, out var nt) ? nt : WorkspaceTenants.TryGet(ws, out var wt) ? wt : null;
+                if (own is not null)
+                {
+                    if (TenantId is not null && own != TenantId) throw new TenantBoundaryException($"{e.Metadata.ClrType.Name} written for a workspace of another tenant");
+                    wanted = own;
+                }
+            }
+            if (wanted is null) continue;   // no tenant scope and no workspace tenant known: the column default stands, and the trigger decides
+            if (current == TenantIds.Default || string.IsNullOrEmpty(current)) tenant.CurrentValue = wanted;
+            else if (current != wanted) throw new TenantBoundaryException($"{e.Metadata.ClrType.Name} written for another tenant");
+        }
+    }
+
     private void StampAudit(EntityEntry e)
     {
         if (e.Entity is AuditEvents a && e.State == EntityState.Added && a.WorkspaceId == WorkspaceIds.Default) a.WorkspaceId = WorkspaceId;
@@ -264,3 +324,22 @@ public class ReleaseDbContext(DbContextOptions options) : AppDbContext(options)
 
 /// <summary>A write named a row of another workspace (or wrote a row for one). The API answers 404, as for a row that does not exist (Q-105b).</summary>
 public sealed class WorkspaceBoundaryException(string message) : InvalidOperationException(message);
+
+/// <summary>A write was for another tenant, or tried to move a row to one (REOS-199). The API answers 404, as for a row that does not exist.</summary>
+public sealed class TenantBoundaryException(string message) : InvalidOperationException(message);
+
+/// <summary>The tenant of each workspace, remembered: a workspace never changes tenant (trg_Tn_Workspaces_Update), so an entry is never stale. Used to stamp the rows a
+/// background service or a key-authenticated request writes for a workspace, outside any tenant scope.</summary>
+public static class WorkspaceTenants
+{
+    private static readonly System.Collections.Concurrent.ConcurrentDictionary<string, string> Known = new();
+
+    public static bool TryGet(string workspaceId, out string tenantId) => Known.TryGetValue(workspaceId, out tenantId!);
+
+    internal static async Task LoadAsync(ReleaseDbContext db, IReadOnlyCollection<string> workspaceIds, CancellationToken ct)
+    {
+        var ids = workspaceIds.ToList();
+        foreach (var w in await db.Set<Workspaces>().IgnoreQueryFilters().AsNoTracking().Where(x => ids.Contains(x.Id)).Select(x => new { x.Id, x.TenantId }).ToListAsync(ct))
+            Known[w.Id] = w.TenantId;
+    }
+}

@@ -10,6 +10,7 @@ on:
     paths:
       - 'db/**'
       - 'tools/gen_pg_schema.py'
+      - 'docs/TENANCY.md'
       - 'tools/migrate_sqlite_to_pg.py'
       - 'tools/verify_audit_chain.py'
       - 'tests/reference/**'
@@ -63,6 +64,10 @@ jobs:
         run: python tests/reference/test_parity.py --write
       - name: "The parity test itself fails on drift (REOS-198)"
         run: python tests/reference/test_parity_selftest.py
+      - name: "Row-level security: a tenant never crosses, with the application deliberately wrong; no tenant context fails (REOS-199)"
+        run: python tests/reference/test_rls.py
+      - name: "The row-level-security policy table in docs/TENANCY.md is current (REOS-199)"
+        run: python tools/gen_pg_schema.py --check-embed docs/TENANCY.md
       - name: "Data migration rehearsal: SQLite to Postgres, zero differences, audit chain verified (REOS-198)"
         run: python tests/reference/test_migration.py --report docs/proposals/postgres-migration-rehearsal.md
       - name: Keep the report

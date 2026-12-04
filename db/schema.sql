@@ -17,6 +17,24 @@
 -- =====================================================================
 -- 1. Identity and calendar
 -- =====================================================================
+-- >>> UPGRADE 028 (REOS-199, D45, D66): tenant model. TABLES. Delimited so a merge with another session's block is a paste. >>>
+-- A Tenant sits above workspaces: a customer of the SaaS edition (workspaces stay the tenant's internal structure, D45). A self-hosted install has exactly one, 'default'.
+-- TenantId is on Users, Workspaces and every table that carries WorkspaceId (the ROOT tables, 68 in all; each declares it as its last column, marked UPGRADE 028).
+-- A child table (a gate, a step, a decision ...) has no TenantId of its own: it belongs to the tenant of its parent root, exactly as it belongs to its parent's workspace (Q-105b).
+-- On SQLite the app's query filters and the triggers in the UPGRADE 028 TRIGGERS block keep a tenant from crossing; on Postgres the same tables get row-level security (tools/gen_pg_schema.py --rls, docs/TENANCY.md).
+CREATE TABLE Tenants (
+    Id TEXT PRIMARY KEY,                                  -- 'default' holds every install from before tenants (a documented exception to UUIDv7)
+    Name TEXT NOT NULL CHECK (length(trim(Name)) BETWEEN 1 AND 100),
+    Slug TEXT NOT NULL UNIQUE COLLATE NOCASE CHECK (length(Slug) BETWEEN 1 AND 40 AND Slug NOT GLOB '*[^a-z0-9-]*'),
+    Status TEXT NOT NULL DEFAULT 'Active' CHECK (Status IN ('Active','Suspended')),   -- a suspended tenant's people cannot sign in; its data is kept
+    CreatedAt TEXT NOT NULL,
+    Version INTEGER NOT NULL DEFAULT 1
+);
+-- The default tenant exists in every database: every workspace, user and root row written by raw SQL (fixtures, upgrades) lands in it through the column DEFAULT.
+-- SQLite's 'now' here: there is no service clock at schema time.
+INSERT INTO Tenants (Id, Name, Slug, CreatedAt) VALUES ('default', 'Default', 'default', strftime('%Y-%m-%dT%H:%M:%SZ','now'));
+-- <<< UPGRADE 028 TABLES <<<
+
 CREATE TABLE Users (
     Id TEXT PRIMARY KEY,
     Email TEXT NOT NULL UNIQUE COLLATE NOCASE,          -- contact and display data; organisation sign-in matches IdpIssuer + IdpSubject
@@ -27,6 +45,7 @@ CREATE TABLE Users (
     IdpIssuer TEXT,                                      -- OIDC 'iss' of the bound identity; NULL until the first organisation sign-in (Q-SEC-B8)
     IdpSubject TEXT,                                     -- OIDC 'sub' at that issuer: who the person is (email can change or be reissued)
     Version INTEGER NOT NULL DEFAULT 1,
+    TenantId TEXT NOT NULL DEFAULT 'default' REFERENCES Tenants(Id),   -- UPGRADE 028 (REOS-199): the tenant that owns this row
     CHECK ((IdpIssuer IS NULL) = (IdpSubject IS NULL))
 );
 CREATE UNIQUE INDEX UX_Users_IdpIdentity ON Users(IdpIssuer, IdpSubject) WHERE IdpSubject IS NOT NULL;
@@ -40,7 +59,8 @@ CREATE TABLE Workspaces (                                 -- D45: several worksp
     ArchivedAt TEXT,
     Version INTEGER NOT NULL DEFAULT 1,
     KeyPrefix TEXT NOT NULL DEFAULT 'RLS' CHECK (length(KeyPrefix) BETWEEN 2 AND 10 AND KeyPrefix NOT GLOB '*[^A-Z0-9]*'),   -- REOS-107: a release key is KeyPrefix-number (RLS-284); the prefix is a workspace setting
-    NextKeyNumber INTEGER NOT NULL DEFAULT 1 CHECK (NextKeyNumber >= 1)   -- the number the next release takes; only ever goes up, so a key is never reused, even after an archive
+    NextKeyNumber INTEGER NOT NULL DEFAULT 1 CHECK (NextKeyNumber >= 1),   -- the number the next release takes; only ever goes up, so a key is never reused, even after an archive
+    TenantId TEXT NOT NULL DEFAULT 'default' REFERENCES Tenants(Id)    -- UPGRADE 028 (REOS-199): the tenant that owns this row
 );
 -- The default workspace exists in every database: root rows written by raw SQL (fixtures, upgrades) land in it through the column DEFAULT.
 -- The app names it from Workspace:DefaultName and Workspace:Region at start. SQLite's 'now' here: there is no service clock at schema time.
@@ -52,6 +72,7 @@ CREATE TABLE WorkspaceMembers (                           -- a person's role is 
     Role TEXT NOT NULL CHECK (Role IN ('Viewer','ReleaseManager','RTE','GovernanceOfficer')),   -- the role triggers read this role, in the train's workspace (REOS-105)
     AddedAt TEXT NOT NULL,
     Version INTEGER NOT NULL DEFAULT 1,
+    TenantId TEXT NOT NULL DEFAULT 'default' REFERENCES Tenants(Id),   -- UPGRADE 028 (REOS-199): the tenant that owns this row
     PRIMARY KEY (WorkspaceId, UserId)
 );
 CREATE INDEX IX_WorkspaceMembers_User ON WorkspaceMembers(UserId);
@@ -67,6 +88,7 @@ CREATE TABLE WorkspaceModules (                           -- a module is OFF unt
     LastChangedByUserId TEXT REFERENCES Users(Id),
     LastChangedAt TEXT,
     Version INTEGER NOT NULL DEFAULT 1,
+    TenantId TEXT NOT NULL DEFAULT 'default' REFERENCES Tenants(Id),   -- UPGRADE 028 (REOS-199): the tenant that owns this row
     PRIMARY KEY (WorkspaceId, ModuleKey),
     CHECK (Enabled = 0 OR (EnabledByUserId IS NOT NULL AND EnabledAt IS NOT NULL))
 );
@@ -79,6 +101,7 @@ CREATE TABLE Teams (
     WebhookDestinationId TEXT REFERENCES WebhookDestinations(Id),   -- team channel for notifications
     Version INTEGER NOT NULL DEFAULT 1,
     WorkspaceId TEXT NOT NULL DEFAULT 'default' REFERENCES Workspaces(Id),
+    TenantId TEXT NOT NULL DEFAULT 'default' REFERENCES Tenants(Id),   -- UPGRADE 028 (REOS-199): the tenant that owns this row
     UNIQUE (WorkspaceId, Handle)
 );
 
@@ -93,6 +116,7 @@ CREATE TABLE Holidays (                                   -- business-day offset
     Name TEXT NOT NULL,
     Version INTEGER NOT NULL DEFAULT 1,
     WorkspaceId TEXT NOT NULL DEFAULT 'default' REFERENCES Workspaces(Id),
+    TenantId TEXT NOT NULL DEFAULT 'default' REFERENCES Tenants(Id),   -- UPGRADE 028 (REOS-199): the tenant that owns this row
     PRIMARY KEY (WorkspaceId, Day)
 );
 
@@ -112,7 +136,8 @@ CREATE TABLE TrainTemplates (
     CreatedByUserId TEXT REFERENCES Users(Id),            -- RT7: the author, set by the service; NULL for a template made before RT7 or by the seed
     LastEditedByUserId TEXT REFERENCES Users(Id),         -- RT7: whoever last changed its content; an approver is neither this person nor the author (trg_Template_ApproverNotAuthor_*)
     VersionNo INTEGER NOT NULL DEFAULT 1 CHECK (VersionNo >= 1),   -- RT7: 1 for a new template; a new version of an Approved template is VersionNo + 1 under the same name
-    SupersedesTemplateId TEXT REFERENCES TrainTemplates(Id),       -- RT7: the version this one replaces; approving this one retires that one (the service, in one transaction)
+    SupersedesTemplateId TEXT REFERENCES TrainTemplates(Id),   -- RT7: the version this one replaces; approving this one retires that one (the service, in one transaction)
+    TenantId TEXT NOT NULL DEFAULT 'default' REFERENCES Tenants(Id),   -- UPGRADE 028 (REOS-199): the tenant that owns this row
     UNIQUE (WorkspaceId, Name, VersionNo),
     CHECK ((Status = 'Approved') = (ApprovedByUserId IS NOT NULL AND ApprovedAt IS NOT NULL)),
     CHECK (SupersedesTemplateId IS NULL OR SupersedesTemplateId <> Id)
@@ -184,6 +209,7 @@ CREATE TABLE CommTemplateLibrary (
     MarkdownBody TEXT NOT NULL,                           -- tokens {ReleaseTitle} {BlockerCount} ... (allowlisted)
     Version INTEGER NOT NULL DEFAULT 1,
     WorkspaceId TEXT NOT NULL DEFAULT 'default' REFERENCES Workspaces(Id),
+    TenantId TEXT NOT NULL DEFAULT 'default' REFERENCES Tenants(Id),   -- UPGRADE 028 (REOS-199): the tenant that owns this row
     UNIQUE (WorkspaceId, Name)
 );
 
@@ -224,6 +250,7 @@ CREATE TABLE ReleaseTrains (
     ReleaseTypeId TEXT REFERENCES ReleaseTypes(Id),       -- RT1 (D46): Beta, CERT, PenTest Cert, Production, ...; required for a new release once the workspace has types (trg_Train_TypeRules_Insert)
     BetaNumber INTEGER CHECK (BetaNumber IS NULL OR BetaNumber BETWEEN 1 AND 3),   -- RT1 (D48): Beta 1, 2 or 3; set exactly when the type is a Beta type (ReleaseTypes.IsBeta)
     ReleaseVersionId TEXT REFERENCES ReleaseVersions(Id),   -- RT2 (D48): the product version this release belongs to; its releases form a chain ordered by type, then Beta number (a release in a version has a type)
+    TenantId TEXT NOT NULL DEFAULT 'default' REFERENCES Tenants(Id),   -- UPGRADE 028 (REOS-199): the tenant that owns this row
     CHECK ((CurrentStatus = 'Complete') = (CloseCode IS NOT NULL))
 );
 
@@ -495,6 +522,7 @@ CREATE TABLE FreezeWindows (
     CreatedByUserId TEXT NOT NULL REFERENCES Users(Id),
     Version INTEGER NOT NULL DEFAULT 1,
     WorkspaceId TEXT NOT NULL DEFAULT 'default' REFERENCES Workspaces(Id),
+    TenantId TEXT NOT NULL DEFAULT 'default' REFERENCES Tenants(Id),   -- UPGRADE 028 (REOS-199): the tenant that owns this row
     CHECK (EndsAt > StartsAt)
 );
 
@@ -554,7 +582,8 @@ CREATE TABLE SyncAlerts (
     ResolvedAt TEXT,
     ResolvedByUserId TEXT REFERENCES Users(Id),
     Version INTEGER NOT NULL DEFAULT 1,
-    WorkspaceId TEXT DEFAULT 'default' REFERENCES Workspaces(Id)   -- NULL = host-wide (backups); the fingerprint carries the workspace
+    WorkspaceId TEXT DEFAULT 'default' REFERENCES Workspaces(Id),   -- NULL = host-wide (backups); the fingerprint carries the workspace
+    TenantId TEXT NOT NULL DEFAULT 'default' REFERENCES Tenants(Id)    -- UPGRADE 028 (REOS-199): the tenant that owns this row
 );
 CREATE UNIQUE INDEX UX_SyncAlerts_OpenFingerprint ON SyncAlerts(Fingerprint) WHERE IsResolved = 0;
 
@@ -566,7 +595,8 @@ CREATE TABLE WebhookDestinations (                       -- the URL's path is it
     UrlHmac TEXT NOT NULL UNIQUE CHECK (length(UrlHmac) = 64 AND UrlHmac NOT GLOB '*[^0-9a-f]*'),   -- HMAC-SHA256 (hex) of the normalised URL: one row per address
     Kind TEXT NOT NULL CHECK (Kind IN ('Teams','Slack','Generic')),
     Version INTEGER NOT NULL DEFAULT 1,
-    WorkspaceId TEXT NOT NULL DEFAULT 'default' REFERENCES Workspaces(Id)   -- UrlHmac stays unique on the host: one address, one destination (Q-104a)
+    WorkspaceId TEXT NOT NULL DEFAULT 'default' REFERENCES Workspaces(Id),   -- UrlHmac stays unique on the host: one address, one destination (Q-104a)
+    TenantId TEXT NOT NULL DEFAULT 'default' REFERENCES Tenants(Id)    -- UPGRADE 028 (REOS-199): the tenant that owns this row
 );
 
 CREATE TABLE CommTemplates (                              -- per-train copy, editable
@@ -616,7 +646,8 @@ CREATE TABLE Notifications (                              -- in-app inbox; escal
     CreatedAt TEXT NOT NULL,
     ReadAt TEXT,
     Version INTEGER NOT NULL DEFAULT 1,
-    WorkspaceId TEXT NOT NULL DEFAULT 'default' REFERENCES Workspaces(Id)
+    WorkspaceId TEXT NOT NULL DEFAULT 'default' REFERENCES Workspaces(Id),
+    TenantId TEXT NOT NULL DEFAULT 'default' REFERENCES Tenants(Id)    -- UPGRADE 028 (REOS-199): the tenant that owns this row
 );
 
 -- =====================================================================
@@ -647,6 +678,7 @@ CREATE TABLE ImportJobs (
     CommittedAt TEXT,
     Version INTEGER NOT NULL DEFAULT 1,
     WorkspaceId TEXT NOT NULL DEFAULT 'default' REFERENCES Workspaces(Id),
+    TenantId TEXT NOT NULL DEFAULT 'default' REFERENCES Tenants(Id),   -- UPGRADE 028 (REOS-199): the tenant that owns this row
     CHECK (Status <> 'Committed' OR ErrorCount = 0)      -- a batch with any error never commits
 );
 
@@ -663,7 +695,8 @@ CREATE TABLE ExportJobs (
     CompletedAt TEXT,
     Status TEXT NOT NULL DEFAULT 'Queued' CHECK (Status IN ('Queued','Running','Done','Failed')),
     Version INTEGER NOT NULL DEFAULT 1,
-    WorkspaceId TEXT NOT NULL DEFAULT 'default' REFERENCES Workspaces(Id)
+    WorkspaceId TEXT NOT NULL DEFAULT 'default' REFERENCES Workspaces(Id),
+    TenantId TEXT NOT NULL DEFAULT 'default' REFERENCES Tenants(Id)    -- UPGRADE 028 (REOS-199): the tenant that owns this row
 );
 
 CREATE TABLE MetricSnapshots (                            -- written only when an evidence pack is generated (D16)
@@ -683,7 +716,8 @@ CREATE TABLE IcsTokens (                                  -- per-user calendar f
     TokenSha256 TEXT NOT NULL UNIQUE CHECK (length(TokenSha256) = 64),   -- store the hash, never the token
     CreatedAt TEXT NOT NULL,
     RevokedAt TEXT,
-    WorkspaceId TEXT NOT NULL DEFAULT 'default' REFERENCES Workspaces(Id)   -- one feed per person per workspace
+    WorkspaceId TEXT NOT NULL DEFAULT 'default' REFERENCES Workspaces(Id),   -- one feed per person per workspace
+    TenantId TEXT NOT NULL DEFAULT 'default' REFERENCES Tenants(Id)    -- UPGRADE 028 (REOS-199): the tenant that owns this row
 );
 CREATE UNIQUE INDEX UX_IcsTokens_ActivePerUser ON IcsTokens(WorkspaceId, UserId) WHERE RevokedAt IS NULL;
 
@@ -718,6 +752,7 @@ CREATE TABLE ConnectorState (                             -- poller bookkeeping;
     ConsecutiveFailures INTEGER NOT NULL DEFAULT 0,
     Version INTEGER NOT NULL DEFAULT 1,
     WorkspaceId TEXT NOT NULL DEFAULT 'default' REFERENCES Workspaces(Id),
+    TenantId TEXT NOT NULL DEFAULT 'default' REFERENCES Tenants(Id),   -- UPGRADE 028 (REOS-199): the tenant that owns this row
     PRIMARY KEY (WorkspaceId, SourceSystem)
 );
 
@@ -733,7 +768,8 @@ CREATE TABLE AuditEvents (
     AfterJson TEXT,
     WorkspaceId TEXT DEFAULT 'default',                   -- NULL = host-wide (accounts, backups); no foreign key, like ReleaseTrainId: the log outlives what it describes
     PrevHash TEXT CHECK (PrevHash IS NULL OR (length(PrevHash) = 64 AND PrevHash NOT GLOB '*[^0-9a-f]*')),   -- REOS-114: the previous row's Hash in this row's chain (a workspace, or the host-wide rows); written once by the app's sealer
-    Hash TEXT CHECK ((Hash IS NULL) = (PrevHash IS NULL) AND (Hash IS NULL OR (length(Hash) = 64 AND Hash NOT GLOB '*[^0-9a-f]*')))   -- SHA-256 over PrevHash and this row's canonical content; NULL until sealed
+    Hash TEXT CHECK ((Hash IS NULL) = (PrevHash IS NULL) AND (Hash IS NULL OR (length(Hash) = 64 AND Hash NOT GLOB '*[^0-9a-f]*'))),   -- SHA-256 over PrevHash and this row's canonical content; NULL until sealed
+    TenantId TEXT NOT NULL DEFAULT 'default' REFERENCES Tenants(Id)    -- UPGRADE 028 (REOS-199): the tenant that owns this row
 );
 
 -- =====================================================================
@@ -770,6 +806,7 @@ CREATE TABLE ReleaseTypes (                               -- RT1 (D46): a per-wo
     Version INTEGER NOT NULL DEFAULT 1,
     WorkspaceId TEXT NOT NULL DEFAULT 'default' REFERENCES Workspaces(Id),
     IsBeta INTEGER NOT NULL DEFAULT 0 CHECK (IsBeta IN (0,1)),   -- RT1 (D48): a release of this type carries its number, 1 to 3 (ReleaseTrains.BetaNumber); the seeded Beta type has it
+    TenantId TEXT NOT NULL DEFAULT 'default' REFERENCES Tenants(Id),   -- UPGRADE 028 (REOS-199): the tenant that owns this row
     UNIQUE (WorkspaceId, Name)
 );
 
@@ -780,6 +817,7 @@ CREATE TABLE ReleaseVersions (                            -- RT2 (D48): one prod
     Version INTEGER NOT NULL DEFAULT 1,
     CreatedAt TEXT NOT NULL,
     WorkspaceId TEXT NOT NULL DEFAULT 'default' REFERENCES Workspaces(Id),
+    TenantId TEXT NOT NULL DEFAULT 'default' REFERENCES Tenants(Id),   -- UPGRADE 028 (REOS-199): the tenant that owns this row
     UNIQUE (WorkspaceId, Name)
 );
 
@@ -804,6 +842,7 @@ CREATE TABLE Environments (                               -- B6: where releases 
     WorkspaceId TEXT NOT NULL DEFAULT 'default' REFERENCES Workspaces(Id),
     ThresholdForSeconds INTEGER NOT NULL DEFAULT 120 CHECK (ThresholdForSeconds BETWEEN 0 AND 86400),   -- REOS-111: a threshold is breached when it is exceeded for this long (error rate above 0.5 % for 2 minutes)
     CanaryObservationSeconds INTEGER NOT NULL DEFAULT 600 CHECK (CanaryObservationSeconds BETWEEN 30 AND 86400),   -- how long a canary step is watched before the next promotion
+    TenantId TEXT NOT NULL DEFAULT 'default' REFERENCES Tenants(Id),   -- UPGRADE 028 (REOS-199): the tenant that owns this row
     UNIQUE (WorkspaceId, Name)
 );
 
@@ -818,6 +857,7 @@ CREATE TABLE Clients (                                    -- RT3 (D47): a per-wo
     CreatedAt TEXT NOT NULL,
     Version INTEGER NOT NULL DEFAULT 1,
     WorkspaceId TEXT NOT NULL DEFAULT 'default' REFERENCES Workspaces(Id),
+    TenantId TEXT NOT NULL DEFAULT 'default' REFERENCES Tenants(Id),   -- UPGRADE 028 (REOS-199): the tenant that owns this row
     UNIQUE (WorkspaceId, Name)
 );
 
@@ -834,6 +874,7 @@ CREATE TABLE ReleaseClientDates (                         -- RT4 (D47): an On-De
     CreatedAt TEXT NOT NULL,
     Version INTEGER NOT NULL DEFAULT 1,
     WorkspaceId TEXT NOT NULL DEFAULT 'default' REFERENCES Workspaces(Id),
+    TenantId TEXT NOT NULL DEFAULT 'default' REFERENCES Tenants(Id),   -- UPGRADE 028 (REOS-199): the tenant that owns this row
     UNIQUE (ReleaseTrainId, ClientId),
     CHECK ((ChosenDate IS NULL) = (ChosenByUserId IS NULL) AND (ChosenDate IS NULL) = (ChosenAt IS NULL))
 );
@@ -857,6 +898,7 @@ CREATE TABLE CatalogServices (                            -- B8: the service cat
     CreatedAt TEXT NOT NULL,
     Version INTEGER NOT NULL DEFAULT 1,
     WorkspaceId TEXT NOT NULL DEFAULT 'default' REFERENCES Workspaces(Id),
+    TenantId TEXT NOT NULL DEFAULT 'default' REFERENCES Tenants(Id),   -- UPGRADE 028 (REOS-199): the tenant that owns this row
     UNIQUE (WorkspaceId, ServiceKey)
 );
 
@@ -872,6 +914,7 @@ CREATE TABLE IngestKeys (                                 -- REOS-110: per-works
     RevokedByUserId TEXT REFERENCES Users(Id),
     Version INTEGER NOT NULL DEFAULT 1,
     WorkspaceId TEXT NOT NULL DEFAULT 'default' REFERENCES Workspaces(Id),
+    TenantId TEXT NOT NULL DEFAULT 'default' REFERENCES Tenants(Id),   -- UPGRADE 028 (REOS-199): the tenant that owns this row
     CHECK ((RevokedAt IS NULL) = (RevokedByUserId IS NULL))
 );
 
@@ -891,6 +934,7 @@ CREATE TABLE ApiTokens (                                  -- REOS-162: scoped se
     RevokedByUserId TEXT REFERENCES Users(Id),
     Version INTEGER NOT NULL DEFAULT 1,
     WorkspaceId TEXT NOT NULL DEFAULT 'default' REFERENCES Workspaces(Id),
+    TenantId TEXT NOT NULL DEFAULT 'default' REFERENCES Tenants(Id),   -- UPGRADE 028 (REOS-199): the tenant that owns this row
     CHECK ((RevokedAt IS NULL) = (RevokedByUserId IS NULL)),
     CHECK (ExpiresAt IS NULL OR ExpiresAt > CreatedAt)
 );
@@ -907,6 +951,7 @@ CREATE TABLE IdempotencyKeys (                            -- REOS-163: a POST to
     CreatedAt TEXT NOT NULL,
     ExpiresAt TEXT NOT NULL,
     WorkspaceId TEXT NOT NULL DEFAULT 'default' REFERENCES Workspaces(Id),
+    TenantId TEXT NOT NULL DEFAULT 'default' REFERENCES Tenants(Id),   -- UPGRADE 028 (REOS-199): the tenant that owns this row
     UNIQUE (ApiTokenId, KeyValue),
     CHECK ((StatusCode IS NULL) = (ResponseBody IS NULL))
 );
@@ -935,7 +980,8 @@ CREATE TABLE Deployments (                                -- B7/D42: service x e
     Version INTEGER NOT NULL DEFAULT 1,
     WorkspaceId TEXT NOT NULL DEFAULT 'default' REFERENCES Workspaces(Id),
     StepStartedAt TEXT,                                   -- REOS-111: when the current canary step began (traffic last changed): the observation window runs from here
-    AutoRollbackArmedAt TEXT,                             -- REOS-112: set = a confirmed threshold breach calls the environment's rollback webhook, once per breach
+    AutoRollbackArmedAt TEXT,   -- REOS-112: set = a confirmed threshold breach calls the environment's rollback webhook, once per breach
+    TenantId TEXT NOT NULL DEFAULT 'default' REFERENCES Tenants(Id),   -- UPGRADE 028 (REOS-199): the tenant that owns this row
     UNIQUE (WorkspaceId, ExternalId),
     CHECK (Strategy = 'Canary' OR CanarySteps IS NULL),
     CHECK (State NOT IN ('Running','Paused') OR StartedAt IS NOT NULL),
@@ -967,6 +1013,7 @@ CREATE TABLE MetricSamples (                              -- REOS-111: what the 
     AvailabilityPct REAL CHECK (AvailabilityPct IS NULL OR AvailabilityPct BETWEEN 0 AND 100),
     RequestCount INTEGER CHECK (RequestCount IS NULL OR RequestCount >= 0),
     WorkspaceId TEXT NOT NULL DEFAULT 'default' REFERENCES Workspaces(Id),
+    TenantId TEXT NOT NULL DEFAULT 'default' REFERENCES Tenants(Id),   -- UPGRADE 028 (REOS-199): the tenant that owns this row
     UNIQUE (DeploymentId, Series, SampledAt),             -- a replayed sample is the same sample
     CHECK (ErrorRatePct IS NOT NULL OR LatencyP95Ms IS NOT NULL OR AvailabilityPct IS NOT NULL OR RequestCount IS NOT NULL)
 );
@@ -984,6 +1031,7 @@ CREATE TABLE MetricRollups (                              -- REOS-111: one row p
     AvailabilityMinPct REAL,
     RequestCount INTEGER,
     WorkspaceId TEXT NOT NULL DEFAULT 'default' REFERENCES Workspaces(Id),
+    TenantId TEXT NOT NULL DEFAULT 'default' REFERENCES Tenants(Id),   -- UPGRADE 028 (REOS-199): the tenant that owns this row
     PRIMARY KEY (DeploymentId, Series, BucketAt)
 );
 
@@ -1003,6 +1051,7 @@ CREATE TABLE ThresholdBreaches (                          -- REOS-111: a metric 
     SampleCount INTEGER NOT NULL DEFAULT 1 CHECK (SampleCount >= 1),
     Version INTEGER NOT NULL DEFAULT 1,
     WorkspaceId TEXT NOT NULL DEFAULT 'default' REFERENCES Workspaces(Id),
+    TenantId TEXT NOT NULL DEFAULT 'default' REFERENCES Tenants(Id),   -- UPGRADE 028 (REOS-199): the tenant that owns this row
     CHECK ((ConfirmedAt IS NULL) = (DetectedAt IS NULL)),
     CHECK (ConfirmedAt IS NULL OR ConfirmedAt >= StartedAt),
     CHECK (ResolvedAt IS NULL OR ResolvedAt >= StartedAt)
@@ -1023,6 +1072,7 @@ CREATE TABLE DeploymentControlActions (                   -- REOS-112: pause, re
     CompletedAt TEXT,
     Version INTEGER NOT NULL DEFAULT 1,
     WorkspaceId TEXT NOT NULL DEFAULT 'default' REFERENCES Workspaces(Id),
+    TenantId TEXT NOT NULL DEFAULT 'default' REFERENCES Tenants(Id),   -- UPGRADE 028 (REOS-199): the tenant that owns this row
     CHECK ((Source = 'Manual') = (RequestedByUserId IS NOT NULL)),
     CHECK ((Status = 'Pending') = (CompletedAt IS NULL)),
     CHECK (Status <> 'Failed' OR ErrorMessage IS NOT NULL),
@@ -1042,6 +1092,7 @@ CREATE TABLE ApprovalPolicies (                           -- REOS-113: which rol
     CreatedAt TEXT NOT NULL,
     Version INTEGER NOT NULL DEFAULT 1,
     WorkspaceId TEXT NOT NULL DEFAULT 'default' REFERENCES Workspaces(Id),
+    TenantId TEXT NOT NULL DEFAULT 'default' REFERENCES Tenants(Id),   -- UPGRADE 028 (REOS-199): the tenant that owns this row
     UNIQUE (WorkspaceId, Name)
 );
 
@@ -1072,6 +1123,7 @@ CREATE TABLE Approvals (                                  -- REOS-113: one reque
     LastChangedAt TEXT,
     Version INTEGER NOT NULL DEFAULT 1,
     WorkspaceId TEXT NOT NULL DEFAULT 'default' REFERENCES Workspaces(Id),
+    TenantId TEXT NOT NULL DEFAULT 'default' REFERENCES Tenants(Id),   -- UPGRADE 028 (REOS-199): the tenant that owns this row
     CHECK ((Status = 'Approved') = (DecidedAt IS NOT NULL))
 );
 
@@ -1123,6 +1175,7 @@ CREATE TABLE WebhookSubscriptions (                       -- where a workspace's
     LastChangedAt TEXT,
     Version INTEGER NOT NULL DEFAULT 1,
     WorkspaceId TEXT NOT NULL DEFAULT 'default' REFERENCES Workspaces(Id),
+    TenantId TEXT NOT NULL DEFAULT 'default' REFERENCES Tenants(Id),   -- UPGRADE 028 (REOS-199): the tenant that owns this row
     UNIQUE (WorkspaceId, UrlHmac)
 );
 
@@ -1145,6 +1198,7 @@ CREATE TABLE WebhookDeliveries (                          -- the outbox AND the 
     CreatedAt TEXT NOT NULL,
     Version INTEGER NOT NULL DEFAULT 1,
     WorkspaceId TEXT NOT NULL DEFAULT 'default' REFERENCES Workspaces(Id),
+    TenantId TEXT NOT NULL DEFAULT 'default' REFERENCES Tenants(Id),   -- UPGRADE 028 (REOS-199): the tenant that owns this row
     CHECK ((Status = 'Pending') = (NextAttemptAt IS NOT NULL)),
     CHECK ((Status = 'Delivered') = (DeliveredAt IS NOT NULL)),
     CHECK ((Status = 'Pending') = (FinishedAt IS NULL))
@@ -1159,6 +1213,7 @@ CREATE TABLE WebhookDeliveryAttempts (                    -- one row per try: wh
     DurationMs INTEGER NOT NULL DEFAULT 0 CHECK (DurationMs >= 0),
     Error TEXT CHECK (Error IS NULL OR length(Error) <= 500),
     WorkspaceId TEXT NOT NULL DEFAULT 'default' REFERENCES Workspaces(Id),
+    TenantId TEXT NOT NULL DEFAULT 'default' REFERENCES Tenants(Id),   -- UPGRADE 028 (REOS-199): the tenant that owns this row
     UNIQUE (DeliveryId, AttemptNo)
 );
 -- <<< UPGRADE 015 TABLES <<<
@@ -1191,6 +1246,7 @@ CREATE TABLE ChangeRequests (                             -- a change request: S
     LastChangedByUserId TEXT REFERENCES Users(Id),
     LastChangedAt TEXT,
     Version INTEGER NOT NULL DEFAULT 1,
+    TenantId TEXT NOT NULL DEFAULT 'default' REFERENCES Tenants(Id),   -- UPGRADE 028 (REOS-199): the tenant that owns this row
     UNIQUE (WorkspaceId, ChangeKey),
     CHECK ((PlannedStartAt IS NULL) = (PlannedEndAt IS NULL)),
     CHECK (PlannedEndAt IS NULL OR PlannedEndAt > PlannedStartAt),
@@ -1215,6 +1271,7 @@ CREATE TABLE CabMeetings (                                -- a CAB meeting: a ch
     Version INTEGER NOT NULL DEFAULT 1,
     SeriesId TEXT REFERENCES CabMeetingSeries(Id),        -- UPGRADE 020 (REOS-178): the series it was made by, NULL for a single meeting
     SeriesIndex INTEGER CHECK (SeriesIndex IS NULL OR SeriesIndex >= 1),   -- UPGRADE 020: 1 for the first meeting of the series
+    TenantId TEXT NOT NULL DEFAULT 'default' REFERENCES Tenants(Id),   -- UPGRADE 028 (REOS-199): the tenant that owns this row
     CHECK (EndsAt > StartsAt)
 );
 
@@ -1302,6 +1359,7 @@ CREATE TABLE AiActions (                                  -- one AI-assisted act
     LastChangedByUserId TEXT REFERENCES Users(Id),
     LastChangedAt TEXT,
     Version INTEGER NOT NULL DEFAULT 1,
+    TenantId TEXT NOT NULL DEFAULT 'default' REFERENCES Tenants(Id),   -- UPGRADE 028 (REOS-199): the tenant that owns this row
     CHECK ((SubjectType IS NULL) = (SubjectId IS NULL)),
     CHECK ((Outcome = 'Completed') = (OutputText IS NOT NULL)),
     CHECK ((OutputText IS NULL) = (OutputHash IS NULL)),
@@ -1320,7 +1378,8 @@ CREATE TABLE AiWorkspaceSettings (                        -- the workspace's AI 
     OptedOut INTEGER NOT NULL DEFAULT 0 CHECK (OptedOut IN (0, 1)),
     LastChangedByUserId TEXT REFERENCES Users(Id),
     LastChangedAt TEXT,
-    Version INTEGER NOT NULL DEFAULT 1
+    Version INTEGER NOT NULL DEFAULT 1,
+    TenantId TEXT NOT NULL DEFAULT 'default' REFERENCES Tenants(Id)    -- UPGRADE 028 (REOS-199): the tenant that owns this row
 );
 -- <<< UPGRADE 017 TABLES <<<
 
@@ -1346,6 +1405,7 @@ CREATE TABLE AiAllowancePeriods (                         -- one row per workspa
     OpenedAt TEXT NOT NULL,
     LastChangedAt TEXT,
     Version INTEGER NOT NULL DEFAULT 1,
+    TenantId TEXT NOT NULL DEFAULT 'default' REFERENCES Tenants(Id),   -- UPGRADE 028 (REOS-199): the tenant that owns this row
     CHECK (ChatUsedMicroUsd <= UsedMicroUsd),
     CHECK (ChatReservedMicroUsd <= ReservedMicroUsd)
 );
@@ -1372,6 +1432,7 @@ CREATE TABLE AiUsageLedger (                              -- one row per AI call
     SettledAt TEXT,
     LastChangedAt TEXT,
     Version INTEGER NOT NULL DEFAULT 1,
+    TenantId TEXT NOT NULL DEFAULT 'default' REFERENCES Tenants(Id),   -- UPGRADE 028 (REOS-199): the tenant that owns this row
     CHECK ((State = 'Refused') = (RefusalReason IS NOT NULL)),
     CHECK ((State = 'Reserved') = (SettledAt IS NULL)),
     CHECK (State <> 'Reserved' OR ReservedMicroUsd > 0),
@@ -1390,7 +1451,8 @@ CREATE TABLE AiCreditPacks (                              -- the extension point
     Note TEXT CHECK (Note IS NULL OR length(Note) <= 500),
     GrantedByUserId TEXT REFERENCES Users(Id),            -- NULL = the billing system
     GrantedAt TEXT NOT NULL,
-    Version INTEGER NOT NULL DEFAULT 1
+    Version INTEGER NOT NULL DEFAULT 1,
+    TenantId TEXT NOT NULL DEFAULT 'default' REFERENCES Tenants(Id)    -- UPGRADE 028 (REOS-199): the tenant that owns this row
 );
 -- <<< UPGRADE 018 TABLES <<<
 
@@ -1421,6 +1483,7 @@ CREATE TABLE EmailOutbox (                                -- the outbox AND the 
     FinishedAt TEXT,                                      -- when it stopped being Pending
     CreatedAt TEXT NOT NULL,
     Version INTEGER NOT NULL DEFAULT 1,
+    TenantId TEXT NOT NULL DEFAULT 'default' REFERENCES Tenants(Id),   -- UPGRADE 028 (REOS-199): the tenant that owns this row
     CHECK ((Status = 'Pending') = (NextAttemptAt IS NOT NULL)),
     CHECK ((Status = 'Pending') = (FinishedAt IS NULL)),
     CHECK (Status NOT IN ('Sent') OR SentAt IS NOT NULL),
@@ -1437,6 +1500,7 @@ CREATE TABLE EmailSuppressions (                          -- addresses that are 
     CreatedByUserId TEXT REFERENCES Users(Id),            -- NULL = the system (a bounce)
     CreatedAt TEXT NOT NULL,
     Version INTEGER NOT NULL DEFAULT 1,
+    TenantId TEXT NOT NULL DEFAULT 'default' REFERENCES Tenants(Id),   -- UPGRADE 028 (REOS-199): the tenant that owns this row
     UNIQUE (WorkspaceId, Address)
 );
 
@@ -1449,6 +1513,7 @@ CREATE TABLE NotificationPreferences (                    -- a person's choice p
     Mode TEXT NOT NULL CHECK (Mode IN ('Off','Immediate','Daily')),   -- Daily = in the person's once-a-day digest; email only
     UpdatedAt TEXT NOT NULL,
     Version INTEGER NOT NULL DEFAULT 1,
+    TenantId TEXT NOT NULL DEFAULT 'default' REFERENCES Tenants(Id),   -- UPGRADE 028 (REOS-199): the tenant that owns this row
     CHECK (Channel = 'Email' OR Mode <> 'Daily'),
     UNIQUE (WorkspaceId, UserId, Category, Channel)
 );
@@ -1467,7 +1532,8 @@ CREATE TABLE CabMeetingSeries (                           -- how a recurring CAB
     ChairUserId TEXT NOT NULL REFERENCES Users(Id),
     CreatedByUserId TEXT NOT NULL REFERENCES Users(Id),
     CreatedAt TEXT NOT NULL,
-    Version INTEGER NOT NULL DEFAULT 1
+    Version INTEGER NOT NULL DEFAULT 1,
+    TenantId TEXT NOT NULL DEFAULT 'default' REFERENCES Tenants(Id)    -- UPGRADE 028 (REOS-199): the tenant that owns this row
 );
 -- <<< UPGRADE 020 TABLES <<<
 
@@ -1488,6 +1554,7 @@ CREATE TABLE InboundWebhookEndpoints (                    -- one receiver addres
     LastChangedByUserId TEXT REFERENCES Users(Id),
     LastChangedAt TEXT,
     Version INTEGER NOT NULL DEFAULT 1,
+    TenantId TEXT NOT NULL DEFAULT 'default' REFERENCES Tenants(Id),   -- UPGRADE 028 (REOS-199): the tenant that owns this row
     UNIQUE (WorkspaceId, Name)
 );
 
@@ -1509,6 +1576,7 @@ CREATE TABLE InboundWebhookDeliveries (                   -- one row per VERIFIE
     ReceivedAt TEXT NOT NULL,
     ProcessedAt TEXT,
     Version INTEGER NOT NULL DEFAULT 1,
+    TenantId TEXT NOT NULL DEFAULT 'default' REFERENCES Tenants(Id),   -- UPGRADE 028 (REOS-199): the tenant that owns this row
     UNIQUE (EndpointId, SenderDeliveryId),
     CHECK ((Status = 'DeadLetter') = (ErrorMessage IS NOT NULL)),
     CHECK ((Status = 'DeadLetter') = (ProcessedAt IS NULL)),
@@ -1531,6 +1599,7 @@ CREATE TABLE JiraWritebackSettings (                      -- one row per workspa
     LastChangedByUserId TEXT REFERENCES Users(Id),
     LastChangedAt TEXT,
     Version INTEGER NOT NULL DEFAULT 1,
+    TenantId TEXT NOT NULL DEFAULT 'default' REFERENCES Tenants(Id),   -- UPGRADE 028 (REOS-199): the tenant that owns this row
     CHECK ((WriteEnabled = 1) = (EnabledAt IS NOT NULL AND EnabledByUserId IS NOT NULL))
 );
 
@@ -1555,6 +1624,7 @@ CREATE TABLE JiraWritebacks (                             -- one row per (releas
     LastChangedByUserId TEXT REFERENCES Users(Id),
     LastChangedAt TEXT,
     Version INTEGER NOT NULL DEFAULT 1,
+    TenantId TEXT NOT NULL DEFAULT 'default' REFERENCES Tenants(Id),   -- UPGRADE 028 (REOS-199): the tenant that owns this row
     UNIQUE (ReleaseTrainId, IssueKey, Kind),
     CHECK ((Status = 'Pending') = (ApprovedAt IS NULL)),
     CHECK (ApprovedByUserId IS NULL OR ApprovedAt IS NOT NULL),
@@ -1578,6 +1648,7 @@ CREATE TABLE ExecDigestSettings (                         -- one row per workspa
     LastChangedByUserId TEXT REFERENCES Users(Id),
     LastChangedAt TEXT,
     Version INTEGER NOT NULL DEFAULT 1,
+    TenantId TEXT NOT NULL DEFAULT 'default' REFERENCES Tenants(Id),   -- UPGRADE 028 (REOS-199): the tenant that owns this row
     CHECK ((Enabled = 1) = (EnabledAt IS NOT NULL))
 );
 
@@ -1590,6 +1661,7 @@ CREATE TABLE ExecDigestRecipients (                       -- who gets the digest
     CreatedByUserId TEXT NOT NULL REFERENCES Users(Id),
     CreatedAt TEXT NOT NULL,
     Version INTEGER NOT NULL DEFAULT 1,
+    TenantId TEXT NOT NULL DEFAULT 'default' REFERENCES Tenants(Id),   -- UPGRADE 028 (REOS-199): the tenant that owns this row
     CHECK ((UserId IS NULL) <> (Address IS NULL)),        -- exactly one of the two
     UNIQUE (WorkspaceId, UserId),
     UNIQUE (WorkspaceId, Address)
@@ -1617,6 +1689,7 @@ CREATE TABLE ExecDigestSends (                            -- the send log: one r
     CreatedAt TEXT NOT NULL,
     FinishedAt TEXT,
     Version INTEGER NOT NULL DEFAULT 1,
+    TenantId TEXT NOT NULL DEFAULT 'default' REFERENCES Tenants(Id),   -- UPGRADE 028 (REOS-199): the tenant that owns this row
     UNIQUE (WorkspaceId, PeriodKey),
     CHECK ((Status = 'Pending') = (NextAttemptAt IS NOT NULL)),
     CHECK ((Status = 'Pending') = (FinishedAt IS NULL)),
@@ -1667,6 +1740,7 @@ CREATE TABLE ScheduledReports (                           -- one row per schedul
     LastChangedByUserId TEXT REFERENCES Users(Id),
     LastChangedAt TEXT,
     Version INTEGER NOT NULL DEFAULT 1,
+    TenantId TEXT NOT NULL DEFAULT 'default' REFERENCES Tenants(Id),   -- UPGRADE 028 (REOS-199): the tenant that owns this row
     UNIQUE (WorkspaceId, Name),
     CHECK ((Frequency = 'Weekly') = (WeekDay IS NOT NULL)),
     CHECK ((Frequency = 'Monthly') = (DayOfMonth IS NOT NULL)),
@@ -1687,6 +1761,7 @@ CREATE TABLE ScheduledReportRecipients (                  -- who gets a schedule
     CreatedByUserId TEXT NOT NULL REFERENCES Users(Id),
     CreatedAt TEXT NOT NULL,
     Version INTEGER NOT NULL DEFAULT 1,
+    TenantId TEXT NOT NULL DEFAULT 'default' REFERENCES Tenants(Id),   -- UPGRADE 028 (REOS-199): the tenant that owns this row
     CHECK ((UserId IS NULL) <> (Address IS NULL)),        -- exactly one of the two
     UNIQUE (ScheduleId, UserId),
     UNIQUE (ScheduleId, Address)
@@ -1721,6 +1796,7 @@ CREATE TABLE ScheduledReportSends (                       -- the send log and th
     CreatedAt TEXT NOT NULL,
     FinishedAt TEXT,
     Version INTEGER NOT NULL DEFAULT 1,
+    TenantId TEXT NOT NULL DEFAULT 'default' REFERENCES Tenants(Id),   -- UPGRADE 028 (REOS-199): the tenant that owns this row
     UNIQUE (ScheduleId, PeriodKey),
     CHECK ((Status = 'Pending') = (NextAttemptAt IS NOT NULL)),
     CHECK ((Status = 'Pending') = (FinishedAt IS NULL)),
@@ -1746,6 +1822,7 @@ CREATE TABLE ServiceNowWritebackSettings (                -- one row per workspa
     LastChangedByUserId TEXT REFERENCES Users(Id),
     LastChangedAt TEXT,
     Version INTEGER NOT NULL DEFAULT 1,
+    TenantId TEXT NOT NULL DEFAULT 'default' REFERENCES Tenants(Id),   -- UPGRADE 028 (REOS-199): the tenant that owns this row
     CHECK ((WriteEnabled = 1) = (EnabledAt IS NOT NULL AND EnabledByUserId IS NOT NULL)),
     CHECK (WriteEnabled = 0 OR (ChangeType IS NOT NULL AND ChangeModel IS NOT NULL)),   -- on only with an explicit change type and model
     CHECK (WriteEnabled = 0 OR ChangeType IS NOT 'standard' OR StandardTemplateId IS NOT NULL)
@@ -1778,6 +1855,7 @@ CREATE TABLE ServiceNowChanges (                          -- one row per release
     LastChangedByUserId TEXT REFERENCES Users(Id),
     LastChangedAt TEXT,
     Version INTEGER NOT NULL DEFAULT 1,
+    TenantId TEXT NOT NULL DEFAULT 'default' REFERENCES Tenants(Id),   -- UPGRADE 028 (REOS-199): the tenant that owns this row
     CHECK ((Status = 'Pending') = (ApprovedAt IS NULL)),
     CHECK (ApprovedByUserId IS NULL OR ApprovedAt IS NOT NULL),
     CHECK (Status <> 'Applied' OR (AppliedAt IS NOT NULL AND AppliedHash = DesiredHash AND ChangeNumber IS NOT NULL)),
@@ -1797,7 +1875,8 @@ CREATE TABLE ServiceNowCabObservations (                  -- append-only evidenc
     RawApproval TEXT NOT NULL CHECK (length(RawApproval) BETWEEN 1 AND 40),   -- the value as ServiceNow sent it (kept so a value outside the four is visible, not lost)
     ChangeState TEXT CHECK (ChangeState IS NULL OR length(ChangeState) <= 100),   -- the change request's state name at that moment
     EvidenceHash TEXT NOT NULL CHECK (length(EvidenceHash) = 64 AND EvidenceHash NOT GLOB '*[^0-9a-f]*'),   -- SHA-256 of the number, sys_id, approval and state ServiceNow answered: it ties this row to that answer
-    ObservedAt TEXT NOT NULL
+    ObservedAt TEXT NOT NULL,
+    TenantId TEXT NOT NULL DEFAULT 'default' REFERENCES Tenants(Id)    -- UPGRADE 028 (REOS-199): the tenant that owns this row
 );
 -- <<< UPGRADE 026 TABLES <<<
 
@@ -1819,6 +1898,7 @@ CREATE TABLE GitHubInstallations (                        -- one row per install
     LastChangedByUserId TEXT REFERENCES Users(Id),
     LastChangedAt TEXT,
     Version INTEGER NOT NULL DEFAULT 1,
+    TenantId TEXT NOT NULL DEFAULT 'default' REFERENCES Tenants(Id),   -- UPGRADE 028 (REOS-199): the tenant that owns this row
     UNIQUE (WorkspaceId, InstallationId)
 );
 
@@ -1834,6 +1914,7 @@ CREATE TABLE GitHubRepositories (                         -- a repository the wo
     LastChangedByUserId TEXT REFERENCES Users(Id),
     LastChangedAt TEXT,
     Version INTEGER NOT NULL DEFAULT 1,
+    TenantId TEXT NOT NULL DEFAULT 'default' REFERENCES Tenants(Id),   -- UPGRADE 028 (REOS-199): the tenant that owns this row
     UNIQUE (WorkspaceId, FullName)
 );
 
@@ -1850,6 +1931,7 @@ CREATE TABLE GitHubPullRequests (                         -- merged pull request
     Source TEXT NOT NULL CHECK (Source IN ('Webhook','Sync')),   -- how ReleaseOS first learned of it
     FirstSeenAt TEXT NOT NULL,
     LastSeenAt TEXT NOT NULL,
+    TenantId TEXT NOT NULL DEFAULT 'default' REFERENCES Tenants(Id),   -- UPGRADE 028 (REOS-199): the tenant that owns this row
     UNIQUE (RepositoryId, Number)
 );
 
@@ -1865,6 +1947,7 @@ CREATE TABLE GitHubTags (                                 -- a tag of a linked r
     IsPrerelease INTEGER NOT NULL DEFAULT 0 CHECK (IsPrerelease IN (0,1)),
     FirstSeenAt TEXT NOT NULL,
     LastSeenAt TEXT NOT NULL,
+    TenantId TEXT NOT NULL DEFAULT 'default' REFERENCES Tenants(Id),   -- UPGRADE 028 (REOS-199): the tenant that owns this row
     UNIQUE (RepositoryId, Name)
 );
 
@@ -1881,6 +1964,7 @@ CREATE TABLE GitHubManifests (                            -- the merged pull req
     PullRequestCount INTEGER NOT NULL CHECK (PullRequestCount >= 0),
     BuiltByUserId TEXT NOT NULL REFERENCES Users(Id),
     BuiltAt TEXT NOT NULL,
+    TenantId TEXT NOT NULL DEFAULT 'default' REFERENCES Tenants(Id),   -- UPGRADE 028 (REOS-199): the tenant that owns this row
     CHECK (FromTag <> ToTag)
 );
 
@@ -1893,6 +1977,7 @@ CREATE TABLE GitHubManifestItems (                        -- one merged pull req
     AuthorLogin TEXT CHECK (AuthorLogin IS NULL OR length(AuthorLogin) BETWEEN 1 AND 100),
     MergedAt TEXT NOT NULL,
     MergeCommitSha TEXT NOT NULL CHECK (length(MergeCommitSha) IN (40,64) AND MergeCommitSha NOT GLOB '*[^0-9a-f]*'),
+    TenantId TEXT NOT NULL DEFAULT 'default' REFERENCES Tenants(Id),   -- UPGRADE 028 (REOS-199): the tenant that owns this row
     UNIQUE (ManifestId, Number)
 );
 -- <<< UPGRADE 027 TABLES <<<
@@ -1990,10 +2075,11 @@ WHEN NEW.CurrentStatus = 'Complete' AND NEW.CloseCode IN ('SuccessfulWithIssues'
 BEGIN
     INSERT INTO PostImplementationReviews(Id, ReleaseTrainId, RequiredReason, Status)
     VALUES (lower(hex(randomblob(16))), NEW.Id, 'CloseCode=' || NEW.CloseCode, 'Required');
-    INSERT INTO AuditEvents(OccurredAt, ActorUserId, ReleaseTrainId, EntityType, EntityId, Action, AfterJson, WorkspaceId)
+    INSERT INTO AuditEvents(OccurredAt, ActorUserId, ReleaseTrainId, EntityType, EntityId, Action, AfterJson, WorkspaceId, TenantId)
     VALUES (COALESCE(NEW.LastChangedAt, strftime('%Y-%m-%dT%H:%M:%SZ','now')), NEW.LastChangedByUserId, NEW.Id, 'PostImplementationReview',
             (SELECT Id FROM PostImplementationReviews WHERE ReleaseTrainId = NEW.Id),
-            'AutoRequired', json_object('reason', 'CloseCode=' || NEW.CloseCode), NEW.WorkspaceId);
+            'AutoRequired', json_object('reason', 'CloseCode=' || NEW.CloseCode), NEW.WorkspaceId,
+            (SELECT TenantId FROM Workspaces WHERE Id = NEW.WorkspaceId));
 END;
 
 -- Baseline: captured automatically when the first gate whose name contains 'Freeze' certifies (D15).
@@ -2011,9 +2097,10 @@ BEGIN
            ),
            NEW.CertifiedByUserId
     FROM ReleaseTrains t WHERE t.Id = NEW.ReleaseTrainId;
-    INSERT INTO AuditEvents(OccurredAt, ActorUserId, ReleaseTrainId, EntityType, EntityId, Action, WorkspaceId)
+    INSERT INTO AuditEvents(OccurredAt, ActorUserId, ReleaseTrainId, EntityType, EntityId, Action, WorkspaceId, TenantId)
     VALUES (COALESCE(NEW.LastChangedAt, strftime('%Y-%m-%dT%H:%M:%SZ','now')), NEW.CertifiedByUserId,
-            NEW.ReleaseTrainId, 'Baseline', NEW.ReleaseTrainId, 'AutoCaptured', (SELECT WorkspaceId FROM ReleaseTrains WHERE Id = NEW.ReleaseTrainId));
+            NEW.ReleaseTrainId, 'Baseline', NEW.ReleaseTrainId, 'AutoCaptured', (SELECT WorkspaceId FROM ReleaseTrains WHERE Id = NEW.ReleaseTrainId),
+            (SELECT w.TenantId FROM ReleaseTrains r JOIN Workspaces w ON w.Id = r.WorkspaceId WHERE r.Id = NEW.ReleaseTrainId));
 END;
 
 -- Gate: log every status change (actor from LastChangedByUserId, which must be set)
@@ -2069,9 +2156,10 @@ BEGIN
     UPDATE Attachments SET IsLocked = 1
      WHERE IsLocked = 0 AND ((EntityType = 'Gate' AND EntityId = NEW.Id)
         OR (EntityType = 'Task' AND EntityId IN (SELECT Id FROM ChecklistTasks WHERE StageGateId = NEW.Id)));
-    INSERT INTO AuditEvents(OccurredAt, ActorUserId, ReleaseTrainId, EntityType, EntityId, Action, WorkspaceId)
+    INSERT INTO AuditEvents(OccurredAt, ActorUserId, ReleaseTrainId, EntityType, EntityId, Action, WorkspaceId, TenantId)
     SELECT COALESCE(NEW.LastChangedAt, strftime('%Y-%m-%dT%H:%M:%SZ','now')), NEW.LastChangedByUserId,
-           NEW.ReleaseTrainId, 'StageGate', NEW.Id, 'EvidenceLocked', (SELECT WorkspaceId FROM ReleaseTrains WHERE Id = NEW.ReleaseTrainId)
+           NEW.ReleaseTrainId, 'StageGate', NEW.Id, 'EvidenceLocked', (SELECT WorkspaceId FROM ReleaseTrains WHERE Id = NEW.ReleaseTrainId),
+           (SELECT w.TenantId FROM ReleaseTrains r JOIN Workspaces w ON w.Id = r.WorkspaceId WHERE r.Id = NEW.ReleaseTrainId)
     WHERE OLD.Status NOT IN ('Certified','Waived');
 END;
 
@@ -2119,9 +2207,10 @@ BEGIN SELECT RAISE(ABORT, 'Freeze overrides are approved by a Release Manager or
 CREATE TRIGGER trg_Task_ReopenDecertifies AFTER UPDATE OF IsCompleted ON ChecklistTasks
 WHEN OLD.IsCompleted = 1 AND NEW.IsCompleted = 0
 BEGIN
-    INSERT INTO AuditEvents(OccurredAt, ActorUserId, ReleaseTrainId, EntityType, EntityId, Action, WorkspaceId)
+    INSERT INTO AuditEvents(OccurredAt, ActorUserId, ReleaseTrainId, EntityType, EntityId, Action, WorkspaceId, TenantId)
     SELECT COALESCE(NEW.LastChangedAt, strftime('%Y-%m-%dT%H:%M:%SZ','now')), NEW.LastChangedByUserId,
-           g.ReleaseTrainId, 'StageGate', g.Id, 'Decertified', (SELECT WorkspaceId FROM ReleaseTrains WHERE Id = g.ReleaseTrainId)
+           g.ReleaseTrainId, 'StageGate', g.Id, 'Decertified', (SELECT WorkspaceId FROM ReleaseTrains WHERE Id = g.ReleaseTrainId),
+           (SELECT w.TenantId FROM ReleaseTrains r JOIN Workspaces w ON w.Id = r.WorkspaceId WHERE r.Id = g.ReleaseTrainId)
       FROM StageGates g WHERE g.Id = NEW.StageGateId AND g.Status = 'Certified';
     UPDATE StageGates SET Status = 'InProgress', CertifiedByUserId = NULL, CertifiedAt = NULL,
            LastChangedByUserId = NEW.LastChangedByUserId, LastChangedAt = NEW.LastChangedAt, Version = Version + 1
@@ -2131,9 +2220,10 @@ END;
 CREATE TRIGGER trg_Task_InsertDecertifies AFTER INSERT ON ChecklistTasks
 WHEN NEW.IsCompleted = 0
 BEGIN
-    INSERT INTO AuditEvents(OccurredAt, ActorUserId, ReleaseTrainId, EntityType, EntityId, Action, WorkspaceId)
+    INSERT INTO AuditEvents(OccurredAt, ActorUserId, ReleaseTrainId, EntityType, EntityId, Action, WorkspaceId, TenantId)
     SELECT COALESCE(NEW.LastChangedAt, strftime('%Y-%m-%dT%H:%M:%SZ','now')), NEW.LastChangedByUserId,
-           g.ReleaseTrainId, 'StageGate', g.Id, 'Decertified', (SELECT WorkspaceId FROM ReleaseTrains WHERE Id = g.ReleaseTrainId)
+           g.ReleaseTrainId, 'StageGate', g.Id, 'Decertified', (SELECT WorkspaceId FROM ReleaseTrains WHERE Id = g.ReleaseTrainId),
+           (SELECT w.TenantId FROM ReleaseTrains r JOIN Workspaces w ON w.Id = r.WorkspaceId WHERE r.Id = g.ReleaseTrainId)
       FROM StageGates g WHERE g.Id = NEW.StageGateId AND g.Status = 'Certified';
     UPDATE StageGates SET Status = 'InProgress', CertifiedByUserId = NULL, CertifiedAt = NULL,
            LastChangedByUserId = NEW.LastChangedByUserId, LastChangedAt = NEW.LastChangedAt, Version = Version + 1
@@ -3508,6 +3598,342 @@ CREATE TRIGGER trg_GitHub_ManifestItemIsKept BEFORE DELETE ON GitHubManifestItem
 BEGIN SELECT RAISE(ABORT, 'A release manifest is evidence and is never deleted'); END;
 -- <<< UPGRADE 027 TRIGGERS <<<
 
+-- >>> UPGRADE 028 (REOS-199, D45, D66): tenant model. TRIGGERS, in file order (SQLite fires same-event triggers newest-first, so these fire before the workspace rules above them).
+-- A tenant never crosses: a root row carries the tenant of its workspace and keeps it; a workspace and a person never change tenant; a person is a member only of workspaces of their own tenant.
+-- Root rows with no workspace (host-wide audit rows and alerts) are the default tenant's. The app also refuses these writes first (TenantBoundaryException); the triggers are the backstop for rows written outside it.
+CREATE TRIGGER trg_Tn_WorkspaceMembers_Insert BEFORE INSERT ON WorkspaceMembers
+WHEN NEW.WorkspaceId IS NOT NULL AND EXISTS (SELECT 1 FROM Workspaces w WHERE w.Id = NEW.WorkspaceId AND w.TenantId IS NOT NEW.TenantId)
+BEGIN SELECT RAISE(ABORT, 'A row must belong to the tenant of its workspace'); END;
+CREATE TRIGGER trg_Tn_WorkspaceMembers_Update BEFORE UPDATE OF TenantId ON WorkspaceMembers WHEN NEW.TenantId IS NOT OLD.TenantId
+BEGIN SELECT RAISE(ABORT, 'A row cannot move to another tenant'); END;
+CREATE TRIGGER trg_Tn_WorkspaceModules_Insert BEFORE INSERT ON WorkspaceModules
+WHEN NEW.WorkspaceId IS NOT NULL AND EXISTS (SELECT 1 FROM Workspaces w WHERE w.Id = NEW.WorkspaceId AND w.TenantId IS NOT NEW.TenantId)
+BEGIN SELECT RAISE(ABORT, 'A row must belong to the tenant of its workspace'); END;
+CREATE TRIGGER trg_Tn_WorkspaceModules_Update BEFORE UPDATE OF TenantId ON WorkspaceModules WHEN NEW.TenantId IS NOT OLD.TenantId
+BEGIN SELECT RAISE(ABORT, 'A row cannot move to another tenant'); END;
+CREATE TRIGGER trg_Tn_Teams_Insert BEFORE INSERT ON Teams
+WHEN NEW.WorkspaceId IS NOT NULL AND EXISTS (SELECT 1 FROM Workspaces w WHERE w.Id = NEW.WorkspaceId AND w.TenantId IS NOT NEW.TenantId)
+BEGIN SELECT RAISE(ABORT, 'A row must belong to the tenant of its workspace'); END;
+CREATE TRIGGER trg_Tn_Teams_Update BEFORE UPDATE OF TenantId ON Teams WHEN NEW.TenantId IS NOT OLD.TenantId
+BEGIN SELECT RAISE(ABORT, 'A row cannot move to another tenant'); END;
+CREATE TRIGGER trg_Tn_Holidays_Insert BEFORE INSERT ON Holidays
+WHEN NEW.WorkspaceId IS NOT NULL AND EXISTS (SELECT 1 FROM Workspaces w WHERE w.Id = NEW.WorkspaceId AND w.TenantId IS NOT NEW.TenantId)
+BEGIN SELECT RAISE(ABORT, 'A row must belong to the tenant of its workspace'); END;
+CREATE TRIGGER trg_Tn_Holidays_Update BEFORE UPDATE OF TenantId ON Holidays WHEN NEW.TenantId IS NOT OLD.TenantId
+BEGIN SELECT RAISE(ABORT, 'A row cannot move to another tenant'); END;
+CREATE TRIGGER trg_Tn_TrainTemplates_Insert BEFORE INSERT ON TrainTemplates
+WHEN NEW.WorkspaceId IS NOT NULL AND EXISTS (SELECT 1 FROM Workspaces w WHERE w.Id = NEW.WorkspaceId AND w.TenantId IS NOT NEW.TenantId)
+BEGIN SELECT RAISE(ABORT, 'A row must belong to the tenant of its workspace'); END;
+CREATE TRIGGER trg_Tn_TrainTemplates_Update BEFORE UPDATE OF TenantId ON TrainTemplates WHEN NEW.TenantId IS NOT OLD.TenantId
+BEGIN SELECT RAISE(ABORT, 'A row cannot move to another tenant'); END;
+CREATE TRIGGER trg_Tn_CommTemplateLibrary_Insert BEFORE INSERT ON CommTemplateLibrary
+WHEN NEW.WorkspaceId IS NOT NULL AND EXISTS (SELECT 1 FROM Workspaces w WHERE w.Id = NEW.WorkspaceId AND w.TenantId IS NOT NEW.TenantId)
+BEGIN SELECT RAISE(ABORT, 'A row must belong to the tenant of its workspace'); END;
+CREATE TRIGGER trg_Tn_CommTemplateLibrary_Update BEFORE UPDATE OF TenantId ON CommTemplateLibrary WHEN NEW.TenantId IS NOT OLD.TenantId
+BEGIN SELECT RAISE(ABORT, 'A row cannot move to another tenant'); END;
+CREATE TRIGGER trg_Tn_ReleaseTrains_Insert BEFORE INSERT ON ReleaseTrains
+WHEN NEW.WorkspaceId IS NOT NULL AND EXISTS (SELECT 1 FROM Workspaces w WHERE w.Id = NEW.WorkspaceId AND w.TenantId IS NOT NEW.TenantId)
+BEGIN SELECT RAISE(ABORT, 'A row must belong to the tenant of its workspace'); END;
+CREATE TRIGGER trg_Tn_ReleaseTrains_Update BEFORE UPDATE OF TenantId ON ReleaseTrains WHEN NEW.TenantId IS NOT OLD.TenantId
+BEGIN SELECT RAISE(ABORT, 'A row cannot move to another tenant'); END;
+CREATE TRIGGER trg_Tn_FreezeWindows_Insert BEFORE INSERT ON FreezeWindows
+WHEN NEW.WorkspaceId IS NOT NULL AND EXISTS (SELECT 1 FROM Workspaces w WHERE w.Id = NEW.WorkspaceId AND w.TenantId IS NOT NEW.TenantId)
+BEGIN SELECT RAISE(ABORT, 'A row must belong to the tenant of its workspace'); END;
+CREATE TRIGGER trg_Tn_FreezeWindows_Update BEFORE UPDATE OF TenantId ON FreezeWindows WHEN NEW.TenantId IS NOT OLD.TenantId
+BEGIN SELECT RAISE(ABORT, 'A row cannot move to another tenant'); END;
+CREATE TRIGGER trg_Tn_SyncAlerts_Insert BEFORE INSERT ON SyncAlerts
+WHEN NEW.WorkspaceId IS NOT NULL AND EXISTS (SELECT 1 FROM Workspaces w WHERE w.Id = NEW.WorkspaceId AND w.TenantId IS NOT NEW.TenantId)
+BEGIN SELECT RAISE(ABORT, 'A row must belong to the tenant of its workspace'); END;
+CREATE TRIGGER trg_Tn_SyncAlerts_Update BEFORE UPDATE OF TenantId ON SyncAlerts WHEN NEW.TenantId IS NOT OLD.TenantId
+BEGIN SELECT RAISE(ABORT, 'A row cannot move to another tenant'); END;
+CREATE TRIGGER trg_Tn_WebhookDestinations_Insert BEFORE INSERT ON WebhookDestinations
+WHEN NEW.WorkspaceId IS NOT NULL AND EXISTS (SELECT 1 FROM Workspaces w WHERE w.Id = NEW.WorkspaceId AND w.TenantId IS NOT NEW.TenantId)
+BEGIN SELECT RAISE(ABORT, 'A row must belong to the tenant of its workspace'); END;
+CREATE TRIGGER trg_Tn_WebhookDestinations_Update BEFORE UPDATE OF TenantId ON WebhookDestinations WHEN NEW.TenantId IS NOT OLD.TenantId
+BEGIN SELECT RAISE(ABORT, 'A row cannot move to another tenant'); END;
+CREATE TRIGGER trg_Tn_Notifications_Insert BEFORE INSERT ON Notifications
+WHEN NEW.WorkspaceId IS NOT NULL AND EXISTS (SELECT 1 FROM Workspaces w WHERE w.Id = NEW.WorkspaceId AND w.TenantId IS NOT NEW.TenantId)
+BEGIN SELECT RAISE(ABORT, 'A row must belong to the tenant of its workspace'); END;
+CREATE TRIGGER trg_Tn_Notifications_Update BEFORE UPDATE OF TenantId ON Notifications WHEN NEW.TenantId IS NOT OLD.TenantId
+BEGIN SELECT RAISE(ABORT, 'A row cannot move to another tenant'); END;
+CREATE TRIGGER trg_Tn_ImportJobs_Insert BEFORE INSERT ON ImportJobs
+WHEN NEW.WorkspaceId IS NOT NULL AND EXISTS (SELECT 1 FROM Workspaces w WHERE w.Id = NEW.WorkspaceId AND w.TenantId IS NOT NEW.TenantId)
+BEGIN SELECT RAISE(ABORT, 'A row must belong to the tenant of its workspace'); END;
+CREATE TRIGGER trg_Tn_ImportJobs_Update BEFORE UPDATE OF TenantId ON ImportJobs WHEN NEW.TenantId IS NOT OLD.TenantId
+BEGIN SELECT RAISE(ABORT, 'A row cannot move to another tenant'); END;
+CREATE TRIGGER trg_Tn_ExportJobs_Insert BEFORE INSERT ON ExportJobs
+WHEN NEW.WorkspaceId IS NOT NULL AND EXISTS (SELECT 1 FROM Workspaces w WHERE w.Id = NEW.WorkspaceId AND w.TenantId IS NOT NEW.TenantId)
+BEGIN SELECT RAISE(ABORT, 'A row must belong to the tenant of its workspace'); END;
+CREATE TRIGGER trg_Tn_ExportJobs_Update BEFORE UPDATE OF TenantId ON ExportJobs WHEN NEW.TenantId IS NOT OLD.TenantId
+BEGIN SELECT RAISE(ABORT, 'A row cannot move to another tenant'); END;
+CREATE TRIGGER trg_Tn_IcsTokens_Insert BEFORE INSERT ON IcsTokens
+WHEN NEW.WorkspaceId IS NOT NULL AND EXISTS (SELECT 1 FROM Workspaces w WHERE w.Id = NEW.WorkspaceId AND w.TenantId IS NOT NEW.TenantId)
+BEGIN SELECT RAISE(ABORT, 'A row must belong to the tenant of its workspace'); END;
+CREATE TRIGGER trg_Tn_IcsTokens_Update BEFORE UPDATE OF TenantId ON IcsTokens WHEN NEW.TenantId IS NOT OLD.TenantId
+BEGIN SELECT RAISE(ABORT, 'A row cannot move to another tenant'); END;
+CREATE TRIGGER trg_Tn_ConnectorState_Insert BEFORE INSERT ON ConnectorState
+WHEN NEW.WorkspaceId IS NOT NULL AND EXISTS (SELECT 1 FROM Workspaces w WHERE w.Id = NEW.WorkspaceId AND w.TenantId IS NOT NEW.TenantId)
+BEGIN SELECT RAISE(ABORT, 'A row must belong to the tenant of its workspace'); END;
+CREATE TRIGGER trg_Tn_ConnectorState_Update BEFORE UPDATE OF TenantId ON ConnectorState WHEN NEW.TenantId IS NOT OLD.TenantId
+BEGIN SELECT RAISE(ABORT, 'A row cannot move to another tenant'); END;
+CREATE TRIGGER trg_Tn_AuditEvents_Insert BEFORE INSERT ON AuditEvents
+WHEN NEW.WorkspaceId IS NOT NULL AND EXISTS (SELECT 1 FROM Workspaces w WHERE w.Id = NEW.WorkspaceId AND w.TenantId IS NOT NEW.TenantId)
+BEGIN SELECT RAISE(ABORT, 'A row must belong to the tenant of its workspace'); END;
+CREATE TRIGGER trg_Tn_AuditEvents_Update BEFORE UPDATE OF TenantId ON AuditEvents WHEN NEW.TenantId IS NOT OLD.TenantId
+BEGIN SELECT RAISE(ABORT, 'A row cannot move to another tenant'); END;
+CREATE TRIGGER trg_Tn_ReleaseTypes_Insert BEFORE INSERT ON ReleaseTypes
+WHEN NEW.WorkspaceId IS NOT NULL AND EXISTS (SELECT 1 FROM Workspaces w WHERE w.Id = NEW.WorkspaceId AND w.TenantId IS NOT NEW.TenantId)
+BEGIN SELECT RAISE(ABORT, 'A row must belong to the tenant of its workspace'); END;
+CREATE TRIGGER trg_Tn_ReleaseTypes_Update BEFORE UPDATE OF TenantId ON ReleaseTypes WHEN NEW.TenantId IS NOT OLD.TenantId
+BEGIN SELECT RAISE(ABORT, 'A row cannot move to another tenant'); END;
+CREATE TRIGGER trg_Tn_ReleaseVersions_Insert BEFORE INSERT ON ReleaseVersions
+WHEN NEW.WorkspaceId IS NOT NULL AND EXISTS (SELECT 1 FROM Workspaces w WHERE w.Id = NEW.WorkspaceId AND w.TenantId IS NOT NEW.TenantId)
+BEGIN SELECT RAISE(ABORT, 'A row must belong to the tenant of its workspace'); END;
+CREATE TRIGGER trg_Tn_ReleaseVersions_Update BEFORE UPDATE OF TenantId ON ReleaseVersions WHEN NEW.TenantId IS NOT OLD.TenantId
+BEGIN SELECT RAISE(ABORT, 'A row cannot move to another tenant'); END;
+CREATE TRIGGER trg_Tn_Environments_Insert BEFORE INSERT ON Environments
+WHEN NEW.WorkspaceId IS NOT NULL AND EXISTS (SELECT 1 FROM Workspaces w WHERE w.Id = NEW.WorkspaceId AND w.TenantId IS NOT NEW.TenantId)
+BEGIN SELECT RAISE(ABORT, 'A row must belong to the tenant of its workspace'); END;
+CREATE TRIGGER trg_Tn_Environments_Update BEFORE UPDATE OF TenantId ON Environments WHEN NEW.TenantId IS NOT OLD.TenantId
+BEGIN SELECT RAISE(ABORT, 'A row cannot move to another tenant'); END;
+CREATE TRIGGER trg_Tn_Clients_Insert BEFORE INSERT ON Clients
+WHEN NEW.WorkspaceId IS NOT NULL AND EXISTS (SELECT 1 FROM Workspaces w WHERE w.Id = NEW.WorkspaceId AND w.TenantId IS NOT NEW.TenantId)
+BEGIN SELECT RAISE(ABORT, 'A row must belong to the tenant of its workspace'); END;
+CREATE TRIGGER trg_Tn_Clients_Update BEFORE UPDATE OF TenantId ON Clients WHEN NEW.TenantId IS NOT OLD.TenantId
+BEGIN SELECT RAISE(ABORT, 'A row cannot move to another tenant'); END;
+CREATE TRIGGER trg_Tn_ReleaseClientDates_Insert BEFORE INSERT ON ReleaseClientDates
+WHEN NEW.WorkspaceId IS NOT NULL AND EXISTS (SELECT 1 FROM Workspaces w WHERE w.Id = NEW.WorkspaceId AND w.TenantId IS NOT NEW.TenantId)
+BEGIN SELECT RAISE(ABORT, 'A row must belong to the tenant of its workspace'); END;
+CREATE TRIGGER trg_Tn_ReleaseClientDates_Update BEFORE UPDATE OF TenantId ON ReleaseClientDates WHEN NEW.TenantId IS NOT OLD.TenantId
+BEGIN SELECT RAISE(ABORT, 'A row cannot move to another tenant'); END;
+CREATE TRIGGER trg_Tn_CatalogServices_Insert BEFORE INSERT ON CatalogServices
+WHEN NEW.WorkspaceId IS NOT NULL AND EXISTS (SELECT 1 FROM Workspaces w WHERE w.Id = NEW.WorkspaceId AND w.TenantId IS NOT NEW.TenantId)
+BEGIN SELECT RAISE(ABORT, 'A row must belong to the tenant of its workspace'); END;
+CREATE TRIGGER trg_Tn_CatalogServices_Update BEFORE UPDATE OF TenantId ON CatalogServices WHEN NEW.TenantId IS NOT OLD.TenantId
+BEGIN SELECT RAISE(ABORT, 'A row cannot move to another tenant'); END;
+CREATE TRIGGER trg_Tn_IngestKeys_Insert BEFORE INSERT ON IngestKeys
+WHEN NEW.WorkspaceId IS NOT NULL AND EXISTS (SELECT 1 FROM Workspaces w WHERE w.Id = NEW.WorkspaceId AND w.TenantId IS NOT NEW.TenantId)
+BEGIN SELECT RAISE(ABORT, 'A row must belong to the tenant of its workspace'); END;
+CREATE TRIGGER trg_Tn_IngestKeys_Update BEFORE UPDATE OF TenantId ON IngestKeys WHEN NEW.TenantId IS NOT OLD.TenantId
+BEGIN SELECT RAISE(ABORT, 'A row cannot move to another tenant'); END;
+CREATE TRIGGER trg_Tn_ApiTokens_Insert BEFORE INSERT ON ApiTokens
+WHEN NEW.WorkspaceId IS NOT NULL AND EXISTS (SELECT 1 FROM Workspaces w WHERE w.Id = NEW.WorkspaceId AND w.TenantId IS NOT NEW.TenantId)
+BEGIN SELECT RAISE(ABORT, 'A row must belong to the tenant of its workspace'); END;
+CREATE TRIGGER trg_Tn_ApiTokens_Update BEFORE UPDATE OF TenantId ON ApiTokens WHEN NEW.TenantId IS NOT OLD.TenantId
+BEGIN SELECT RAISE(ABORT, 'A row cannot move to another tenant'); END;
+CREATE TRIGGER trg_Tn_IdempotencyKeys_Insert BEFORE INSERT ON IdempotencyKeys
+WHEN NEW.WorkspaceId IS NOT NULL AND EXISTS (SELECT 1 FROM Workspaces w WHERE w.Id = NEW.WorkspaceId AND w.TenantId IS NOT NEW.TenantId)
+BEGIN SELECT RAISE(ABORT, 'A row must belong to the tenant of its workspace'); END;
+CREATE TRIGGER trg_Tn_IdempotencyKeys_Update BEFORE UPDATE OF TenantId ON IdempotencyKeys WHEN NEW.TenantId IS NOT OLD.TenantId
+BEGIN SELECT RAISE(ABORT, 'A row cannot move to another tenant'); END;
+CREATE TRIGGER trg_Tn_Deployments_Insert BEFORE INSERT ON Deployments
+WHEN NEW.WorkspaceId IS NOT NULL AND EXISTS (SELECT 1 FROM Workspaces w WHERE w.Id = NEW.WorkspaceId AND w.TenantId IS NOT NEW.TenantId)
+BEGIN SELECT RAISE(ABORT, 'A row must belong to the tenant of its workspace'); END;
+CREATE TRIGGER trg_Tn_Deployments_Update BEFORE UPDATE OF TenantId ON Deployments WHEN NEW.TenantId IS NOT OLD.TenantId
+BEGIN SELECT RAISE(ABORT, 'A row cannot move to another tenant'); END;
+CREATE TRIGGER trg_Tn_MetricSamples_Insert BEFORE INSERT ON MetricSamples
+WHEN NEW.WorkspaceId IS NOT NULL AND EXISTS (SELECT 1 FROM Workspaces w WHERE w.Id = NEW.WorkspaceId AND w.TenantId IS NOT NEW.TenantId)
+BEGIN SELECT RAISE(ABORT, 'A row must belong to the tenant of its workspace'); END;
+CREATE TRIGGER trg_Tn_MetricSamples_Update BEFORE UPDATE OF TenantId ON MetricSamples WHEN NEW.TenantId IS NOT OLD.TenantId
+BEGIN SELECT RAISE(ABORT, 'A row cannot move to another tenant'); END;
+CREATE TRIGGER trg_Tn_MetricRollups_Insert BEFORE INSERT ON MetricRollups
+WHEN NEW.WorkspaceId IS NOT NULL AND EXISTS (SELECT 1 FROM Workspaces w WHERE w.Id = NEW.WorkspaceId AND w.TenantId IS NOT NEW.TenantId)
+BEGIN SELECT RAISE(ABORT, 'A row must belong to the tenant of its workspace'); END;
+CREATE TRIGGER trg_Tn_MetricRollups_Update BEFORE UPDATE OF TenantId ON MetricRollups WHEN NEW.TenantId IS NOT OLD.TenantId
+BEGIN SELECT RAISE(ABORT, 'A row cannot move to another tenant'); END;
+CREATE TRIGGER trg_Tn_ThresholdBreaches_Insert BEFORE INSERT ON ThresholdBreaches
+WHEN NEW.WorkspaceId IS NOT NULL AND EXISTS (SELECT 1 FROM Workspaces w WHERE w.Id = NEW.WorkspaceId AND w.TenantId IS NOT NEW.TenantId)
+BEGIN SELECT RAISE(ABORT, 'A row must belong to the tenant of its workspace'); END;
+CREATE TRIGGER trg_Tn_ThresholdBreaches_Update BEFORE UPDATE OF TenantId ON ThresholdBreaches WHEN NEW.TenantId IS NOT OLD.TenantId
+BEGIN SELECT RAISE(ABORT, 'A row cannot move to another tenant'); END;
+CREATE TRIGGER trg_Tn_DeploymentControlActions_Insert BEFORE INSERT ON DeploymentControlActions
+WHEN NEW.WorkspaceId IS NOT NULL AND EXISTS (SELECT 1 FROM Workspaces w WHERE w.Id = NEW.WorkspaceId AND w.TenantId IS NOT NEW.TenantId)
+BEGIN SELECT RAISE(ABORT, 'A row must belong to the tenant of its workspace'); END;
+CREATE TRIGGER trg_Tn_DeploymentControlActions_Update BEFORE UPDATE OF TenantId ON DeploymentControlActions WHEN NEW.TenantId IS NOT OLD.TenantId
+BEGIN SELECT RAISE(ABORT, 'A row cannot move to another tenant'); END;
+CREATE TRIGGER trg_Tn_ApprovalPolicies_Insert BEFORE INSERT ON ApprovalPolicies
+WHEN NEW.WorkspaceId IS NOT NULL AND EXISTS (SELECT 1 FROM Workspaces w WHERE w.Id = NEW.WorkspaceId AND w.TenantId IS NOT NEW.TenantId)
+BEGIN SELECT RAISE(ABORT, 'A row must belong to the tenant of its workspace'); END;
+CREATE TRIGGER trg_Tn_ApprovalPolicies_Update BEFORE UPDATE OF TenantId ON ApprovalPolicies WHEN NEW.TenantId IS NOT OLD.TenantId
+BEGIN SELECT RAISE(ABORT, 'A row cannot move to another tenant'); END;
+CREATE TRIGGER trg_Tn_Approvals_Insert BEFORE INSERT ON Approvals
+WHEN NEW.WorkspaceId IS NOT NULL AND EXISTS (SELECT 1 FROM Workspaces w WHERE w.Id = NEW.WorkspaceId AND w.TenantId IS NOT NEW.TenantId)
+BEGIN SELECT RAISE(ABORT, 'A row must belong to the tenant of its workspace'); END;
+CREATE TRIGGER trg_Tn_Approvals_Update BEFORE UPDATE OF TenantId ON Approvals WHEN NEW.TenantId IS NOT OLD.TenantId
+BEGIN SELECT RAISE(ABORT, 'A row cannot move to another tenant'); END;
+CREATE TRIGGER trg_Tn_WebhookSubscriptions_Insert BEFORE INSERT ON WebhookSubscriptions
+WHEN NEW.WorkspaceId IS NOT NULL AND EXISTS (SELECT 1 FROM Workspaces w WHERE w.Id = NEW.WorkspaceId AND w.TenantId IS NOT NEW.TenantId)
+BEGIN SELECT RAISE(ABORT, 'A row must belong to the tenant of its workspace'); END;
+CREATE TRIGGER trg_Tn_WebhookSubscriptions_Update BEFORE UPDATE OF TenantId ON WebhookSubscriptions WHEN NEW.TenantId IS NOT OLD.TenantId
+BEGIN SELECT RAISE(ABORT, 'A row cannot move to another tenant'); END;
+CREATE TRIGGER trg_Tn_WebhookDeliveries_Insert BEFORE INSERT ON WebhookDeliveries
+WHEN NEW.WorkspaceId IS NOT NULL AND EXISTS (SELECT 1 FROM Workspaces w WHERE w.Id = NEW.WorkspaceId AND w.TenantId IS NOT NEW.TenantId)
+BEGIN SELECT RAISE(ABORT, 'A row must belong to the tenant of its workspace'); END;
+CREATE TRIGGER trg_Tn_WebhookDeliveries_Update BEFORE UPDATE OF TenantId ON WebhookDeliveries WHEN NEW.TenantId IS NOT OLD.TenantId
+BEGIN SELECT RAISE(ABORT, 'A row cannot move to another tenant'); END;
+CREATE TRIGGER trg_Tn_WebhookDeliveryAttempts_Insert BEFORE INSERT ON WebhookDeliveryAttempts
+WHEN NEW.WorkspaceId IS NOT NULL AND EXISTS (SELECT 1 FROM Workspaces w WHERE w.Id = NEW.WorkspaceId AND w.TenantId IS NOT NEW.TenantId)
+BEGIN SELECT RAISE(ABORT, 'A row must belong to the tenant of its workspace'); END;
+CREATE TRIGGER trg_Tn_WebhookDeliveryAttempts_Update BEFORE UPDATE OF TenantId ON WebhookDeliveryAttempts WHEN NEW.TenantId IS NOT OLD.TenantId
+BEGIN SELECT RAISE(ABORT, 'A row cannot move to another tenant'); END;
+CREATE TRIGGER trg_Tn_ChangeRequests_Insert BEFORE INSERT ON ChangeRequests
+WHEN NEW.WorkspaceId IS NOT NULL AND EXISTS (SELECT 1 FROM Workspaces w WHERE w.Id = NEW.WorkspaceId AND w.TenantId IS NOT NEW.TenantId)
+BEGIN SELECT RAISE(ABORT, 'A row must belong to the tenant of its workspace'); END;
+CREATE TRIGGER trg_Tn_ChangeRequests_Update BEFORE UPDATE OF TenantId ON ChangeRequests WHEN NEW.TenantId IS NOT OLD.TenantId
+BEGIN SELECT RAISE(ABORT, 'A row cannot move to another tenant'); END;
+CREATE TRIGGER trg_Tn_CabMeetings_Insert BEFORE INSERT ON CabMeetings
+WHEN NEW.WorkspaceId IS NOT NULL AND EXISTS (SELECT 1 FROM Workspaces w WHERE w.Id = NEW.WorkspaceId AND w.TenantId IS NOT NEW.TenantId)
+BEGIN SELECT RAISE(ABORT, 'A row must belong to the tenant of its workspace'); END;
+CREATE TRIGGER trg_Tn_CabMeetings_Update BEFORE UPDATE OF TenantId ON CabMeetings WHEN NEW.TenantId IS NOT OLD.TenantId
+BEGIN SELECT RAISE(ABORT, 'A row cannot move to another tenant'); END;
+CREATE TRIGGER trg_Tn_AiActions_Insert BEFORE INSERT ON AiActions
+WHEN NEW.WorkspaceId IS NOT NULL AND EXISTS (SELECT 1 FROM Workspaces w WHERE w.Id = NEW.WorkspaceId AND w.TenantId IS NOT NEW.TenantId)
+BEGIN SELECT RAISE(ABORT, 'A row must belong to the tenant of its workspace'); END;
+CREATE TRIGGER trg_Tn_AiActions_Update BEFORE UPDATE OF TenantId ON AiActions WHEN NEW.TenantId IS NOT OLD.TenantId
+BEGIN SELECT RAISE(ABORT, 'A row cannot move to another tenant'); END;
+CREATE TRIGGER trg_Tn_AiWorkspaceSettings_Insert BEFORE INSERT ON AiWorkspaceSettings
+WHEN NEW.WorkspaceId IS NOT NULL AND EXISTS (SELECT 1 FROM Workspaces w WHERE w.Id = NEW.WorkspaceId AND w.TenantId IS NOT NEW.TenantId)
+BEGIN SELECT RAISE(ABORT, 'A row must belong to the tenant of its workspace'); END;
+CREATE TRIGGER trg_Tn_AiWorkspaceSettings_Update BEFORE UPDATE OF TenantId ON AiWorkspaceSettings WHEN NEW.TenantId IS NOT OLD.TenantId
+BEGIN SELECT RAISE(ABORT, 'A row cannot move to another tenant'); END;
+CREATE TRIGGER trg_Tn_AiAllowancePeriods_Insert BEFORE INSERT ON AiAllowancePeriods
+WHEN NEW.WorkspaceId IS NOT NULL AND EXISTS (SELECT 1 FROM Workspaces w WHERE w.Id = NEW.WorkspaceId AND w.TenantId IS NOT NEW.TenantId)
+BEGIN SELECT RAISE(ABORT, 'A row must belong to the tenant of its workspace'); END;
+CREATE TRIGGER trg_Tn_AiAllowancePeriods_Update BEFORE UPDATE OF TenantId ON AiAllowancePeriods WHEN NEW.TenantId IS NOT OLD.TenantId
+BEGIN SELECT RAISE(ABORT, 'A row cannot move to another tenant'); END;
+CREATE TRIGGER trg_Tn_AiUsageLedger_Insert BEFORE INSERT ON AiUsageLedger
+WHEN NEW.WorkspaceId IS NOT NULL AND EXISTS (SELECT 1 FROM Workspaces w WHERE w.Id = NEW.WorkspaceId AND w.TenantId IS NOT NEW.TenantId)
+BEGIN SELECT RAISE(ABORT, 'A row must belong to the tenant of its workspace'); END;
+CREATE TRIGGER trg_Tn_AiUsageLedger_Update BEFORE UPDATE OF TenantId ON AiUsageLedger WHEN NEW.TenantId IS NOT OLD.TenantId
+BEGIN SELECT RAISE(ABORT, 'A row cannot move to another tenant'); END;
+CREATE TRIGGER trg_Tn_AiCreditPacks_Insert BEFORE INSERT ON AiCreditPacks
+WHEN NEW.WorkspaceId IS NOT NULL AND EXISTS (SELECT 1 FROM Workspaces w WHERE w.Id = NEW.WorkspaceId AND w.TenantId IS NOT NEW.TenantId)
+BEGIN SELECT RAISE(ABORT, 'A row must belong to the tenant of its workspace'); END;
+CREATE TRIGGER trg_Tn_EmailOutbox_Insert BEFORE INSERT ON EmailOutbox
+WHEN NEW.WorkspaceId IS NOT NULL AND EXISTS (SELECT 1 FROM Workspaces w WHERE w.Id = NEW.WorkspaceId AND w.TenantId IS NOT NEW.TenantId)
+BEGIN SELECT RAISE(ABORT, 'A row must belong to the tenant of its workspace'); END;
+CREATE TRIGGER trg_Tn_EmailOutbox_Update BEFORE UPDATE OF TenantId ON EmailOutbox WHEN NEW.TenantId IS NOT OLD.TenantId
+BEGIN SELECT RAISE(ABORT, 'A row cannot move to another tenant'); END;
+CREATE TRIGGER trg_Tn_EmailSuppressions_Insert BEFORE INSERT ON EmailSuppressions
+WHEN NEW.WorkspaceId IS NOT NULL AND EXISTS (SELECT 1 FROM Workspaces w WHERE w.Id = NEW.WorkspaceId AND w.TenantId IS NOT NEW.TenantId)
+BEGIN SELECT RAISE(ABORT, 'A row must belong to the tenant of its workspace'); END;
+CREATE TRIGGER trg_Tn_EmailSuppressions_Update BEFORE UPDATE OF TenantId ON EmailSuppressions WHEN NEW.TenantId IS NOT OLD.TenantId
+BEGIN SELECT RAISE(ABORT, 'A row cannot move to another tenant'); END;
+CREATE TRIGGER trg_Tn_NotificationPreferences_Insert BEFORE INSERT ON NotificationPreferences
+WHEN NEW.WorkspaceId IS NOT NULL AND EXISTS (SELECT 1 FROM Workspaces w WHERE w.Id = NEW.WorkspaceId AND w.TenantId IS NOT NEW.TenantId)
+BEGIN SELECT RAISE(ABORT, 'A row must belong to the tenant of its workspace'); END;
+CREATE TRIGGER trg_Tn_NotificationPreferences_Update BEFORE UPDATE OF TenantId ON NotificationPreferences WHEN NEW.TenantId IS NOT OLD.TenantId
+BEGIN SELECT RAISE(ABORT, 'A row cannot move to another tenant'); END;
+CREATE TRIGGER trg_Tn_CabMeetingSeries_Insert BEFORE INSERT ON CabMeetingSeries
+WHEN NEW.WorkspaceId IS NOT NULL AND EXISTS (SELECT 1 FROM Workspaces w WHERE w.Id = NEW.WorkspaceId AND w.TenantId IS NOT NEW.TenantId)
+BEGIN SELECT RAISE(ABORT, 'A row must belong to the tenant of its workspace'); END;
+CREATE TRIGGER trg_Tn_CabMeetingSeries_Update BEFORE UPDATE OF TenantId ON CabMeetingSeries WHEN NEW.TenantId IS NOT OLD.TenantId
+BEGIN SELECT RAISE(ABORT, 'A row cannot move to another tenant'); END;
+CREATE TRIGGER trg_Tn_InboundWebhookEndpoints_Insert BEFORE INSERT ON InboundWebhookEndpoints
+WHEN NEW.WorkspaceId IS NOT NULL AND EXISTS (SELECT 1 FROM Workspaces w WHERE w.Id = NEW.WorkspaceId AND w.TenantId IS NOT NEW.TenantId)
+BEGIN SELECT RAISE(ABORT, 'A row must belong to the tenant of its workspace'); END;
+CREATE TRIGGER trg_Tn_InboundWebhookEndpoints_Update BEFORE UPDATE OF TenantId ON InboundWebhookEndpoints WHEN NEW.TenantId IS NOT OLD.TenantId
+BEGIN SELECT RAISE(ABORT, 'A row cannot move to another tenant'); END;
+CREATE TRIGGER trg_Tn_InboundWebhookDeliveries_Insert BEFORE INSERT ON InboundWebhookDeliveries
+WHEN NEW.WorkspaceId IS NOT NULL AND EXISTS (SELECT 1 FROM Workspaces w WHERE w.Id = NEW.WorkspaceId AND w.TenantId IS NOT NEW.TenantId)
+BEGIN SELECT RAISE(ABORT, 'A row must belong to the tenant of its workspace'); END;
+CREATE TRIGGER trg_Tn_InboundWebhookDeliveries_Update BEFORE UPDATE OF TenantId ON InboundWebhookDeliveries WHEN NEW.TenantId IS NOT OLD.TenantId
+BEGIN SELECT RAISE(ABORT, 'A row cannot move to another tenant'); END;
+CREATE TRIGGER trg_Tn_JiraWritebackSettings_Insert BEFORE INSERT ON JiraWritebackSettings
+WHEN NEW.WorkspaceId IS NOT NULL AND EXISTS (SELECT 1 FROM Workspaces w WHERE w.Id = NEW.WorkspaceId AND w.TenantId IS NOT NEW.TenantId)
+BEGIN SELECT RAISE(ABORT, 'A row must belong to the tenant of its workspace'); END;
+CREATE TRIGGER trg_Tn_JiraWritebackSettings_Update BEFORE UPDATE OF TenantId ON JiraWritebackSettings WHEN NEW.TenantId IS NOT OLD.TenantId
+BEGIN SELECT RAISE(ABORT, 'A row cannot move to another tenant'); END;
+CREATE TRIGGER trg_Tn_JiraWritebacks_Insert BEFORE INSERT ON JiraWritebacks
+WHEN NEW.WorkspaceId IS NOT NULL AND EXISTS (SELECT 1 FROM Workspaces w WHERE w.Id = NEW.WorkspaceId AND w.TenantId IS NOT NEW.TenantId)
+BEGIN SELECT RAISE(ABORT, 'A row must belong to the tenant of its workspace'); END;
+CREATE TRIGGER trg_Tn_JiraWritebacks_Update BEFORE UPDATE OF TenantId ON JiraWritebacks WHEN NEW.TenantId IS NOT OLD.TenantId
+BEGIN SELECT RAISE(ABORT, 'A row cannot move to another tenant'); END;
+CREATE TRIGGER trg_Tn_ExecDigestSettings_Insert BEFORE INSERT ON ExecDigestSettings
+WHEN NEW.WorkspaceId IS NOT NULL AND EXISTS (SELECT 1 FROM Workspaces w WHERE w.Id = NEW.WorkspaceId AND w.TenantId IS NOT NEW.TenantId)
+BEGIN SELECT RAISE(ABORT, 'A row must belong to the tenant of its workspace'); END;
+CREATE TRIGGER trg_Tn_ExecDigestSettings_Update BEFORE UPDATE OF TenantId ON ExecDigestSettings WHEN NEW.TenantId IS NOT OLD.TenantId
+BEGIN SELECT RAISE(ABORT, 'A row cannot move to another tenant'); END;
+CREATE TRIGGER trg_Tn_ExecDigestRecipients_Insert BEFORE INSERT ON ExecDigestRecipients
+WHEN NEW.WorkspaceId IS NOT NULL AND EXISTS (SELECT 1 FROM Workspaces w WHERE w.Id = NEW.WorkspaceId AND w.TenantId IS NOT NEW.TenantId)
+BEGIN SELECT RAISE(ABORT, 'A row must belong to the tenant of its workspace'); END;
+CREATE TRIGGER trg_Tn_ExecDigestRecipients_Update BEFORE UPDATE OF TenantId ON ExecDigestRecipients WHEN NEW.TenantId IS NOT OLD.TenantId
+BEGIN SELECT RAISE(ABORT, 'A row cannot move to another tenant'); END;
+CREATE TRIGGER trg_Tn_ExecDigestSends_Insert BEFORE INSERT ON ExecDigestSends
+WHEN NEW.WorkspaceId IS NOT NULL AND EXISTS (SELECT 1 FROM Workspaces w WHERE w.Id = NEW.WorkspaceId AND w.TenantId IS NOT NEW.TenantId)
+BEGIN SELECT RAISE(ABORT, 'A row must belong to the tenant of its workspace'); END;
+CREATE TRIGGER trg_Tn_ExecDigestSends_Update BEFORE UPDATE OF TenantId ON ExecDigestSends WHEN NEW.TenantId IS NOT OLD.TenantId
+BEGIN SELECT RAISE(ABORT, 'A row cannot move to another tenant'); END;
+CREATE TRIGGER trg_Tn_ScheduledReports_Insert BEFORE INSERT ON ScheduledReports
+WHEN NEW.WorkspaceId IS NOT NULL AND EXISTS (SELECT 1 FROM Workspaces w WHERE w.Id = NEW.WorkspaceId AND w.TenantId IS NOT NEW.TenantId)
+BEGIN SELECT RAISE(ABORT, 'A row must belong to the tenant of its workspace'); END;
+CREATE TRIGGER trg_Tn_ScheduledReports_Update BEFORE UPDATE OF TenantId ON ScheduledReports WHEN NEW.TenantId IS NOT OLD.TenantId
+BEGIN SELECT RAISE(ABORT, 'A row cannot move to another tenant'); END;
+CREATE TRIGGER trg_Tn_ScheduledReportRecipients_Insert BEFORE INSERT ON ScheduledReportRecipients
+WHEN NEW.WorkspaceId IS NOT NULL AND EXISTS (SELECT 1 FROM Workspaces w WHERE w.Id = NEW.WorkspaceId AND w.TenantId IS NOT NEW.TenantId)
+BEGIN SELECT RAISE(ABORT, 'A row must belong to the tenant of its workspace'); END;
+CREATE TRIGGER trg_Tn_ScheduledReportRecipients_Update BEFORE UPDATE OF TenantId ON ScheduledReportRecipients WHEN NEW.TenantId IS NOT OLD.TenantId
+BEGIN SELECT RAISE(ABORT, 'A row cannot move to another tenant'); END;
+CREATE TRIGGER trg_Tn_ScheduledReportSends_Insert BEFORE INSERT ON ScheduledReportSends
+WHEN NEW.WorkspaceId IS NOT NULL AND EXISTS (SELECT 1 FROM Workspaces w WHERE w.Id = NEW.WorkspaceId AND w.TenantId IS NOT NEW.TenantId)
+BEGIN SELECT RAISE(ABORT, 'A row must belong to the tenant of its workspace'); END;
+CREATE TRIGGER trg_Tn_ScheduledReportSends_Update BEFORE UPDATE OF TenantId ON ScheduledReportSends WHEN NEW.TenantId IS NOT OLD.TenantId
+BEGIN SELECT RAISE(ABORT, 'A row cannot move to another tenant'); END;
+CREATE TRIGGER trg_Tn_ServiceNowWritebackSettings_Insert BEFORE INSERT ON ServiceNowWritebackSettings
+WHEN NEW.WorkspaceId IS NOT NULL AND EXISTS (SELECT 1 FROM Workspaces w WHERE w.Id = NEW.WorkspaceId AND w.TenantId IS NOT NEW.TenantId)
+BEGIN SELECT RAISE(ABORT, 'A row must belong to the tenant of its workspace'); END;
+CREATE TRIGGER trg_Tn_ServiceNowWritebackSettings_Update BEFORE UPDATE OF TenantId ON ServiceNowWritebackSettings WHEN NEW.TenantId IS NOT OLD.TenantId
+BEGIN SELECT RAISE(ABORT, 'A row cannot move to another tenant'); END;
+CREATE TRIGGER trg_Tn_ServiceNowChanges_Insert BEFORE INSERT ON ServiceNowChanges
+WHEN NEW.WorkspaceId IS NOT NULL AND EXISTS (SELECT 1 FROM Workspaces w WHERE w.Id = NEW.WorkspaceId AND w.TenantId IS NOT NEW.TenantId)
+BEGIN SELECT RAISE(ABORT, 'A row must belong to the tenant of its workspace'); END;
+CREATE TRIGGER trg_Tn_ServiceNowChanges_Update BEFORE UPDATE OF TenantId ON ServiceNowChanges WHEN NEW.TenantId IS NOT OLD.TenantId
+BEGIN SELECT RAISE(ABORT, 'A row cannot move to another tenant'); END;
+CREATE TRIGGER trg_Tn_ServiceNowCabObservations_Insert BEFORE INSERT ON ServiceNowCabObservations
+WHEN NEW.WorkspaceId IS NOT NULL AND EXISTS (SELECT 1 FROM Workspaces w WHERE w.Id = NEW.WorkspaceId AND w.TenantId IS NOT NEW.TenantId)
+BEGIN SELECT RAISE(ABORT, 'A row must belong to the tenant of its workspace'); END;
+CREATE TRIGGER trg_Tn_GitHubInstallations_Insert BEFORE INSERT ON GitHubInstallations
+WHEN NEW.WorkspaceId IS NOT NULL AND EXISTS (SELECT 1 FROM Workspaces w WHERE w.Id = NEW.WorkspaceId AND w.TenantId IS NOT NEW.TenantId)
+BEGIN SELECT RAISE(ABORT, 'A row must belong to the tenant of its workspace'); END;
+CREATE TRIGGER trg_Tn_GitHubInstallations_Update BEFORE UPDATE OF TenantId ON GitHubInstallations WHEN NEW.TenantId IS NOT OLD.TenantId
+BEGIN SELECT RAISE(ABORT, 'A row cannot move to another tenant'); END;
+CREATE TRIGGER trg_Tn_GitHubRepositories_Insert BEFORE INSERT ON GitHubRepositories
+WHEN NEW.WorkspaceId IS NOT NULL AND EXISTS (SELECT 1 FROM Workspaces w WHERE w.Id = NEW.WorkspaceId AND w.TenantId IS NOT NEW.TenantId)
+BEGIN SELECT RAISE(ABORT, 'A row must belong to the tenant of its workspace'); END;
+CREATE TRIGGER trg_Tn_GitHubRepositories_Update BEFORE UPDATE OF TenantId ON GitHubRepositories WHEN NEW.TenantId IS NOT OLD.TenantId
+BEGIN SELECT RAISE(ABORT, 'A row cannot move to another tenant'); END;
+CREATE TRIGGER trg_Tn_GitHubPullRequests_Insert BEFORE INSERT ON GitHubPullRequests
+WHEN NEW.WorkspaceId IS NOT NULL AND EXISTS (SELECT 1 FROM Workspaces w WHERE w.Id = NEW.WorkspaceId AND w.TenantId IS NOT NEW.TenantId)
+BEGIN SELECT RAISE(ABORT, 'A row must belong to the tenant of its workspace'); END;
+CREATE TRIGGER trg_Tn_GitHubPullRequests_Update BEFORE UPDATE OF TenantId ON GitHubPullRequests WHEN NEW.TenantId IS NOT OLD.TenantId
+BEGIN SELECT RAISE(ABORT, 'A row cannot move to another tenant'); END;
+CREATE TRIGGER trg_Tn_GitHubTags_Insert BEFORE INSERT ON GitHubTags
+WHEN NEW.WorkspaceId IS NOT NULL AND EXISTS (SELECT 1 FROM Workspaces w WHERE w.Id = NEW.WorkspaceId AND w.TenantId IS NOT NEW.TenantId)
+BEGIN SELECT RAISE(ABORT, 'A row must belong to the tenant of its workspace'); END;
+CREATE TRIGGER trg_Tn_GitHubTags_Update BEFORE UPDATE OF TenantId ON GitHubTags WHEN NEW.TenantId IS NOT OLD.TenantId
+BEGIN SELECT RAISE(ABORT, 'A row cannot move to another tenant'); END;
+CREATE TRIGGER trg_Tn_GitHubManifests_Insert BEFORE INSERT ON GitHubManifests
+WHEN NEW.WorkspaceId IS NOT NULL AND EXISTS (SELECT 1 FROM Workspaces w WHERE w.Id = NEW.WorkspaceId AND w.TenantId IS NOT NEW.TenantId)
+BEGIN SELECT RAISE(ABORT, 'A row must belong to the tenant of its workspace'); END;
+CREATE TRIGGER trg_Tn_GitHubManifestItems_Insert BEFORE INSERT ON GitHubManifestItems
+WHEN NEW.WorkspaceId IS NOT NULL AND EXISTS (SELECT 1 FROM Workspaces w WHERE w.Id = NEW.WorkspaceId AND w.TenantId IS NOT NEW.TenantId)
+BEGIN SELECT RAISE(ABORT, 'A row must belong to the tenant of its workspace'); END;
+CREATE TRIGGER trg_Tn_Workspaces_Update BEFORE UPDATE OF TenantId ON Workspaces WHEN NEW.TenantId IS NOT OLD.TenantId
+BEGIN SELECT RAISE(ABORT, 'A workspace cannot move to another tenant'); END;
+CREATE TRIGGER trg_Tn_Users_Update BEFORE UPDATE OF TenantId ON Users WHEN NEW.TenantId IS NOT OLD.TenantId
+BEGIN SELECT RAISE(ABORT, 'A person cannot move to another tenant'); END;
+CREATE TRIGGER trg_Tn_WorkspaceMembers_UserInsert BEFORE INSERT ON WorkspaceMembers
+WHEN EXISTS (SELECT 1 FROM Users u WHERE u.Id = NEW.UserId AND u.TenantId IS NOT NEW.TenantId)
+BEGIN SELECT RAISE(ABORT, 'A person can only be a member of workspaces of their own tenant'); END;
+CREATE TRIGGER trg_Tn_WorkspaceMembers_UserUpdate BEFORE UPDATE OF UserId ON WorkspaceMembers
+WHEN EXISTS (SELECT 1 FROM Users u WHERE u.Id = NEW.UserId AND u.TenantId IS NOT NEW.TenantId)
+BEGIN SELECT RAISE(ABORT, 'A person can only be a member of workspaces of their own tenant'); END;
+CREATE TRIGGER trg_Tn_Tenants_DefaultKept BEFORE DELETE ON Tenants WHEN OLD.Id = 'default'
+BEGIN SELECT RAISE(ABORT, 'The default tenant cannot be deleted'); END;
+CREATE TRIGGER trg_Tn_Tenants_IdFixed BEFORE UPDATE OF Id ON Tenants WHEN NEW.Id IS NOT OLD.Id
+BEGIN SELECT RAISE(ABORT, 'A tenant id never changes'); END;
+-- <<< UPGRADE 028 TRIGGERS <<<
+
 -- =====================================================================
 -- 11. Indexes
 -- =====================================================================
@@ -3618,3 +4044,8 @@ CREATE INDEX IX_GitHubRepositories_Installation ON GitHubRepositories(Installati
 CREATE INDEX IX_GitHubPullRequests_Merged ON GitHubPullRequests(RepositoryId, MergedAt);
 CREATE INDEX IX_GitHubManifests_Release ON GitHubManifests(ReleaseTrainId, RepositoryId, BuiltAt);
 -- <<< UPGRADE 027 INDEXES <<<
+
+-- >>> UPGRADE 028 (REOS-199, D45, D66): tenant model. INDEXES. >>>
+CREATE INDEX IX_Workspaces_Tenant ON Workspaces(TenantId);
+CREATE INDEX IX_Users_Tenant ON Users(TenantId);
+-- <<< UPGRADE 028 INDEXES <<<

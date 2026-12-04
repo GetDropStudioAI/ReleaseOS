@@ -1239,4 +1239,75 @@ INSERT INTO TemplateTasks(Id,TemplateId,TemplateGateId,TaskDescription,SequenceO
         Check(db, @"UPDATE GitHubManifestItems SET ManifestId='gm2' WHERE Id='mi1'", false, "a manifest item moved to another manifest", null, expect: "snapshot");
     }
     // <<< UPGRADE 027 <<<
+
+    // >>> UPGRADE 028 (REOS-199, D45): the tenant above workspaces, ported from tests/reference/test_schema.py. The database here is the one the EF migrations build. >>>
+    [Fact]
+    public void Tenants_a_tenant_never_crosses()
+    {
+        const string TnInsert = "must belong to the tenant of its workspace";
+        const string TnMove = "cannot move to another tenant";
+        using var db = fx.Fresh();
+        Check(db, "INSERT INTO Tenants(Id,Name,Slug,CreatedAt) VALUES('acme','Acme','acme',?)", true, "a second tenant", [Now]);
+        Check(db, "INSERT INTO Tenants(Id,Name,Slug,CreatedAt) VALUES('t3','Acme again','acme',?)", false, "a tenant slug twice", [Now], "UNIQUE");
+        Check(db, "INSERT INTO Tenants(Id,Name,Slug,CreatedAt) VALUES('t3','X','not a slug',?)", false, "a tenant slug with spaces", [Now], "CHECK");
+        Check(db, "INSERT INTO Tenants(Id,Name,Slug,CreatedAt) VALUES('t3','  ','t3',?)", false, "a blank tenant name", [Now], "CHECK");
+        Check(db, "INSERT INTO Tenants(Id,Name,Slug,Status,CreatedAt) VALUES('t3','X','t3','Gone',?)", false, "a tenant status outside Active and Suspended", [Now], "CHECK");
+        AssertTrue(Rows(db, "SELECT Id, Name, Slug, Status FROM Tenants WHERE Id='default'").Single().SequenceEqual(["default", "Default", "default", "Active"]), "the default tenant exists in a new database");
+        AssertTrue((string)Rows(db, "SELECT TenantId FROM Workspaces WHERE Id='default'").Single()[0]! == "default", "the default workspace is in the default tenant");
+        AssertTrue((string)Rows(db, "SELECT TenantId FROM ReleaseTrains WHERE Id='t1'").Single()[0]! == "default", "a root row written without a tenant lands in the default one");
+        Check(db, "INSERT INTO Workspaces(Id,Name,Slug,CreatedAt,TenantId) VALUES('wt','Acme prod','acme-prod',?,'acme')", true, "a workspace inside the second tenant", [Now]);
+        Check(db, "INSERT INTO Workspaces(Id,Name,Slug,CreatedAt,TenantId) VALUES('wx','X','wx',?,'nobody')", false, "a workspace of a tenant that does not exist", [Now], "FOREIGN KEY");
+        Check(db, "UPDATE Workspaces SET TenantId='acme' WHERE Id='default'", false, "a workspace moved to another tenant", null, "A workspace " + TnMove);
+        Check(db, "UPDATE Users SET TenantId='acme' WHERE Id='rte'", false, "a person moved to another tenant", null, "A person " + TnMove);
+        Check(db, "UPDATE Tenants SET Name='Acme Inc' WHERE Id='acme'", true, "a tenant renamed");
+        Check(db, "UPDATE Tenants SET Id='acme2' WHERE Id='acme'", false, "a tenant id changed", null, "never changes");
+        Check(db, "DELETE FROM Tenants WHERE Id='default'", false, "the default tenant deleted", null, "default tenant cannot be deleted");
+        Check(db, "DELETE FROM Tenants WHERE Id='acme'", false, "a tenant that holds workspaces deleted", null, "FOREIGN KEY");
+        Check(db, "INSERT INTO Teams(Id,Handle,Name,WorkspaceId,TenantId) VALUES('tw','ops','Ops','wt','acme')", true, "a team of the tenant's own workspace, stamped with the tenant");
+        Check(db, "INSERT INTO Teams(Id,Handle,Name,WorkspaceId) VALUES('tx','ops2','Ops','wt')", false, "a row of Acme's workspace left in the default tenant", null, TnInsert);
+        Check(db, "INSERT INTO Teams(Id,Handle,Name,WorkspaceId,TenantId) VALUES('ty','ops3','Ops','default','acme')", false, "a row of the default workspace stamped with Acme", null, TnInsert);
+        Check(db, "INSERT INTO Teams(Id,Handle,Name,WorkspaceId,TenantId) VALUES('tz','ops4','Ops','wt','nobody')", false, "a row stamped with a tenant that does not exist is refused by the tenant rule first", null, TnInsert);
+        Check(db, "UPDATE Teams SET TenantId='default' WHERE Id='tw'", false, "a row moved to the default tenant", null, TnMove);
+        Check(db, "INSERT INTO WorkspaceMembers(WorkspaceId,UserId,Role,AddedAt,TenantId) VALUES('wt','rte','RTE',?,'acme')", false, "a person of the default tenant added to Acme's workspace", [Now], "own tenant");
+        Check(db, "INSERT INTO WorkspaceMembers(WorkspaceId,UserId,Role,AddedAt) VALUES('wt','rte','RTE',?)", false, "the same person added with the default tenant", [Now], TnInsert);
+        Exec(db, "INSERT INTO Users(Id,Email,DisplayName,Role,TenantId) VALUES('ua','a@acme.example','Acme RTE','RTE','acme')");
+        Check(db, "INSERT INTO WorkspaceMembers(WorkspaceId,UserId,Role,AddedAt,TenantId) VALUES('wt','ua','RTE',?,'acme')", true, "a person of Acme added to Acme's workspace", [Now]);
+        Check(db, "INSERT INTO WorkspaceMembers(WorkspaceId,UserId,Role,AddedAt) VALUES('default','ua','RTE',?)", false, "a person of Acme added to a default-tenant workspace", [Now], "own tenant");
+        Check(db, "UPDATE WorkspaceMembers SET UserId='ua' WHERE WorkspaceId='default' AND UserId='dev'", false, "a membership handed to a person of another tenant", null, "own tenant");
+
+        // every root table: the insert rule, and (unless an append-only rule already refuses every update) the move rule
+        var roots = Rows(db, "SELECT m.name FROM sqlite_master m WHERE m.type='table' AND m.name NOT IN ('Users','Workspaces','Tenants') AND m.name NOT LIKE '__EF%' AND m.name NOT LIKE 'sqlite_%' AND EXISTS (SELECT 1 FROM pragma_table_info(m.name) WHERE name='TenantId')")
+            .Select(r => (string)r[0]!).Order().ToList();
+        string[] appendOnly = ["AiCreditPacks", "GitHubManifestItems", "GitHubManifests", "ServiceNowCabObservations"];
+        AssertTrue(roots.Count == 65, "TenantId on every table that has WorkspaceId (65), on Users and on Workspaces", roots.Count.ToString());
+        AssertTrue(Rows(db, "SELECT m.name FROM sqlite_master m WHERE m.type='table' AND m.name NOT LIKE '__EF%' AND m.name NOT LIKE 'sqlite_%' AND EXISTS (SELECT 1 FROM pragma_table_info(m.name) WHERE name='WorkspaceId') AND NOT EXISTS (SELECT 1 FROM pragma_table_info(m.name) WHERE name='TenantId')").Count == 0,
+            "no table with WorkspaceId lacks TenantId");
+        var noMoveRule = roots.Where(t => Count(db, "SELECT count(*) FROM sqlite_master WHERE type='trigger' AND name=?", $"trg_Tn_{t}_Update") == 0).ToList();
+        AssertTrue(noMoveRule.SequenceEqual(appendOnly), "every root table but the four whose own rule refuses every update has the tenant move rule", string.Join(",", noMoveRule));
+        foreach (var t in roots)
+            Check(db, $"INSERT INTO {t}(WorkspaceId,TenantId) VALUES('wt','default')", false, $"{t}: a row of Acme's workspace stamped with the default tenant", null, TnInsert);
+
+        // the move rule needs a row in each table: a scratch database with every other rule removed, rows filled in by column type
+        using var ds = fx.Fresh();
+        Exec(ds, "INSERT INTO Tenants(Id,Name,Slug,CreatedAt) VALUES('acme','Acme','acme',?)", Now);
+        Exec(ds, "INSERT INTO Workspaces(Id,Name,Slug,CreatedAt,TenantId) VALUES('wt','Acme prod','acme-prod',?,'acme')", Now);
+        foreach (var n in Rows(ds, "SELECT name FROM sqlite_master WHERE type='trigger' AND name NOT LIKE 'trg_Tn_%'").Select(r => (string)r[0]!).ToList())
+            Exec(ds, $"DROP TRIGGER {n}");
+        Exec(ds, "PRAGMA ignore_check_constraints=ON");
+        Exec(ds, "PRAGMA foreign_keys=OFF");
+        foreach (var t in roots)
+        {
+            var cols = Rows(ds, $"SELECT name, type, \"notnull\", dflt_value, pk FROM pragma_table_info('{t}')")
+                .Where(c => (string)c[0]! is not ("WorkspaceId" or "TenantId") && Convert.ToInt64(c[2]) == 1 && c[3] is null && !(Convert.ToInt64(c[4]) > 0 && ((string)c[1]!).ToUpperInvariant() == "INTEGER")).ToList();
+            var names = string.Join(",", new[] { "WorkspaceId", "TenantId" }.Concat(cols.Select(c => (string)c[0]!)));
+            var vals = string.Join(",", new[] { "'wt'", "'acme'" }.Concat(cols.Select(c => ((string)c[1]!).ToUpperInvariant() is "INTEGER" or "REAL" ? "0" : "'x'")));
+            Exec(ds, $"INSERT INTO {t}({names}) VALUES({vals})");
+        }
+        foreach (var t in roots.Where(t => !appendOnly.Contains(t)))
+        {
+            Check(ds, $"UPDATE {t} SET TenantId='default' WHERE WorkspaceId='wt'", false, $"{t}: a row moved to another tenant", null, TnMove);
+            Check(ds, $"UPDATE {t} SET TenantId='acme' WHERE WorkspaceId='wt'", true, $"{t}: a write that leaves the tenant alone");
+        }
+    }
+    // <<< UPGRADE 028 <<<
 }

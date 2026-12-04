@@ -100,6 +100,10 @@ public class ReleaseDbContext(DbContextOptions options) : AppDbContext(options)
         b.Entity<GitHubTags>().HasQueryFilter(e => (WorkspaceId == null || e.WorkspaceId == WorkspaceId) && (TenantId == null || e.TenantId == TenantId));
         b.Entity<GitHubManifests>().HasQueryFilter(e => (WorkspaceId == null || e.WorkspaceId == WorkspaceId) && (TenantId == null || e.TenantId == TenantId));
         b.Entity<GitHubManifestItems>().HasQueryFilter(e => (WorkspaceId == null || e.WorkspaceId == WorkspaceId) && (TenantId == null || e.TenantId == TenantId));
+        // REOS-202 (per-tenant secrets): the keys and the access log are the tenant's own. TenantKeys has no workspace (a key belongs to the tenant); the log's WorkspaceId is context, not a boundary: a
+        // tenant sees all of its own log rows, and host-wide work (WorkspaceId null) is part of the tenant's log too.
+        b.Entity<TenantKeys>().HasQueryFilter(e => TenantId == null || e.TenantId == TenantId);
+        b.Entity<SecretAccessLog>().HasQueryFilter(e => TenantId == null || e.TenantId == TenantId);
         // REOS-175/177 (CAB module): two roots; the agenda, attendees and decisions follow their parent
         b.Entity<ChangeRequests>().HasQueryFilter(e => (WorkspaceId == null || e.WorkspaceId == WorkspaceId) && (TenantId == null || e.TenantId == TenantId));
         b.Entity<CabMeetings>().HasQueryFilter(e => (WorkspaceId == null || e.WorkspaceId == WorkspaceId) && (TenantId == null || e.TenantId == TenantId));

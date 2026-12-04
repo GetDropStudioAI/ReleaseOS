@@ -122,6 +122,8 @@ public static class ModelMap
         b.Entity<GitHubTags>(e => { e.ToTable("GitHubTags"); e.HasKey(e => e.Id);  });
         b.Entity<GitHubManifests>(e => { e.ToTable("GitHubManifests"); e.HasKey(e => e.Id);  });
         b.Entity<GitHubManifestItems>(e => { e.ToTable("GitHubManifestItems"); e.HasKey(e => e.Id);  });
+        b.Entity<TenantKeys>(e => { e.ToTable("TenantKeys"); e.HasKey(e => e.Id);  });
+        b.Entity<SecretAccessLog>(e => { e.ToTable("SecretAccessLog"); e.HasKey(e => e.Id);  });
 
         // Foreign keys (from REFERENCES): let EF order dependent inserts and deletes
         b.Entity<Users>().HasOne<Tenants>().WithMany().HasForeignKey(e => e.TenantId).HasPrincipalKey(p => p.Id).OnDelete(DeleteBehavior.NoAction);
@@ -495,5 +497,13 @@ public static class ModelMap
         b.Entity<GitHubManifestItems>().HasOne<GitHubManifests>().WithMany().HasForeignKey(e => e.ManifestId).HasPrincipalKey(p => p.Id).OnDelete(DeleteBehavior.NoAction);
         b.Entity<GitHubManifestItems>().HasOne<Workspaces>().WithMany().HasForeignKey(e => e.WorkspaceId).HasPrincipalKey(p => p.Id).OnDelete(DeleteBehavior.NoAction);
         b.Entity<GitHubManifestItems>().HasOne<Tenants>().WithMany().HasForeignKey(e => e.TenantId).HasPrincipalKey(p => p.Id).OnDelete(DeleteBehavior.NoAction);
+        b.Entity<TenantKeys>().HasOne<Tenants>().WithMany().HasForeignKey(e => e.TenantId).HasPrincipalKey(p => p.Id).OnDelete(DeleteBehavior.NoAction);
+        b.Entity<TenantKeys>().HasOne<Users>().WithMany().HasForeignKey(e => e.CreatedByUserId).HasPrincipalKey(p => p.Id).OnDelete(DeleteBehavior.NoAction);
+        b.Entity<TenantKeys>().HasOne<Users>().WithMany().HasForeignKey(e => e.DestroyedByUserId).HasPrincipalKey(p => p.Id).OnDelete(DeleteBehavior.NoAction);
+        b.Entity<TenantKeys>().HasOne<Users>().WithMany().HasForeignKey(e => e.LastChangedByUserId).HasPrincipalKey(p => p.Id).OnDelete(DeleteBehavior.NoAction);
+        b.Entity<SecretAccessLog>().HasOne<Tenants>().WithMany().HasForeignKey(e => e.TenantId).HasPrincipalKey(p => p.Id).OnDelete(DeleteBehavior.NoAction);
+        b.Entity<SecretAccessLog>().HasOne<TenantKeys>().WithMany().HasForeignKey(e => e.KeyId).HasPrincipalKey(p => p.Id).OnDelete(DeleteBehavior.NoAction);
+        b.Entity<SecretAccessLog>().HasOne<Users>().WithMany().HasForeignKey(e => e.ActorUserId).HasPrincipalKey(p => p.Id).OnDelete(DeleteBehavior.NoAction);
+        b.Entity<SecretAccessLog>().HasOne<Workspaces>().WithMany().HasForeignKey(e => e.WorkspaceId).HasPrincipalKey(p => p.Id).OnDelete(DeleteBehavior.NoAction);
     }
 }

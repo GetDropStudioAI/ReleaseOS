@@ -80,7 +80,7 @@ except ValueError as e:
     case("Mystery" in str(e) and "not classified" in str(e), "a new table that is not classified for row-level security stops the generator", str(e)[:60])
 cur.execute("SELECT count(*), count(*) FILTER (WHERE relrowsecurity AND relforcerowsecurity) FROM pg_class WHERE relnamespace = current_schema()::regnamespace AND relkind = 'r'")
 tables, secured = cur.fetchone()
-case(tables == 113 and secured == tables, "RLS is enabled and forced on every table of the schema", f"{secured} of {tables}")
+case(tables == 115 and secured == tables, "RLS is enabled and forced on every table of the schema", f"{secured} of {tables}")
 
 # --------------------------------------------------------------------------------------------------- two tenants, rows in every family (as the superuser)
 seed = [

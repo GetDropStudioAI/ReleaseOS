@@ -130,6 +130,19 @@ public class TenantSamlSignInTests
     }
 
     [Fact]
+    public async Task A_response_that_comes_back_to_another_browser_than_the_one_that_started_the_sign_in_is_refused()
+    {
+        var (w, _, idp) = await Acme();
+        using var _w = w; using var _i = idp;
+        var (victim, l1) = await Start(w);
+        var (attacker, _) = await Start(w);   // the attacker has a binding cookie of their own
+        var response = idp.Response(Opts(w, l1.RequestId));
+        Assert.Equal("expired", Reason(await Post(attacker, "acme", response, l1.RelayState)));   // the victim's relay state, posted from the attacker's browser (login CSRF)
+        Assert.Equal("0", Scalar(w.F, "SELECT COUNT(*) FROM Users WHERE Email='ada@acme.example'"));
+        Assert.Equal("expired", Reason(await Post(victim, "acme", response, l1.RelayState)));   // and the relay state is spent either way
+    }
+
+    [Fact]
     public async Task A_forged_response_is_refused_leaves_no_account_and_raises_an_alert()
     {
         var (w, _, idp) = await Acme();

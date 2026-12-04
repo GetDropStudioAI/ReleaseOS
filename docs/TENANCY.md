@@ -62,6 +62,10 @@ A large or regulated customer may need its own database rather than rows in a sh
 
 `db/upgrades/028_tenant_model.sql`: `Tenants` and its `default` row; `TenantId` added in place to `Users`, `Workspaces` and the 65 root tables (the column DEFAULT puts every existing row in the default tenant; nothing is rebuilt); all triggers dropped and re-created in file order (132 new, 5 changed); 2 indexes. `tests/reference/test_upgrades.py` upgrades a populated database and proves every column of every row of every table is identical afterwards, every workspace is inside `default`, and the new rules are live. Running it twice is refused and changes nothing (the guard).
 
+## Single sign-on and SCIM (REOS-200, upgrade 029)
+
+A tenant's identity-provider connection, its SAML certificates, its group-to-role table, its SCIM tokens, people and groups and its replay cache are tables **of the tenant** (`TenantId`, no `WorkspaceId`): `docs/SSO_SCIM.md`. Triggers keep them inside the tenant and refuse an identity of one tenant on an account of another; sign-in entry points name the tenant by address (`/sso/<tenant>/...`), SCIM by token, and neither ever by a header, cookie or body.
+
 ## Not done
 
 See `docs/QUESTIONS.md`, Q-199.

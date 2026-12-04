@@ -12,6 +12,9 @@ const MESSAGES: Record<string, string> = {
   'identity-conflict': 'This email address belongs to another account in this app, so you were not signed in. Ask an administrator.',
   'denied': 'Sign-in was cancelled or refused at your identity provider. If you did not cancel, ask an administrator to give you access to this app.',
   'expired': 'That sign-in took too long or was started in another tab. Sign in again.',
+  'deactivated': 'Your account has been removed or deactivated by your organisation, so you were not signed in. Ask an administrator.',
+  'sso-required': 'Your organisation requires you to sign in through its own single sign-on. Use “Sign in through your organisation” below.',
+  'sso-unavailable': 'Your organisation’s single sign-on is not available. Check the organisation name, or ask an administrator.',
   'failed': 'Organisation sign-in did not complete. Try again; if it keeps failing, tell an administrator the time it happened.',
 }
 

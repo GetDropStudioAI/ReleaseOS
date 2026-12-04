@@ -260,7 +260,7 @@ Outside Development the app refuses to start without an encrypted key ring (a ce
 
 **What is NOT verified** (also in the runbook):
 
-- Sign-in against your real identity provider.
+- Sign-in against your real identity provider, and the per-tenant OIDC, SAML and SCIM connections of REOS-200 (recorded fakes only; trial steps in `docs/SSO_IDP_CHECKLIST.md`).
 - Connectors against real Jira and ServiceNow tenants.
 - The service definitions and certificate commands in the runbook on a real Windows Server, Linux or macOS host.
 - Reverse-proxy WebSocket and logging configuration.

@@ -1,0 +1,9 @@
+/* Single sign-on tab of Integrations (REOS-200). Layout from mgmt.css and ui.css; tokens only (docs/ui/tokens.css). */
+.sso-metrics { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: var(--gap-md); }
+.sso-form { display: grid; grid-template-columns: repeat(auto-fit, minmax(14rem, 1fr)); gap: var(--gap-md); align-items: end; }
+.sso-form .wide { grid-column: 1 / -1; }
+.sso-inline { display: flex; flex-wrap: wrap; align-items: end; gap: var(--gap-md); }
+.sso-inline .mg-field { flex: 1 1 14rem; }
+.sso-actions { display: flex; flex-wrap: wrap; gap: var(--gap-md); align-items: flex-start; }
+.sso-area { font-family: var(--font-mono); font-size: var(--type-mono-small); min-height: 8em; }
+.sso-copy { font-family: var(--font-mono); font-size: var(--type-mono-small); word-break: break-all; padding: var(--gap-md); border: var(--border-width) solid var(--color-border-subtle); border-radius: var(--radius-md); background: var(--color-bg-subtle); }

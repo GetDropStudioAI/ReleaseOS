@@ -28,7 +28,7 @@ public static class SsoAddresses
 /// <summary>What the app remembers between sending a browser to a tenant's identity provider and its return: in memory, single-use, ten minutes (one instance, D3). A restart only means the person tries again.</summary>
 public sealed class SsoPendingStore(TimeProvider time)
 {
-    public sealed record Entry(string Kind, string TenantId, string ProviderId, string? SamlRequestId, PendingOidc? Oidc, string ReturnPath, DateTime At);
+    public sealed record Entry(string Kind, string TenantId, string ProviderId, string? SamlRequestId, PendingOidc? Oidc, string ReturnPath, DateTime At, string? SamlBinding = null);
     private static readonly TimeSpan Ttl = TimeSpan.FromMinutes(10);
     private const int Max = 20_000;
     private readonly ConcurrentDictionary<string, Entry> _pending = new();
@@ -57,7 +57,7 @@ public sealed class SsoPendingStore(TimeProvider time)
 /// </summary>
 public static class SsoSignInEndpoints
 {
-    public const string BindingCookie = "reos.sso";
+    public const string BindingCookie = "reos.sso", SamlBindingCookie = "reos.sso.saml";
     private static readonly SsoFailure[] AlertSignature = [SsoFailure.BadSignature, SsoFailure.UntrustedSigner, SsoFailure.WeakAlgorithm, SsoFailure.Wrapping, SsoFailure.Encrypted, SsoFailure.Unsigned, SsoFailure.MultipleAssertions, SsoFailure.Issuer, SsoFailure.Audience, SsoFailure.Recipient, SsoFailure.Destination];
 
     public static void MapSsoSignIn(this WebApplication app)
@@ -109,7 +109,11 @@ public static class SsoSignInEndpoints
             }
             var requestId = SamlProtocol.NewRequestId();
             var relay = Convert.ToHexStringLower(RandomNumberGenerator.GetBytes(24));
-            pending.Put(relay, new("Saml", c.TenantId, c.Provider.Id, requestId, null, SafeReturn(returnUrl), time.GetUtcNow().UtcDateTime));
+            var samlBinding = Convert.ToHexStringLower(RandomNumberGenerator.GetBytes(24));
+            pending.Put(relay, new("Saml", c.TenantId, c.Provider.Id, requestId, null, SafeReturn(returnUrl), time.GetUtcNow().UtcDateTime, samlBinding));
+            // The identity provider's POST back is cross-site, so a Lax cookie is not sent with it. Over https the binding cookie is SameSite=None; Secure and is then required at the consumer (it ties the response to the browser that
+            // started the sign-in: login CSRF); over plain http (development, tests) the browser would drop it, so it is checked only when it arrives.
+            http.Response.Cookies.Append(SamlBindingCookie, samlBinding, new CookieOptions { HttpOnly = true, SameSite = http.Request.IsHttps ? SameSiteMode.None : SameSiteMode.Lax, Secure = http.Request.IsHttps, MaxAge = TimeSpan.FromMinutes(10), Path = $"/sso/{c.Slug}" });
             var req = SamlProtocol.AuthnRequest(requestId, SsoAddresses.EntityId(baseUrl, c.Slug), SsoAddresses.Acs(baseUrl, c.Slug), c.Provider.SsoUrl!, time.GetUtcNow().UtcDateTime);
             var sep = c.Provider.SsoUrl!.Contains('?') ? "&" : "?";
             return Results.Redirect($"{c.Provider.SsoUrl}{sep}SAMLRequest={Uri.EscapeDataString(req)}&RelayState={relay}");
@@ -151,6 +155,10 @@ public static class SsoSignInEndpoints
             var entry = http.RequestServices.GetRequiredService<SsoPendingStore>().Take(form["RelayState"].ToString());
             // Only a response to a request THIS app started (RelayState is single-use): an IdP-initiated or replayed post has none.
             if (entry is null || entry.Kind != "Saml" || entry.TenantId != c.TenantId || entry.ProviderId != c.Provider.Id || entry.SamlRequestId is null) throw new SsoException(SsoFailure.State, "The response answers no request this app started, or its relay state was used before or has expired");
+            var bound = http.Request.Cookies[SamlBindingCookie];
+            http.Response.Cookies.Delete(SamlBindingCookie, new CookieOptions { Path = $"/sso/{tenant}" });
+            if ((bound is null && http.Request.IsHttps) || (bound is not null && (entry.SamlBinding is null || !CryptographicOperations.FixedTimeEquals(Encoding.UTF8.GetBytes(bound), Encoding.UTF8.GetBytes(entry.SamlBinding)))))
+                throw new SsoException(SsoFailure.State, "The response did not come back to the browser that started the sign-in");
             var svc = http.RequestServices.GetRequiredService<TenantSsoService>();
             var certs = await svc.TrustedCertificatesAsync(c.Provider.Id, c.TenantId, http.RequestAborted);
             var baseUrl = SsoAddresses.BaseUrl(http.Request, http.RequestServices.GetRequiredService<IConfiguration>());

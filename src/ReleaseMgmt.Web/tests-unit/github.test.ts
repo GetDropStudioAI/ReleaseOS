@@ -11,7 +11,7 @@ const repo = (o: Partial<GhRepository> = {}): GhRepository => ({ id: 'r1', insta
 
 test('the GitHub tab sits before the developer docs and after the digest', () => {
   const ids = TABS.map(t => t.id)
-  assert.equal(ids.indexOf('github'), ids.indexOf('digest') + 1)
+  assert.ok(ids.indexOf('github') > ids.indexOf('digest'))   // after the digest (scheduled reports and ServiceNow sit between)
   assert.equal(ids.at(-1), 'docs')
   assert.equal(TABS.find(t => t.id === 'github')?.label, 'GitHub')
 })

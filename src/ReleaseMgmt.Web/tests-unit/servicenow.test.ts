@@ -15,7 +15,7 @@ const obs = (approval: CabObservation['approval']): CabObservation => ({ id: 'o'
 
 test('ServiceNow is a tab of Integrations, after the executive digest', () => {
   const ids = TABS.map(t => t.id)
-  assert.equal(ids.indexOf('servicenow'), ids.indexOf('digest') + 1)
+  assert.ok(ids.indexOf('servicenow') > ids.indexOf('digest') && ids.indexOf('servicenow') < ids.indexOf('docs'))   // after the digest (scheduled reports sit between), before the docs
   assert.equal(TABS.find(t => t.id === 'servicenow')?.label, 'ServiceNow')
 })
 

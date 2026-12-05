@@ -311,6 +311,7 @@ api.MapAi();   // REOS-183
 api.MapRuntimeSettings();   // REOS-212: PDF licence and AI credentials from the app (Admin only)
 api.MapTenantSecrets();   // REOS-202: per-tenant key status, rotate, rewrap, sweep, shred and the access log (Admin only)
 api.MapReleaseDrafts();   // REOS-188: behind RequireModule("ai")
+api.MapAiPir();   // REOS-192: review drafts and recurring-cause clusters, behind RequireModule("ai")
 api.MapAiRisk();   // REOS-187: the explainable release risk score, behind RequireModule("ai")
 api.MapAiQuery();   // REOS-190: the natural-language query over the read-only tools, behind RequireModule("ai")
 api.MapAiSummary();   // REOS-189: the readiness and gate-evidence summary, behind RequireModule("ai")

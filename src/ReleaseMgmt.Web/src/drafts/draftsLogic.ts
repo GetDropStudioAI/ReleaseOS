@@ -7,7 +7,7 @@ export interface DraftFlag { code: string; message: string }
 export interface DraftSentence { index: number; text: string; heading: boolean; citations: DraftCitation[]; flags: DraftFlag[] }
 export interface DraftSource { key: string; kind: string; text: string; cited: boolean }
 export interface DraftView {
-  id: string; kind: 'release-notes' | 'comms'; featureName: string; trainId: string; trainTitle: string | null; templateId: string | null
+  id: string; kind: 'release-notes' | 'comms' | 'pir'; featureName: string; trainId: string; trainTitle: string | null; templateId: string | null
   outcome: string; detail: string | null; decision: string; stale: boolean; manifestConnected: boolean; factsGiven: number
   sentences: DraftSentence[]; flaggedCount: number; uncitedCount: number; finalSentences: DraftSentence[]; finalFlaggedCount: number; sources: DraftSource[]
   draftText: string | null; finalText: string | null; cleanText: string | null; decisionNote: string | null; model: string | null; promptVersion: string
@@ -17,7 +17,7 @@ export interface DraftSummary { id: string; feature: string; featureName: string
 export interface MessageTemplate { id: string; audience: string; subjectLine: string; markdownBody: string; templateType: string; version: number; dispatched: boolean }
 
 export const KINDS = [{ value: 'release-notes', label: 'Release notes' }, { value: 'comms', label: 'Stakeholder message' }]
-export const kindWord = (k: string): string => (k === 'comms' ? 'Stakeholder message' : 'Release notes')
+export const kindWord = (k: string): string => (k === 'comms' ? 'Stakeholder message' : k === 'pir' ? 'Review summary' : 'Release notes')
 
 /** Every flag is a sentence in words, never colour alone. */
 export const FLAG_WORDS: Record<string, string> = {

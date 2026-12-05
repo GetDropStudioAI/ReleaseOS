@@ -12,3 +12,10 @@ export const decideDraft = (id: string, body: { decision: 'Accepted' | 'Edited' 
 export const listTemplates = (trainId: string) => get<MessageTemplate[]>(`/api/v1/trains/${trainId}/comms`)
 export const getTemplate = (id: string) => get<MessageTemplate>(`/api/v1/comm-templates/${id}`)
 export const saveTemplate = (id: string, body: { audience: string; subjectLine: string; markdownBody: string }, version: number) => put<MessageTemplate>(`/api/v1/comm-templates/${id}`, body, version)
+
+/** The calls a draft panel needs. Release notes and messages use /drafts; a post-implementation review summary (REOS-192) uses /ai/pir/drafts (audit-read roles only). */
+export interface DraftApi {
+  get: (id: string) => Promise<DraftView>
+  decide: (id: string, body: { decision: 'Accepted' | 'Edited' | 'Rejected'; finalText?: string; note?: string; acknowledgeFlags?: boolean }, version: number) => Promise<DraftView>
+}
+export const RELEASE_DRAFT_API: DraftApi = { get: getDraft, decide: decideDraft }

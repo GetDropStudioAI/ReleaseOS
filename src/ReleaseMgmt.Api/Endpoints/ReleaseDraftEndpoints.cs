@@ -52,11 +52,11 @@ public static class ReleaseDraftEndpoints
     /// <summary>Development-only test support, like <c>/dev/ai/draft</c>: records a draft for a release exactly as the governed client records one (labelled inputs, one audit row), with no model call and no key, so the review
     /// screen can be driven end to end in Playwright. The text cites real records of the release, plus one sentence with no citation and one citing a record that was never given, so the flags show.</summary>
     public static void MapReleaseDraftsDev(this RouteGroupBuilder api) =>
-        api.MapPost("/dev/drafts/seed", async (string? trainId, string? kind, ClaimsPrincipal u, DraftFactReader reader, IAiActionLog log, TimeProvider time, CancellationToken ct) =>
+        api.MapPost("/dev/drafts/seed", async (string? trainId, string? kind, ClaimsPrincipal u, DraftFactReader reader, PirFactReader pirReader, IAiActionLog log, TimeProvider time, CancellationToken ct) =>
         {
             var ws = Ws(u);
-            var k = DraftKinds.IsKnown(kind) ? kind! : DraftKinds.ReleaseNotes;
-            var sheet = trainId is null ? null : await reader.LoadAsync(ws, trainId, null, ct);
+            var k = DraftKinds.IsKnown(kind) || kind == DraftKinds.Pir ? kind! : DraftKinds.ReleaseNotes;   // REOS-192: kind=pir seeds a review draft
+            var sheet = trainId is null ? null : k == DraftKinds.Pir ? (await pirReader.LoadAsync(ws, trainId, ct))?.Sheet : await reader.LoadAsync(ws, trainId, null, ct);
             if (sheet is null) return Results.NotFound(new { message = "release not found" });
             var train = sheet.Facts.First(f => f.Kind == "Train");
             var gate = sheet.Facts.FirstOrDefault(f => f.Kind == "Gate");

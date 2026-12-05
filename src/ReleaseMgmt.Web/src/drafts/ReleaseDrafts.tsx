@@ -8,7 +8,7 @@ import { Button, ConfirmDialog, ConflictNotice, DataTable, EmptyState, ErrorStat
 import { Field, Problem, SelectInput } from '../mgmt/forms.tsx'
 import '../mgmt/mgmt.css'
 import './drafts.css'
-import { createDraft, decideDraft, getDraft, getTemplate, listDrafts, listTemplates, saveTemplate } from './draftsApi.ts'
+import { RELEASE_DRAFT_API, createDraft, getTemplate, listDrafts, listTemplates, saveTemplate, type DraftApi } from './draftsApi.ts'
 import { KINDS, canAskForDraft, canDecideDraft, decisionTone, decisionWord, flagWord, keyText, kindWord, reviewSummary, type DraftSentence, type DraftSource, type DraftSummary, type DraftView, type MessageTemplate } from './draftsLogic.ts'
 
 /**
@@ -93,7 +93,14 @@ const columns: Column<DraftSummary>[] = [
 
 type Pending = { decision: 'Accepted' | 'Edited'; items: string[] } | null
 
-function DraftPanel({ id, me, onClose, onChanged }: { id: string; me: Me; onClose: () => void; onChanged: () => void }) {
+/** What a person may do with the approved text besides copying it (REOS-192: put it in a review's summary box, where they still edit and save it through the review's own audited edit). */
+export interface DraftUse { label: string; hint: string; run: (cleanText: string) => void }
+
+/**
+ * One draft for review, shared by release notes, stakeholder messages and review summaries. `api` says where to read and decide (default: /drafts); `label` is an always-visible statement that the text is AI-generated;
+ * `use` adds one more action on approved text.
+ */
+export function DraftPanel({ id, me, onClose, onChanged, api = RELEASE_DRAFT_API, label, use }: { id: string; me: Me; onClose: () => void; onChanged: () => void; api?: DraftApi; label?: string; use?: DraftUse }) {
   const [d, setD] = useState<DraftView | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [problem, setProblem] = useState<string | null>(null)
@@ -108,7 +115,7 @@ function DraftPanel({ id, me, onClose, onChanged }: { id: string; me: Me; onClos
   const { run, pending } = useAction()
   const title = useRef<HTMLHeadingElement>(null)
 
-  const load = useCallback(() => { setD(null); getDraft(id).then(x => { setD(x); setError(null); setText(x.draftText ?? '') }).catch(e => setError(errMsg(e, 'Could not load the draft.'))) }, [id])
+  const load = useCallback(() => { setD(null); api.get(id).then(x => { setD(x); setError(null); setText(x.draftText ?? '') }).catch(e => setError(errMsg(e, 'Could not load the draft.'))) }, [id, api])
   useEffect(() => { load(); setEditing(false); setRejecting(false); setProblem(null); setConflict(null); setConfirm(null); setApplied(false) }, [load])
   useEffect(() => { if (d) title.current?.focus() }, [d?.id])   // eslint-disable-line react-hooks/exhaustive-deps
 
@@ -116,7 +123,7 @@ function DraftPanel({ id, me, onClose, onChanged }: { id: string; me: Me; onClos
     if (!d) return
     setProblem(null); setConflict(null)
     try {
-      const next = await decideDraft(d.id, { decision, finalText: decision === 'Edited' ? text : undefined, note: decision === 'Rejected' ? note.trim() || undefined : undefined, acknowledgeFlags }, d.version)
+      const next = await api.decide(d.id, { decision, finalText: decision === 'Edited' ? text : undefined, note: decision === 'Rejected' ? note.trim() || undefined : undefined, acknowledgeFlags }, d.version)
       setD(next); setEditing(false); setRejecting(false); setConfirm(null); announce(`The draft was ${decisionWord(next.decision).toLowerCase()}`); onChanged()
     } catch (e) {
       const body = (e as ApiError).body as { guard?: string; items?: string[] } | null
@@ -148,12 +155,13 @@ function DraftPanel({ id, me, onClose, onChanged }: { id: string; me: Me; onClos
       <SidePanel title={`${kindWord(d.kind)}: ${d.trainTitle ?? d.trainId}`} titleRef={title} subtitle={<>Asked <Time at={d.requestedAt} date /> by {d.requestedBy?.name ?? 'the system'}</>} closeLabel="Close the draft" onClose={onClose}
         meta={<StatusChip tone={decisionTone(d.decision)}>{decisionWord(d.decision)}</StatusChip>}>
         <div className="mg-stack">
+          {label && <p className="mg-note" data-testid="ai-label"><strong>{label}</strong></p>}
           {!d.integrityOk && <Notice tone="danger" title="This record does not match its audit rows" live>Treat the draft as untrusted and tell the audit owner.</Notice>}
           {d.outcome !== 'Completed' || d.draftText === null
             ? <Notice tone="neutral" title="No draft was produced">{d.detail ?? 'The call produced no text.'}</Notice>
             : <>
                 {d.stale && d.decision === 'Pending' && <Notice tone="warning" title="The release has changed since this draft was written" live>Accepting is blocked: draft it again from the current data, or reject this one. The checks below run against today's data.</Notice>}
-                {!d.manifestConnected && <p className="mg-note">No GitHub manifest is connected, so this draft has no list of individual changes.</p>}
+                {d.kind !== 'pir' && !d.manifestConnected && <p className="mg-note">No GitHub manifest is connected, so this draft has no list of individual changes.</p>}
                 <p className="dr-summary" aria-live="polite"><strong>{reviewSummary(d)}</strong></p>
                 <SentenceList label="Draft sentences" sentences={d.sentences} sources={cited} />
               </>}
@@ -171,6 +179,7 @@ function DraftPanel({ id, me, onClose, onChanged }: { id: string; me: Me; onClos
               <div className="mg-actions">
                 <Button onClick={() => { void navigator.clipboard?.writeText(d.cleanText ?? ''); announce('Copied') }}>Copy text</Button>
                 {d.kind === 'comms' && d.templateId && <Button disabled={!!pending} onClick={prepareApply}>Use as message text</Button>}
+                {use && <Button onClick={() => { use.run(d.cleanText ?? ''); announce(use.hint) }}>{use.label}</Button>}
               </div>
               {applied && <Notice tone="success" title="The message text was replaced" live>It was saved through the message editor and audited there. Nothing was sent: sending keeps its own rules.</Notice>}
             </div>

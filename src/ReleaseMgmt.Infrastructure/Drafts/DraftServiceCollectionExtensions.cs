@@ -8,6 +8,8 @@ public static class DraftServiceCollectionExtensions
     public static IServiceCollection AddReleaseDrafts(this IServiceCollection services)
     {
         services.AddSingleton<DraftFactReader>();
+        services.AddSingleton<PirFactReader>();   // REOS-192
+        services.AddSingleton<PirClusterService>();
         services.AddSingleton<ReleaseDraftService>();
         return services;
     }

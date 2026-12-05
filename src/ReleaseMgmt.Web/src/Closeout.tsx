@@ -12,6 +12,7 @@ import { ConfirmInline } from './ConfirmInline'
 import { announce } from './announce'
 import { useDraft } from './session'
 import { Button, Panel, StatusChip, Time } from './ui'
+import { PirAiPanel } from './pir/PirAiPanel'   // REOS-192: drawn only while the AI module is on
 
 // Status is words + glyphs + coloured text (CLAUDE.md rule 9).
 const PIR_STATE: Record<Pir['status'], { g: string; cls: string; word: string }> = {
@@ -192,6 +193,7 @@ function PirSection({ train, refreshKey, onChanged, name, owners, canCloseout, m
               () => { setForm(form.ownerId ? { text: '', ownerId: form.ownerId, dueOn: '' } : undefined); actionInput.current?.focus() }, 'Action added.')}>{pending === 'Adding…' ? pending : 'Add action'}</button>
         </p>)}
       <Errors err={err} />
+      {pir && <PirAiPanel trainId={train.id} pirStatus={pir.status} summaryEditing={summary !== null} refreshKey={refreshKey} onUseText={t => setSummary(t)} />}
     </Panel>
   )
 }

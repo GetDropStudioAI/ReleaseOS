@@ -11,11 +11,13 @@ public static class DraftKinds
 {
     public const string ReleaseNotes = "release-notes";
     public const string Comms = "comms";
+    /// <summary>REOS-192: a draft of a post-implementation review's summary. It is not in <see cref="All"/> or <see cref="IsKnown"/>: the release drafts routes never create or show one; the <c>/ai/pir</c> routes do (audit-read roles only, because its facts include the release's audit timeline).</summary>
+    public const string Pir = "pir";
     public static readonly IReadOnlyList<string> All = [ReleaseNotes, Comms];
 
     public static bool IsKnown(string? kind) => kind is ReleaseNotes or Comms;
-    public static string Feature(string kind) => kind == Comms ? AiFeatures.CommsDraft : AiFeatures.ReleaseNotes;
-    public static string? KindOf(string feature) => feature == AiFeatures.CommsDraft ? Comms : feature == AiFeatures.ReleaseNotes ? ReleaseNotes : null;
+    public static string Feature(string kind) => kind == Comms ? AiFeatures.CommsDraft : kind == Pir ? AiFeatures.PirDraft : AiFeatures.ReleaseNotes;
+    public static string? KindOf(string feature) => feature == AiFeatures.CommsDraft ? Comms : feature == AiFeatures.ReleaseNotes ? ReleaseNotes : feature == AiFeatures.PirDraft ? Pir : null;
 }
 
 /// <summary>One source record the draft may cite. <c>Key</c> is <c>Kind:id</c> (for example <c>Gate:0193...</c>): the kind names the table, the id is the row. <c>Text</c> is what the model was shown.</summary>
@@ -75,4 +77,6 @@ public static class DraftGuards
     public const string DraftFlagsOpen = "DraftFlagsOpen";
     public const string DraftStale = "DraftStale";
     public const string DraftRefused = "DraftRefused";
+    public const string PirDraftNoPir = "PirDraftNoPir";
+    public const string PirDraftClosed = "PirDraftClosed";
 }

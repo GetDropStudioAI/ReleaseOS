@@ -584,6 +584,11 @@ public class EndpointRoleMatrixTests
         GET /api/v1/drafts/{id}                                  Read
         POST /api/v1/drafts/{id}:decide                          Read
         POST /api/v1/dev/drafts/seed                             Read
+        GET /api/v1/ai/pir/clusters                              Read
+        POST /api/v1/ai/pir/drafts                               AuditRead
+        GET /api/v1/ai/pir/drafts                                AuditRead
+        GET /api/v1/ai/pir/drafts/{id}                           AuditRead
+        POST /api/v1/ai/pir/drafts/{id}:decide                   AuditRead
         GET /api/v1/leadership                                   Read
         POST /api/v1/leadership                                  Admin
         POST /api/v1/leadership/{**rest}                         Admin

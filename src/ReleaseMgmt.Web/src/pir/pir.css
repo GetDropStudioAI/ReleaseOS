@@ -1,0 +1,14 @@
+/* REOS-192: AI help with post-implementation reviews. Tokens only (docs/ui/tokens.css): no hard-coded colour; every state is a word. */
+.pr-stack { display: flex; flex-direction: column; gap: var(--gap-md); }
+.pr-h { margin: 0; font-size: var(--type-section); font-weight: 600; }
+.pr-meta { margin: 0; color: var(--color-text-secondary); font-size: var(--type-small); }
+.pr-actions { display: flex; flex-wrap: wrap; gap: var(--gap-sm); align-items: center; }
+.pr-clusters { margin: 0; padding: 0; list-style: none; display: flex; flex-direction: column; gap: var(--gap-md); }
+.pr-cluster { border: var(--border-width) solid var(--color-border-default); border-radius: var(--radius-md); padding: var(--gap-md); display: flex; flex-direction: column; gap: var(--gap-sm); }
+.pr-cluster h4 { margin: 0; font-size: var(--type-section); font-weight: 600; display: flex; flex-wrap: wrap; gap: var(--gap-sm); align-items: center; }
+.pr-terms { display: flex; flex-wrap: wrap; gap: var(--gap-sm); }
+.pr-members { margin: 0; padding: 0; list-style: none; display: flex; flex-direction: column; }
+.pr-member { padding: var(--gap-sm) 0; border-top: var(--border-width) solid var(--color-border-subtle); display: flex; flex-direction: column; gap: var(--gap-xs); min-width: 0; }
+.pr-member:first-child { border-top: 0; }
+.pr-evidence { margin: 0; padding-left: 1.25rem; font-size: var(--type-small); overflow-wrap: anywhere; }
+.pr-field { color: var(--color-text-secondary); }

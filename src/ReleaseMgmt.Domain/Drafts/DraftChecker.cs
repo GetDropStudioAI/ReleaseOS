@@ -18,7 +18,8 @@ public static class DraftChecker
 
     /// <summary>The only headings that are structure rather than claims. Any other heading is a sentence and needs a citation.</summary>
     public static readonly IReadOnlyList<string> Headings =
-        ["Summary", "Highlights", "What is in this release", "Products", "Gates", "Deployment", "Known issues", "Open blockers", "Needs review"];
+        ["Summary", "Highlights", "What is in this release", "Products", "Gates", "Deployment", "Known issues", "Open blockers", "Needs review",
+         "Timeline", "Runs and rollbacks", "Failed and skipped steps", "Alerts", "Open actions"];   // REOS-192: the post-implementation review draft's headings
 
     public static CheckedDraft Check(string? text, IReadOnlyDictionary<string, string> facts)
     {

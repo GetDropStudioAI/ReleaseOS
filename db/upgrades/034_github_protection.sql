@@ -1,6 +1,6 @@
 -- Upgrade 034 (REOS-171): the GitHub deployment protection rule (GitHubProtectionApps, GitHubProtectionRules, GitHubProtectionDecisions).
 -- From: migrations 20261205020342_Schema + 20261205020357_Triggers (after 033).
--- To:   migrations 20261205045908_Schema + 20261205045918_Triggers.
+-- To:   migrations 20261205050924_Schema + 20261205050934_Triggers.
 -- Run with the app stopped and after a backup (docs/RUNBOOK_OPERATIONS.md section 8):  sqlite3 releaseos.db < db/upgrades/034_github_protection.sql
 -- One transaction. Text below is verbatim from db/schema.sql (the three blocks delimited ">>> UPGRADE 034"):
 --  * New tables: GitHubProtectionApps, GitHubProtectionRules, GitHubProtectionDecisions. They start EMPTY and an App starts Disabled: nothing is decided for GitHub until an administrator turns on the 'deployment-gate' module, connects the protection App and enables it, so nothing about the running app changes after the upgrade.
@@ -195,8 +195,8 @@ CREATE INDEX IX_GitHubProtectionDecisions_Deployment ON GitHubProtectionDecision
 -- The app's startup migration must see the new migrations as applied.
 DELETE FROM __EFMigrationsHistory WHERE MigrationId IN ('20261205020342_Schema', '20261205020357_Triggers');   -- CHAIN 2
 INSERT INTO __EFMigrationsHistory (MigrationId, ProductVersion) VALUES   -- CHAIN 3
-    ('20261205045908_Schema', '10.0.12'),
-    ('20261205045918_Triggers', '10.0.12');
+    ('20261205050924_Schema', '10.0.12'),
+    ('20261205050934_Triggers', '10.0.12');
 
 COMMIT;
 PRAGMA foreign_keys=ON;

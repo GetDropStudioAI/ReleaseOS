@@ -107,6 +107,10 @@ public class ReleaseDbContext(DbContextOptions options) : AppDbContext(options)
         b.Entity<SlackUserLinks>().HasQueryFilter(e => (WorkspaceId == null || e.WorkspaceId == WorkspaceId) && (TenantId == null || e.TenantId == TenantId));
         b.Entity<SlackMessages>().HasQueryFilter(e => (WorkspaceId == null || e.WorkspaceId == WorkspaceId) && (TenantId == null || e.TenantId == TenantId));
         b.Entity<SlackEvents>().HasQueryFilter(e => (WorkspaceId == null || e.WorkspaceId == WorkspaceId) && (TenantId == null || e.TenantId == TenantId));
+        // REOS-171 (GitHub deployment protection rule): the workspace's App, its rules and its decisions are the workspace's own.
+        b.Entity<GitHubProtectionApps>().HasQueryFilter(e => (WorkspaceId == null || e.WorkspaceId == WorkspaceId) && (TenantId == null || e.TenantId == TenantId));
+        b.Entity<GitHubProtectionRules>().HasQueryFilter(e => (WorkspaceId == null || e.WorkspaceId == WorkspaceId) && (TenantId == null || e.TenantId == TenantId));
+        b.Entity<GitHubProtectionDecisions>().HasQueryFilter(e => (WorkspaceId == null || e.WorkspaceId == WorkspaceId) && (TenantId == null || e.TenantId == TenantId));
         b.Entity<TenantIdentityProviders>().HasQueryFilter(e => TenantId == null || e.TenantId == TenantId);   // REOS-200: the tenant owns these (no workspace); a context built inside a tenant sees only its own
         b.Entity<TenantIdpCertificates>().HasQueryFilter(e => TenantId == null || e.TenantId == TenantId);
         b.Entity<TenantGroupRoleMappings>().HasQueryFilter(e => TenantId == null || e.TenantId == TenantId);

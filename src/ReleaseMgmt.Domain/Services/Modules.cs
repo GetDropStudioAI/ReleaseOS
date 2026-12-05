@@ -10,17 +10,20 @@ public static class ModuleKeys
 {
     public const string Cab = "cab";
     public const string Ai = "ai";
+    public const string DeploymentGate = "deployment-gate";   // REOS-171: ReleaseOS as a GitHub deployment protection rule
 }
 
 public static class ModuleCatalog
 {
-    /// <summary>The modules, in the order the settings page lists them. Two for now (D57): CAB and AI. Neither has a feature behind it yet; REOS-158 and the AI stories add them.</summary>
+    /// <summary>The modules, in the order the settings page lists them. CAB and AI (D57), and the deployment gate (REOS-171).</summary>
     public static readonly IReadOnlyList<ModuleDefinition> All =
     [
         new(ModuleKeys.Cab, "CAB module", "A lightweight change advisory board: change requests (Standard, Normal, Emergency) linked to releases, Go/No-Go decisions and freeze windows.",
             ["A Change advisory board entry appears in the navigation for everyone in this workspace", "The CAB endpoints start answering (until then they answer 404)", "Live updates for CAB records are sent to this workspace"]),
         new(ModuleKeys.Ai, "AI module", "Advisory AI assistance. It only suggests; it never approves or changes a status, and every use is audited (D58).",
             ["An AI assistant entry appears in the navigation for everyone in this workspace", "The AI endpoints start answering (until then they answer 404)", "Each AI-assisted action is recorded in the audit history with the model, its inputs and the human decision"]),
+        new(ModuleKeys.DeploymentGate, "Deployment gate module", "ReleaseOS as an approval gate for GitHub environments: a deployment waits until the linked release's gate is Certified. It only reads gates; it never certifies one.",
+            ["A Deployment gate tab appears under Integrations for administrators of this workspace", "The deployment gate endpoints and the GitHub receiver start answering (until then they answer 404)", "Each approval or rejection sent to GitHub is recorded in the audit history with the release, the gate and the reason"]),
     ];
 
     public static ModuleDefinition? Find(string? key) => All.FirstOrDefault(m => string.Equals(m.Key, key, StringComparison.Ordinal));

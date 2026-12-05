@@ -3080,7 +3080,7 @@ namespace ReleaseMgmt.Infrastructure.Migrations
                         .IsRequired()
                         .HasColumnType("TEXT");
 
-                    b.Property<int>("DeploymentId")
+                    b.Property<long>("DeploymentId")
                         .HasColumnType("INTEGER");
 
                     b.Property<int>("DuplicateCount")
@@ -3129,7 +3129,7 @@ namespace ReleaseMgmt.Infrastructure.Migrations
                     b.Property<string>("RuleId")
                         .HasColumnType("TEXT");
 
-                    b.Property<int>("RunId")
+                    b.Property<long>("RunId")
                         .HasColumnType("INTEGER");
 
                     b.Property<string>("Sha")

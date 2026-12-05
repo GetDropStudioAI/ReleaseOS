@@ -10,8 +10,8 @@ using ReleaseMgmt.Infrastructure.Persistence;
 namespace ReleaseMgmt.Infrastructure.Migrations
 {
     [DbContext(typeof(ReleaseDbContext))]
-    [Migration("20261205045918_Triggers")]
-    partial class Triggers
+    [Migration("20261205050924_Schema")]
+    partial class Schema
     {
         /// <inheritdoc />
         protected override void BuildTargetModel(ModelBuilder modelBuilder)
@@ -3083,7 +3083,7 @@ namespace ReleaseMgmt.Infrastructure.Migrations
                         .IsRequired()
                         .HasColumnType("TEXT");
 
-                    b.Property<int>("DeploymentId")
+                    b.Property<long>("DeploymentId")
                         .HasColumnType("INTEGER");
 
                     b.Property<int>("DuplicateCount")
@@ -3132,7 +3132,7 @@ namespace ReleaseMgmt.Infrastructure.Migrations
                     b.Property<string>("RuleId")
                         .HasColumnType("TEXT");
 
-                    b.Property<int>("RunId")
+                    b.Property<long>("RunId")
                         .HasColumnType("INTEGER");
 
                     b.Property<string>("Sha")

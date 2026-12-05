@@ -2156,8 +2156,8 @@ public class GitHubProtectionDecisions
     public string AppRowId { get; set; } = "";
     public string? RuleId { get; set; }
     public string DeliveryId { get; set; } = "";
-    public int DeploymentId { get; set; }
-    public int RunId { get; set; }
+    public long DeploymentId { get; set; }
+    public long RunId { get; set; }
     public long InstallationId { get; set; }
     public string Repository { get; set; } = "";
     public string EnvironmentName { get; set; } = "";

@@ -46,6 +46,12 @@ public sealed class SecretMigrator(IDbContextFactory<ReleaseDbContext> dbf, ISec
             var ws = Path.GetFileName(dir);
             foreach (var f in Files(dir, "*.cred")) yield return new(f, ws, ReleaseMgmt.Infrastructure.Slack.SecretStoreSlackCredentials.SecretName(Path.GetFileNameWithoutExtension(f)), _ => throw new System.Security.Cryptography.CryptographicException("There is no legacy form of this secret"));
         }
+        foreach (var dir in Dirs(Path.Combine(root, "github-protection")).Where(d => SecretOptions.IsSafeId(Path.GetFileName(d))))
+        {
+            // REOS-171: the protection App's credentials are born as envelopes (there is no legacy form), so the upgrade finds them already done; the sweep after a data-key rotation re-seals them like any other.
+            var ws = Path.GetFileName(dir);
+            foreach (var f in Files(dir, "*.cred")) yield return new(f, ws, ReleaseMgmt.Infrastructure.GitHub.Protection.SecretStoreGitHubProtectionCredentials.SecretName(Path.GetFileNameWithoutExtension(f)), _ => throw new System.Security.Cryptography.CryptographicException("There is no legacy form of this secret"));
+        }
         var aiFile = DataProtectionAiKeyStore.PathFor(ai.CurrentValue.CredentialsDirectory, TenantIds.Default);
         if (File.Exists(aiFile)) yield return new(aiFile, null, DataProtectionAiKeyStore.SecretName, DataProtectionAiKeyStore.Legacy(ring));
     }

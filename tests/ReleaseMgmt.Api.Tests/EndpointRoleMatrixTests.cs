@@ -504,6 +504,15 @@ public class EndpointRoleMatrixTests
         POST /api/v1/slack/connections/{id}/links                Admin
         POST /api/v1/slack/links/{id}:revoke                     Admin
         POST /api/v1/slack/messages                              Plan
+        GET /api/v1/github-protection                            Admin
+        PUT /api/v1/github-protection/credentials                Admin
+        POST /api/v1/github-protection/apps/{id}:enable          Admin
+        POST /api/v1/github-protection/apps/{id}:disable         Admin
+        DELETE /api/v1/github-protection/apps/{id}               Admin
+        POST /api/v1/github-protection/rules                     Admin
+        DELETE /api/v1/github-protection/rules/{id}              Admin
+        POST /api/v1/github-protection:check                     Admin
+        GET /api/v1/github-protection/decisions                  Read
         GET /api/v1/inbound-webhooks                             Admin
         POST /api/v1/inbound-webhooks                            Admin
         PUT /api/v1/inbound-webhooks/{id}                        Admin
@@ -531,6 +540,7 @@ public class EndpointRoleMatrixTests
         POST /api/v1/email/events                                Anonymous
         POST /api/inbound/v1/{endpointId}                        Anonymous
         POST /api/slack/v1/{connectionId}/{route}                Anonymous
+        POST /api/github-protection/v1/{appId}                   Anonymous
         POST /api/v1/email/events-secret:rotate                  Admin
         POST /api/v1/email/suppressions                          Admin
         POST /api/v1/email/test                                  Admin

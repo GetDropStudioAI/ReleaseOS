@@ -60,7 +60,7 @@ public class ModuleTests
         using var f = new ApiFactory();
         var viewer = await As(f, Roles.Viewer, "v@x.com");
         var list = await Json(await viewer.GetAsync("/api/v1/modules"));
-        Assert.Equal(new[] { "cab", "ai" }, list.EnumerateArray().Select(m => m.GetProperty("key").GetString()).ToArray());
+        Assert.Equal(new[] { "cab", "ai", "deployment-gate" }, list.EnumerateArray().Select(m => m.GetProperty("key").GetString()).ToArray());
         foreach (var m in list.EnumerateArray())
         {
             Assert.False(m.GetProperty("enabled").GetBoolean());

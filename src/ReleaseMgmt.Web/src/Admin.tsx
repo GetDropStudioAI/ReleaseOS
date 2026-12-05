@@ -5,6 +5,7 @@ import { announce } from './announce'
 import { AddUser } from './AddUser'
 import { Button, ConfirmDialog, DataTable, DisabledAction, EmptyState, ErrorState, LoadingState, Notice, PageHeading, Panel, PropertyList, StatusChip, TabPanel, Tabs, TwoLine, type Column } from './ui'
 import { Field, Problem, SelectInput, TextInput, When } from './mgmt/forms'
+import { usePlanLimit } from './billing/PlanLimit'   // REOS-203: a refused add of a person or a workspace names the limit and links to Billing
 import { slugFromName, slugProblem } from './mgmt/membersLogic'
 import { addMember, createWorkspace, removeMember, roleLabel, ROLE_OPTIONS, setMemberRole, type MemberRow } from './workspaceApi'
 import { switchTo } from './workspace'
@@ -52,14 +53,15 @@ function UsersTab({ canEdit }: { canEdit: boolean }) {
   const [selected, setSelected] = useState<string | null>(null)
   const [handle, setHandle] = useState('')
   const [problem, setProblem] = useState<string | null>(null)
+  const limit = usePlanLimit()
   const [confirm, setConfirm] = useState<UserRow | null>(null)
   const { run, pending } = useAction()
   const { say, line } = useDone()
   const sel = rows?.find(r => r.id === selected)
   const save = (label: string, u: UserRow, body: { handle?: string; isActive?: boolean }, done: string) => run(label, async () => {
-    setProblem(null); say(null)
+    setProblem(null); limit.clear(); say(null)
     try { await patch(`/api/v1/users/${u.id}`, body, u.version); say(done); reload() }
-    catch (e) { setProblem(e instanceof ApiError && e.status === 409 ? 'Someone else changed this user. Reloaded; try again.' : (e as Error).message); reload() }
+    catch (e) { if (limit.capture(e)) setProblem(null); else setProblem(e instanceof ApiError && e.status === 409 ? 'Someone else changed this user. Reloaded; try again.' : (e as Error).message); reload() }
   })
   const pick = (u: UserRow) => { setSelected(u.id); setHandle(u.handle ?? ''); setProblem(null); say(null) }
   const columns: Column<UserRow>[] = [
@@ -83,6 +85,7 @@ function UsersTab({ canEdit }: { canEdit: boolean }) {
         {!sel ? <EmptyState title="Select a user">Pick a row to see the person and change their handle.</EmptyState> : (
           <div className="mg-stack">
             <p className="mg-note">The role comes from the identity provider at sign-in ({roleLabel(sel.role)}). Roles in this workspace are on the Workspace tab.</p>
+            {limit.node}
             <Problem message={error ?? problem} />
             <Field label="Handle"><TextInput value={handle} onChange={e => setHandle(e.target.value)} disabled={!canEdit} placeholder="@rae" /></Field>
             {canEdit ? (
@@ -216,6 +219,7 @@ function WorkspaceTab({ myId }: { myId: string }) {
   const [selected, setSelected] = useState<string | null>(null)
   const [role, setRole] = useState('Viewer')
   const [problem, setProblem] = useState<string | null>(null)
+  const limit = usePlanLimit()
   const [confirm, setConfirm] = useState<MemberRow | null>(null)
   const { run, pending } = useAction()
   const { say, line } = useDone()
@@ -223,9 +227,9 @@ function WorkspaceTab({ myId }: { myId: string }) {
   const pick = (m: MemberRow) => { setSelected(m.userId); setRole(m.role); setProblem(null); say(null) }
 
   const change = (m: MemberRow) => run('Changing…', async () => {
-    setProblem(null); say(null)
+    setProblem(null); limit.clear(); say(null)
     try { const r = await setMemberRole(m, role); say(`${m.displayName} is now ${roleLabel(r.role)} in ${current?.name ?? 'this workspace'}. It applies on their next request.`); reload() }
-    catch (e) { setProblem(e instanceof ApiError && e.status === 409 ? `Someone else changed ${m.displayName}. Reloaded; try again.` : errMsg(e)); reload() }
+    catch (e) { if (limit.capture(e)) setProblem(null); else setProblem(e instanceof ApiError && e.status === 409 ? `Someone else changed ${m.displayName}. Reloaded; try again.` : errMsg(e)); reload() }
   })
   const remove = (m: MemberRow) => run('Removing…', async () => {
     setProblem(null); say(null)
@@ -255,6 +259,7 @@ function WorkspaceTab({ myId }: { myId: string }) {
           {!sel ? <EmptyState title="Select a member">Pick a row to change their role or remove them from this workspace.</EmptyState> : (
             <div className="mg-stack">
               <PropertyList items={[{ label: 'Role here', value: roleLabel(sel.role) }, { label: 'Handle', value: sel.handle ? `@${sel.handle}` : 'None', mono: !!sel.handle }, { label: 'Membership version', value: String(sel.version), mono: true }]} />
+              {limit.node}
               <Problem message={problem} />
               <Field label="Role in this workspace" hint="A change applies on the person's next request.">
                 <SelectInput value={role} onChange={e => setRole(e.target.value)} options={ROLE_OPTIONS} />
@@ -286,12 +291,13 @@ function AddMemberPanel({ workspaceName, onAdded }: { workspaceName: string; onA
   const [name, setName] = useState('')
   const [role, setRole] = useState('Viewer')
   const [problem, setProblem] = useState<string | null>(null)
+  const limit = usePlanLimit()
   const { run, pending } = useAction()
   const { say, line } = useDone()
   const add = () => run('Adding…', async () => {
-    setProblem(null); say(null)
+    setProblem(null); limit.clear(); say(null)
     try { const m = await addMember({ email, displayName: name, role }); say(`${m.displayName} added to ${workspaceName} as ${roleLabel(m.role)}`); setEmail(''); setName(''); setRole('Viewer'); onAdded(m) }
-    catch (e) { setProblem(errMsg(e, 'The person could not be added.')) }
+    catch (e) { if (limit.capture(e)) setProblem(null); else setProblem(errMsg(e, 'The person could not be added.')) }
   })
   const incomplete = !email.trim() || !name.trim()
   return (
@@ -300,6 +306,7 @@ function AddMemberPanel({ workspaceName, onAdded }: { workspaceName: string; onA
         <Field label="Email"><TextInput type="email" value={email} onChange={e => setEmail(e.target.value)} autoComplete="off" spellCheck={false} placeholder="rae@example.com" /></Field>
         <Field label="Name" hint="Used when the person has no account yet."><TextInput value={name} onChange={e => setName(e.target.value)} autoComplete="off" /></Field>
         <Field label="Role in this workspace"><SelectInput value={role} onChange={e => setRole(e.target.value)} options={ROLE_OPTIONS} /></Field>
+        {limit.node}
         <Problem message={problem} />
         <div className="mg-actions">
           {incomplete ? <DisabledAction variant="primary" reason="Enter the email they sign in with and their name.">Add member</DisabledAction>
@@ -318,16 +325,17 @@ function CreateWorkspacePanel({ myId, onCreated }: { myId: string; onCreated: ()
   const [region, setRegion] = useState('')
   const [problem, setProblem] = useState<string | null>(null)
   const [made, setMade] = useState<{ name: string; slug: string } | null>(null)
+  const limit = usePlanLimit()
   const { run, pending } = useAction()
   const shownSlug = slugEdited ? slug : slugFromName(name)
   const bad = shownSlug ? slugProblem(shownSlug) : null
   const create = () => run('Creating…', async () => {
-    setProblem(null); setMade(null)
+    setProblem(null); limit.clear(); setMade(null)
     try {
       const w = await createWorkspace({ name, slug: shownSlug, region })
       setMade({ name: w.name, slug: w.slug }); announce(`Workspace ${w.name} created. You are its first member.`)
       setName(''); setSlug(''); setSlugEdited(false); setRegion(''); onCreated()
-    } catch (e) { setProblem(errMsg(e, 'The workspace could not be created.')) }
+    } catch (e) { if (limit.capture(e)) setProblem(null); else setProblem(errMsg(e, 'The workspace could not be created.')) }
   })
   return (
     <Panel title="Create a workspace" subtitle="A separate set of releases, teams and connectors. You become its first member.">
@@ -337,6 +345,7 @@ function CreateWorkspacePanel({ myId, onCreated }: { myId: string; onCreated: ()
           <TextInput value={shownSlug} onChange={e => { setSlug(e.target.value.toLowerCase()); setSlugEdited(true) }} maxLength={40} autoComplete="off" spellCheck={false} aria-invalid={bad ? 'true' : undefined} />
         </Field>
         <Field label="Region" hint="A label shown in the sidebar, such as EU or US-East (optional)."><TextInput value={region} onChange={e => setRegion(e.target.value)} maxLength={60} autoComplete="off" /></Field>
+        {limit.node}
         <Problem message={problem ?? bad} />
         <div className="mg-actions">
           {!name.trim() || !shownSlug || bad ? <DisabledAction variant="primary" reason={!name.trim() ? 'Enter a name.' : 'Enter a valid short name.'}>Create workspace</DisabledAction>

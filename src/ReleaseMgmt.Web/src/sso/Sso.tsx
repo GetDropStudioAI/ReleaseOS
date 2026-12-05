@@ -6,6 +6,7 @@ import { isConflict } from '../Conflict.tsx'
 import { useAction } from '../useAction.ts'
 import { Button, ConfirmDialog, DataTable, DisabledAction, EmptyState, ErrorState, LoadingState, MetricCard, NoPermissionState, Notice, Panel, PropertyList, StatusChip, Time, TwoLine, type Column } from '../ui'
 import { Field, Problem, SelectInput, TextInput } from '../mgmt/forms.tsx'
+import { usePlanLimit } from '../billing/PlanLimit.tsx'   // REOS-203: a plan refusal (SSO and SCIM are plan features) names the way up
 import '../mgmt/mgmt.css'
 import '../tokens/tokens.css'
 import './sso.css'
@@ -32,6 +33,7 @@ export function Sso() {
   const [error, setError] = useState<string | null>(null)
   const [denied, setDenied] = useState(false)
   const [problem, setProblem] = useState<string | null>(null)
+  const limit = usePlanLimit()
   const [form, setForm] = useState<SaveProvider | null>(null)
   const [secret, setSecretText] = useState('')
   const [metadata, setMetadata] = useState('')
@@ -49,9 +51,9 @@ export function Sso() {
     .catch(e => { if (e instanceof ApiError && e.status === 403) setDenied(true); else setError(errMsg(e, 'Could not load the single sign-on settings.')) }), [])
   useEffect(() => { void load() }, [load])
 
-  const fail = (e: unknown) => { setProblem(isConflict(e) ? 'Someone else changed this. It has been reloaded; try again.' : errMsg(e)); if (isConflict(e)) { setForm(null); void load() } }
+  const fail = (e: unknown) => { if (limit.capture(e)) { setProblem(null); return }; setProblem(isConflict(e) ? 'Someone else changed this. It has been reloaded; try again.' : errMsg(e)); if (isConflict(e)) { setForm(null); void load() } }
   const act = (label: string, fn: () => Promise<unknown>, done: string, reform = false) => run(label, async () => {
-    setProblem(null)
+    setProblem(null); limit.clear()
     try { await fn(); announce(done); if (reform) setForm(null); await load(); setConfirm(null) } catch (e) { fail(e); setConfirm(null) }
   })
 
@@ -82,7 +84,7 @@ export function Sso() {
     else void act('Adding', async () => { await setMapping(group.trim(), role); setGroup(''); setRole('') }, 'Mapping added.')
   }
   const makeToken = () => run('Creating the token', async () => {
-    setProblem(null)
+    setProblem(null); limit.clear()
     try {
       const days = EXPIRY.find(x => x.value === expiry)?.days ?? null
       const r = await createScimToken(tokenName.trim(), days === null ? null : new Date(Date.now() + days * 86_400_000).toISOString())
@@ -112,6 +114,7 @@ export function Sso() {
   return (
     <div className="mg-stack">
       <Notice tone="info" title="Your organisation’s own sign-in">People of this organisation sign in through your identity provider and are removed when it removes them. A person gets a role only from a group listed below; there is no default role.</Notice>
+      {limit.node}
       {problem && <Problem message={problem} />}
       <div className="sso-metrics">
         <MetricCard label="Connection" value={cs.word} detail={p ? `${protocolLabel(p.protocol)}: ${p.displayName}` : 'Not set up'} tone={cs.tone} />

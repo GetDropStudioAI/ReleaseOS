@@ -1,5 +1,5 @@
 import type { MouseEvent } from 'react'
-import { Activity, CalendarDays, History, Layers, Layers2, LayoutDashboard, ShieldCheck, Workflow, type LucideIcon } from 'lucide-react'
+import { Activity, CalendarDays, CreditCard, History, Layers, Layers2, LayoutDashboard, ShieldCheck, Workflow, type LucideIcon } from 'lucide-react'
 import type { Me } from '../api'
 import { CountBadge } from '../ui'
 import { badgeLabel } from '../dataquality/dataQualityLogic.ts'
@@ -9,7 +9,7 @@ import { UserMenu } from './UserMenu'
 import { WorkspaceSwitcher } from './WorkspaceSwitcher'
 
 const ICONS: Record<IconName, LucideIcon> = {
-  'layout-dashboard': LayoutDashboard, 'calendar-days': CalendarDays, layers: Layers, workflow: Workflow, 'shield-check': ShieldCheck, activity: Activity, history: History,
+  'layout-dashboard': LayoutDashboard, 'calendar-days': CalendarDays, layers: Layers, workflow: Workflow, 'shield-check': ShieldCheck, activity: Activity, history: History, 'credit-card': CreditCard,
 }
 
 export interface WorkspaceInfo { id: string; name: string; slug: string; region: string | null }

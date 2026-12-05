@@ -7,7 +7,7 @@ import type { Route } from '../route'
  * Inbox is the bell in the utility bar.
  */
 export type View = Route['view']
-export type IconName = 'layout-dashboard' | 'calendar-days' | 'layers' | 'workflow' | 'shield-check' | 'activity' | 'history'
+export type IconName = 'layout-dashboard' | 'calendar-days' | 'layers' | 'workflow' | 'shield-check' | 'activity' | 'history' | 'credit-card'
 /** `module`: an add-on module's entry (REOS-174, D56): present only while that module is enabled in the workspace. */
 export interface NavItem { view: View; label: string; icon?: IconName; placeholder?: string; need?: 'admin' | 'audit'; module?: string }
 export interface NavGroup { id: 'workspace' | 'management' | 'more'; label?: string; items: NavItem[] }
@@ -38,6 +38,7 @@ export const NAV: NavGroup[] = [
       { view: 'cab', label: 'Change advisory board', module: 'cab' },   // REOS-174 gates it, REOS-176 builds the change request screens (src/cab)
       { view: 'ai', label: 'AI assistant', placeholder: 'ai', module: 'ai' },
       { view: 'drafts', label: 'Drafted notes and messages', module: 'ai' },   // REOS-188: release notes and stakeholder messages drafted by AI for a person to review; behind the AI module
+      { view: 'billing', label: 'Billing', icon: 'credit-card', need: 'admin' },   // REOS-203 (D57): plans, usage against the limits, seats, add-ons, credit packs, invoices; Admin only. /pricing is the public price list
       { view: 'integrations', label: 'Integrations', need: 'admin' },   // REOS-165: API tokens (REOS-162) and webhooks (REOS-164) in one page; /api-tokens and /webhooks still open on their own
       { view: 'ai-inventory', label: 'AI inventory', need: 'audit' },   // REOS-184 (D58): core, not behind the AI module: a reviewer reads what AI did even after it is switched off
     ],

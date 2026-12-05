@@ -210,6 +210,10 @@ public static class FieldLimits
         [typeof(Microsoft365Endpoints.ExchangeBody)] = new() { ["Code"] = 4096, ["RedirectUri"] = 2048, ["State"] = 2048 },
         [typeof(Microsoft365Endpoints.AnnounceBody)] = new() { ["TrainId"] = Id, ["Title"] = 300, ["Text"] = 4000 },   // twice the limits the service enforces after trimming control characters
         [typeof(Microsoft365Endpoints.ApproveBody)] = new() { ["Ids"] = Id, ["Target"] = 20 },
+        [typeof(StartTrialRequest)] = new() { ["PlanKey"] = 40 },   // REOS-203: a plan key from the price list (the service refuses an unknown one)
+        [typeof(SubscribeRequest)] = new() { ["PlanKey"] = 40, ["Interval"] = 20 },
+        [typeof(ChangePlanRequest)] = new() { ["PlanKey"] = 40 },
+        [typeof(BuyCreditPackRequest)] = new() { ["PackKey"] = 40, ["WorkspaceId"] = 64 },
         [typeof(SlackEndpoints.ConnectBody)] = new() { ["BotToken"] = 300, ["SigningSecret"] = 128 },   // REOS-173: the bound SlackConnectionService.ConnectAsync checks
         [typeof(SlackEndpoints.ChannelsBody)] = new() { ["AnnouncementChannelId"] = 32, ["AnnouncementChannelName"] = 101, ["StatusChannelId"] = 32, ["StatusChannelName"] = 101 },
         [typeof(SlackEndpoints.LinkBody)] = new() { ["SlackUserId"] = 32, ["UserId"] = Id },

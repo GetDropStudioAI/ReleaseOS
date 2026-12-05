@@ -36,8 +36,8 @@ public static class BillingEndpoints
             (await s.CancelSubscriptionAsync(Who(u), h.IfMatch(), ct)).ToHttp()).RequireAuthorization(Policies.Admin);
         api.MapPut("/billing/seats", async (SeatsRequest r, ClaimsPrincipal u, HttpRequest h, SubscriptionService s, CancellationToken ct) =>
             (await s.SetExtraSeatsAsync(r.ExtraBuilderSeats ?? -1, Who(u), h.IfMatch(), ct)).ToHttp()).RequireAuthorization(Policies.Admin);
-        api.MapPost("/billing/add-ons/{moduleKey}:add", async (string moduleKey, ClaimsPrincipal u, SubscriptionService s, CancellationToken ct) => (await s.AddAddOnAsync(moduleKey, Who(u), ct)).ToHttp()).RequireAuthorization(Policies.Admin);
-        api.MapPost("/billing/add-ons/{moduleKey}:cancel", async (string moduleKey, ClaimsPrincipal u, SubscriptionService s, CancellationToken ct) => (await s.CancelAddOnAsync(moduleKey, Who(u), ct)).ToHttp()).RequireAuthorization(Policies.Admin);
+        api.MapPost("/billing/add-ons/{key}:add", async (string key, ClaimsPrincipal u, SubscriptionService s, CancellationToken ct) => (await s.AddAddOnAsync(key, Who(u), ct)).ToHttp()).RequireAuthorization(Policies.Admin);
+        api.MapPost("/billing/add-ons/{key}:cancel", async (string key, ClaimsPrincipal u, SubscriptionService s, CancellationToken ct) => (await s.CancelAddOnAsync(key, Who(u), ct)).ToHttp()).RequireAuthorization(Policies.Admin);
         api.MapPost("/billing/credit-packs", async (BuyCreditPackRequest r, ClaimsPrincipal u, SubscriptionService s, CancellationToken ct) => (await s.BuyCreditPackAsync(r.PackKey, r.WorkspaceId, Who(u), ct)).ToHttp()).RequireAuthorization(Policies.Admin);
         api.MapPost("/billing:reconcile", async (ClaimsPrincipal u, SubscriptionService s, CancellationToken ct) => (await s.ReconcileAsync(Who(u), ct)).ToHttp()).RequireAuthorization(Policies.Admin);
     }

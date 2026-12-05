@@ -329,8 +329,8 @@ public class EndpointRoleMatrixTests
         POST /api/v1/billing/subscription:change-plan            Admin
         POST /api/v1/billing/subscription:cancel                 Admin
         PUT /api/v1/billing/seats                                Admin
-        POST /api/v1/billing/add-ons/{moduleKey}:add             Admin
-        POST /api/v1/billing/add-ons/{moduleKey}:cancel          Admin
+        POST /api/v1/billing/add-ons/{key}:add             Admin
+        POST /api/v1/billing/add-ons/{key}:cancel          Admin
         POST /api/v1/billing/credit-packs                        Admin
         POST /api/v1/billing:reconcile                           Admin
         POST /api/billing/v1/events                              ProviderSignature

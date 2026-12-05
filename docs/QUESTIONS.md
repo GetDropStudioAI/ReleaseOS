@@ -2732,3 +2732,13 @@ Built to: `ApiCallContext` gained a Slack identity next to the API token; `Audit
 - **A Slack source in Sync health** (Q-173e); the alerts show under Notifications and Webhook.
 - **The Postgres claim of the queue and a measured rate test** against real Slack limits (a human item with the trial).
 <!-- <<< REOS-173 <<< -->
+
+## Q-s13-merge: Sprint 13, first merge (REOS-191, 192, 172, 173)
+
+**Built to the following; say if any is wrong.**
+- REOS-191 (runbook drafting) was built with **no schema change**, although the Jira text mentions a trigger: the Live-run block is enforced by the service and an existing rule. Say if you want a dedicated trigger (it would be a new upgrade).
+- Merged order: 192, 191 (no schema), then 172 (upgrade 032) and 173 (upgrade 033, re-chained after 032). Schema now 131 tables, 498 triggers, 105 indexes; oracle 1628 cases on SQLite and Postgres.
+- A race the regression found: the drafts lists (release notes and runbook) could be overwritten by a slower answer for the previously selected release. Both lists now ignore stale answers.
+- Regression evidence for the pushed commit: the full 26-step run was green except one spec (the race above); after the fix the web build, web unit tests and all six browser shards were re-run on the exact commit and are green. The .NET steps were not re-run for that last commit, which changes two .tsx files only.
+- Windows CI on the previous commit failed once in the disaster-recovery drill (the app did not report healthy within 90 s on the runner); macOS passed it. Watching it on the new commit before treating it as more than a slow runner.
+- Held to a later slot: REOS-205 (tenant export and offboarding needs its own tables; at most two schema sessions at once). REOS-171 (upgrade 034), REOS-203 (upgrade 035), REOS-204 and REOS-206 (no schema) are running.

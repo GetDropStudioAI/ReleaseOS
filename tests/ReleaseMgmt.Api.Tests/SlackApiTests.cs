@@ -186,6 +186,21 @@ public class SlackApiTests
         Assert.Equal(Token, w.Slack.AuthCalls > 0 ? Token : "");
     }
 
+    [Fact]
+    public async Task After_a_data_key_rotation_the_sweep_re_seals_the_Slack_credentials_and_the_connection_keeps_working()
+    {
+        using var w = await Make();
+        var keys = await Ok(await w.Rte.GetAsync("/api/v1/tenant-secrets/keys"));
+        var active = keys.GetProperty("keys").EnumerateArray().Single(k => k.GetProperty("status").GetString() == "Active");
+        await Ok(await Send(w.Rte, HttpMethod.Post, "/api/v1/tenant-secrets/keys:rotate", null, Ver(active)));
+        var swept = await Ok(await w.Rte.PostAsync("/api/v1/tenant-secrets/keys:sweep", null));
+        Assert.True(swept.GetProperty("reencrypted").GetInt32() >= 1);   // the Slack credentials were among them
+        Assert.StartsWith("REOSENV1.", File.ReadAllText(Directory.GetFiles(w.SecretsDir, "*.cred", SearchOption.AllDirectories).Single()));
+        await Ok(await w.Rte.PostAsJsonAsync("/api/v1/slack/messages", new { kind = "Announcement", text = "After the rotation", confirmChannelId = "C0ANN" }));
+        await w.Run();
+        Assert.Equal(Token, Assert.Single(w.Slack.Posts).Token);
+    }
+
     private static bool Contains(byte[] hay, string needle) => hay.AsSpan().IndexOf(Encoding.UTF8.GetBytes(needle)) >= 0;
 
     [Fact]

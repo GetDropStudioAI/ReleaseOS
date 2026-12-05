@@ -13,7 +13,7 @@ One process: `ReleaseMgmt.Api`. It serves the API, the SignalR hub (`/hub/trains
 | SQLite database (WAL mode) | `data/releasemgmt.db` | `Db:Path` | Yes (every 15 minutes) |
 | Backups | `data/backups/` | `Backup:Directory` | (they are the backups: copy them off the machine) |
 | **Data Protection key ring** | `keys/` beside the database | `DataProtection:KeysDirectory` | **No** |
-| **Connector credentials**, the webhook address key `webhook-url.hmackey` and the outbound webhooks' signing secrets `outbound-webhooks/` (all encrypted with the key ring) | `secrets/` beside the database | `Sync:Credentials:Directory` | **No** |
+| **Connector credentials**, the webhook address key `webhook-url.hmackey` and the outbound webhooks' signing secrets `outbound-webhooks/` and the Slack app's bot token and signing secret `slack/` (REOS-173, `docs/SLACK.md`) (all encrypted with the key ring) | `secrets/` beside the database | `Sync:Credentials:Directory` | **No** |
 | **Key-ring certificate** (PKCS#12), if you use one (section 4) | your choice, outside the app and data directories | `DataProtection:Certificate:Path` | **No** |
 | **Evidence attachments** | `data/attachments/` | `Attachments:Directory` | **No** |
 | **Generated exports** (evidence packs, reports; each file deleted 365 days after it was made, D35) | `data/exports/` | `Exports:Directory` | **No** |

@@ -30,6 +30,7 @@ The stated fairness bound (tested in `JobQueueTests.A_flood_from_one_tenant_does
 |---|---|---|
 | `Jobs:Queue:Email` | `false` | The email sender runs as `email.pass` jobs (one per `Notifications:Email:PollSeconds` slot); the in-process loop does not start. |
 | `Jobs:Queue:Exports` | `false` | A new export also queues an `export.render` job in the same transaction; the queue renders it and runs the retention purge hourly (`export.maintenance`); the in-process loop does not start. |
+| `Slack:Enabled` | `false` | REOS-173: turns the worker on by default, because `slack.send` is new with the queue and has no in-process loop. One job per Slack message (idempotent on the message id): posts it once, waits at least Slack's `Retry-After` on a rate limit, treats a bad token or an unreachable channel as permanent, and marks the message Failed on a dead letter (`docs/SLACK.md`). |
 | `Jobs:Worker:Enabled` | on only when a `Jobs:Queue:*` key is on | Whether this host runs the worker. A host that serves the API only can set it `false`. |
 | `Jobs:PollSeconds` / `LeaseSeconds` / `MaxAttempts` / `BackoffSeconds` / `BackoffMaxSeconds` | 2 / 60 / 5 / 10 / 3600 | Poll, lease length (the heartbeat is a third of it), attempts, backoff. |
 | `Jobs:MaxConcurrentPerHost` / `PerTenantMax` / `DefaultTypeConcurrency` / `Concurrency:<type>` | 4 / 2 / 1 / – | Concurrency (per host; the last three are counted over all hosts). |

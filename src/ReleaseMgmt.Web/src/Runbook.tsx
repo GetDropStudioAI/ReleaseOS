@@ -3,6 +3,7 @@ import { Button, EmptyState, ErrorState, LoadingState, Panel, PropertyList, Stat
 import { InspectorFrame } from './InspectorFrame'
 import { createStep, getOwners, getSteps, patchStep, SECTIONS, setStepDependencies, type ContingencyView, type Owner, type StepRow } from './api'
 import { ContingencyLine } from './Advisories'
+import { RehearsalLine } from './runbooks/RehearsalLine'
 import { errMsg } from './format'
 import { utcToZonedInput, zonedInputToUtc } from './time'
 import { Conflict, isConflict } from './Conflict'
@@ -59,6 +60,7 @@ export function Runbook({ trainId, canPlan, refreshKey, selection, onSelect, onC
     <Panel label="Runbook" title="Runbook" subtitle="The plan: steps by section, in planned order. Actuals are recorded in the run, never here."
       meta={<><span><span className="mono">{steps.length}</span> {steps.length === 1 ? 'step' : 'steps'}</span>{canPlan && <Button ref={addBtn} aria-expanded={adding} onClick={toggleForm}>Add step</Button>}</>}>
       {contingency && steps.length > 0 && <ContingencyLine c={contingency} />}
+      <RehearsalLine trainId={trainId} refreshKey={refreshKey} />
       {adding && (
         <form onSubmit={add}><p className="inline-form">
           <label>Step <input ref={titleRef} className="line wide" value={d.title} onChange={e => setDraft({ ...d, ownerId, title: e.target.value })} placeholder="What happens" {...field('title')} /></label>{' '}

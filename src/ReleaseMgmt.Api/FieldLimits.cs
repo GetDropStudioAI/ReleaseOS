@@ -63,6 +63,8 @@ public static class FieldLimits
         [typeof(ReleaseDraftEndpoints.DraftDecisionBody)] = new() { ["Decision"] = Code, ["FinalText"] = 200_000, ["Note"] = 1000 },   // REOS-188: same limits as the AI decision
         [typeof(AiPirEndpoints.PirDraftBody)] = new() { ["TrainId"] = Id },   // REOS-192
         [typeof(AiPirEndpoints.PirDraftDecisionBody)] = new() { ["Decision"] = Code, ["FinalText"] = 200_000, ["Note"] = 1000 },   // REOS-192: same limits as the AI decision
+        [typeof(RunbookDraftEndpoints.RunbookDraftBody)] = new() { ["TrainId"] = Id },   // REOS-191
+        [typeof(RunbookDraftEndpoints.RunbookDecisionBody)] = new() { ["Decision"] = Code, ["FinalText"] = 200_000, ["Note"] = 1000 },   // REOS-191: same limits as the AI decision
         [typeof(AiEndpoints.DecisionBody)] = new() { ["Decision"] = Code, ["FinalText"] = 200_000, ["Note"] = 1000 },   // REOS-184: the human decision on an AI draft; the edit is as long as the draft may be
         [typeof(AdminEndpoints.PatchUser)] = new() { ["Handle"] = Handle },
         [typeof(AdminEndpoints.TeamBody)] = new() { ["Handle"] = Handle, ["Name"] = Name, ["MemberIds"] = Id },

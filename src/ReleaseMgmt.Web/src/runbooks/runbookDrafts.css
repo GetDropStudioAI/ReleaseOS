@@ -1,0 +1,7 @@
+/* REOS-191: the runbook draft screen. Tokens only (docs/ui/tokens.css): no hard-coded colour; a flagged step is marked by words and a border, never colour alone. */
+.rd2-summary { margin: 0; }
+.rd2-list { margin: var(--gap-sm) 0 0; padding-left: 1.25rem; }
+.rd2-sub { display: block; margin-top: var(--gap-xs, 0.25rem); font-size: 0.875rem; }
+.rd2-marks { display: flex; flex-wrap: wrap; gap: var(--gap-sm); }
+.rd2-flagged td:first-child { border-left: 4px solid var(--color-border-default); }
+.rd2-rehearsal { margin: 0 0 var(--gap-sm); }

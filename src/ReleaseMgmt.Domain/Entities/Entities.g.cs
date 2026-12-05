@@ -2113,3 +2113,76 @@ public class SlackEvents
     public int Version { get; set; } = 1;
     public string TenantId { get; set; } = "default";
 }
+
+public class TenantSubscriptions
+{
+    public string Id { get; set; } = Ids.New();
+    public string PlanKey { get; set; } = "";
+    public string Status { get; set; } = "";
+    public string BillingInterval { get; set; } = "Annual";
+    public int ExtraBuilderSeats { get; set; } = 0;
+    public DateTime? TrialStartedAt { get; set; }
+    public DateTime? TrialEndsAt { get; set; }
+    public string? CurrentPeriodStart { get; set; }
+    public string? CurrentPeriodEnd { get; set; }
+    public DateTime? GraceEndsAt { get; set; }
+    public string? PendingPlanKey { get; set; }
+    public DateTime? PendingChangeAt { get; set; }
+    public string ProviderKey { get; set; } = "sandbox";
+    public string? ProviderCustomerRef { get; set; }
+    public string? ProviderSubscriptionRef { get; set; }
+    public DateTime? CanceledAt { get; set; }
+    public string? CreatedByUserId { get; set; }
+    public DateTime CreatedAt { get; set; }
+    public string? LastChangedByUserId { get; set; }
+    public DateTime? LastChangedAt { get; set; }
+    public int Version { get; set; } = 1;
+    public string TenantId { get; set; } = "";
+}
+
+public class TenantAddOns
+{
+    public string Id { get; set; } = Ids.New();
+    public string SubscriptionId { get; set; } = "";
+    public string ModuleKey { get; set; } = "";
+    public string Status { get; set; } = "Active";
+    public string? AddedByUserId { get; set; }
+    public DateTime AddedAt { get; set; }
+    public DateTime? CanceledAt { get; set; }
+    public string? LastChangedByUserId { get; set; }
+    public DateTime? LastChangedAt { get; set; }
+    public int Version { get; set; } = 1;
+    public string TenantId { get; set; } = "";
+}
+
+public class BillingInvoices
+{
+    public string Id { get; set; } = Ids.New();
+    public string SubscriptionId { get; set; } = "";
+    public string ProviderInvoiceRef { get; set; } = "";
+    public string Kind { get; set; } = "";
+    public string? ItemKey { get; set; }
+    public string? TargetWorkspaceId { get; set; }
+    public string Description { get; set; } = "";
+    public int AmountCents { get; set; }
+    public string Currency { get; set; } = "USD";
+    public string Status { get; set; } = "Open";
+    public DateTime IssuedAt { get; set; }
+    public DateTime? PaidAt { get; set; }
+    public int Version { get; set; } = 1;
+    public string TenantId { get; set; } = "";
+}
+
+public class BillingEvents
+{
+    public string Id { get; set; } = Ids.New();
+    public string? SubscriptionId { get; set; }
+    public string ProviderKey { get; set; } = "";
+    public string EventId { get; set; } = "";
+    public string EventType { get; set; } = "";
+    public string BodySha256 { get; set; } = "";
+    public string Status { get; set; } = "";
+    public string? Outcome { get; set; }
+    public DateTime ReceivedAt { get; set; }
+    public string TenantId { get; set; } = "";
+}

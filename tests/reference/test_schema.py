@@ -2425,5 +2425,77 @@ check(d33, "UPDATE SlackEvents SET RunAsUserId=NULL WHERE Id='e1'", False, "an e
 assert_true(d33.execute("SELECT COUNT(*) FROM sqlite_master WHERE type='trigger' AND (name LIKE 'trg_Slack_%' OR name LIKE 'trg_Ws_Slack%' OR name LIKE 'trg_Tn_Slack%')").fetchone() == (25,), "the Slack tables carry 25 triggers")
 # <<< UPGRADE 033 <<<
 
+# >>> UPGRADE 035 (REOS-203, D57): plans, entitlements and billing. One live subscription per tenant; canceled and paid are final; what was sold never changes; a provider event is recorded once; nothing is deleted; nothing crosses a tenant >>>
+SECTION = "Plans, entitlements and billing: subscriptions, add-ons, invoices and provider events (REOS-203)"
+print(SECTION)
+d35 = db_fresh()
+d35.executescript(f"""
+INSERT INTO Tenants(Id,Name,Slug,CreatedAt) VALUES('acme','Acme','acme','{NOW}'),('globex','Globex','globex','{NOW}');
+INSERT INTO Workspaces(Id,Name,Slug,CreatedAt,TenantId) VALUES('wa','Acme prod','acme-prod','{NOW}','acme'),('wg','Globex','globex','{NOW}','globex');
+INSERT INTO Users(Id,Email,DisplayName,Role,TenantId) VALUES('ua','a@acme.example','Acme RTE','RTE','acme'),('ug','g@globex.example','Globex RTE','RTE','globex');
+""")
+TS = "INSERT INTO TenantSubscriptions(Id,PlanKey,Status,TrialEndsAt,GraceEndsAt,CanceledAt,PendingPlanKey,PendingChangeAt,CurrentPeriodEnd,CreatedAt,TenantId) VALUES(?,?,?,?,?,?,?,?,?,?,?)"
+check(d35, TS, True, "a trial subscription for Acme", ('s1', 'team', 'Trialing', '2026-12-19T00:00:00Z', None, None, None, None, None, NOW, 'acme'))
+assert_true(d35.execute("SELECT BillingInterval, ExtraBuilderSeats, ProviderKey, Version FROM TenantSubscriptions WHERE Id='s1'").fetchone() == ('Annual', 0, 'sandbox', 1), "a subscription starts Annual, with no extra seats, on the sandbox provider, at version 1")
+check(d35, TS, False, "a second live subscription for Acme", ('s2', 'business', 'Active', None, None, None, None, None, None, NOW, 'acme'), expect="UNIQUE")
+check(d35, TS, False, "a trial with no end", ('s2', 'team', 'Trialing', None, None, None, None, None, None, NOW, 'globex'), expect="CHECK")
+check(d35, TS, False, "a past-due subscription with no grace end", ('s2', 'team', 'PastDue', None, None, None, None, None, None, NOW, 'globex'), expect="CHECK")
+check(d35, TS, False, "a canceled subscription with no cancel time", ('s2', 'team', 'Canceled', None, None, None, None, None, None, NOW, 'globex'), expect="CHECK")
+check(d35, TS, False, "a scheduled downgrade with no date", ('s2', 'business', 'Active', None, None, None, 'team', None, None, NOW, 'globex'), expect="CHECK")
+check(d35, TS, False, "a plan key that is not a key", ('s2', 'Team Plan', 'Active', None, None, None, None, None, None, NOW, 'globex'), expect="CHECK")
+check(d35, TS, False, "a subscription of a tenant that does not exist", ('s2', 'team', 'Active', None, None, None, None, None, None, NOW, 'initech'), expect="existing tenant")
+check(d35, TS, True, "an active subscription for Globex", ('s3', 'business', 'Active', None, None, None, None, None, '2027-12-05T00:00:00Z', NOW, 'globex'))
+check(d35, "UPDATE TenantSubscriptions SET TenantId='globex' WHERE Id='s1'", False, "a subscription moved to another tenant", expect=TN_MOVE)
+check(d35, "UPDATE TenantSubscriptions SET Status='PastDue', GraceEndsAt='2026-12-12T00:00:00Z', Version=2 WHERE Id='s3'", True, "a payment failure puts a subscription past due with its grace end")
+check(d35, "UPDATE TenantSubscriptions SET Status='Canceled', CanceledAt=? WHERE Id='s3'", True, "a subscription canceled", (NOW,))
+check(d35, "UPDATE TenantSubscriptions SET Status='Active', CanceledAt=NULL WHERE Id='s3'", False, "a canceled subscription brought back", expect="canceled subscription is final")
+check(d35, TS, True, "Globex subscribes again after canceling (a new subscription)", ('s4', 'team', 'Active', None, None, None, None, None, None, NOW, 'globex'))
+check(d35, "DELETE FROM TenantSubscriptions WHERE Id='s3'", False, "a subscription deleted", expect="kept for the record")
+AO = "INSERT INTO TenantAddOns(Id,SubscriptionId,ModuleKey,AddedAt,TenantId) VALUES(?,?,?,?,?)"
+check(d35, AO, True, "the CAB add-on on Acme's subscription", ('a1', 's1', 'cab', NOW, 'acme'))
+check(d35, AO, False, "the same add-on twice at once", ('a2', 's1', 'cab', NOW, 'acme'), expect="UNIQUE")
+check(d35, AO, False, "an add-on stamped with another tenant than its subscription", ('a2', 's1', 'ai', NOW, 'globex'), expect="subscription belongs to another tenant")
+check(d35, AO, False, "an add-on on a canceled subscription", ('a2', 's3', 'ai', NOW, 'globex'), expect="canceled subscription cannot take an add-on")
+check(d35, AO, False, "an add-on named like a sentence", ('a2', 's1', 'The AI module', NOW, 'acme'), expect="CHECK")
+check(d35, "UPDATE TenantAddOns SET TenantId='globex' WHERE Id='a1'", False, "an add-on moved to another tenant", expect=TN_MOVE)
+check(d35, "UPDATE TenantAddOns SET ModuleKey='ai' WHERE Id='a1'", False, "an add-on turned into another module", expect="keeps its subscription and its module")
+check(d35, "UPDATE TenantAddOns SET SubscriptionId='s4' WHERE Id='a1'", False, "an add-on handed to another subscription", expect="keeps its subscription and its module")
+check(d35, "UPDATE TenantAddOns SET Status='Canceled', CanceledAt=?, Version=2 WHERE Id='a1'", True, "an add-on canceled", (NOW,))
+check(d35, "UPDATE TenantAddOns SET Status='Active', CanceledAt=NULL WHERE Id='a1'", False, "a canceled add-on brought back", expect="canceled add-on is final")
+check(d35, AO, True, "the add-on added again after it was canceled (a new add-on)", ('a3', 's1', 'cab', NOW, 'acme'))
+check(d35, "DELETE FROM TenantAddOns WHERE Id='a3'", False, "an add-on deleted", expect="kept for the record")
+BI = "INSERT INTO BillingInvoices(Id,SubscriptionId,ProviderInvoiceRef,Kind,ItemKey,TargetWorkspaceId,Description,AmountCents,Currency,Status,IssuedAt,PaidAt,TenantId) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)"
+check(d35, BI, True, "a plan invoice", ('i1', 's1', 'in_1', 'Plan', 'team', None, 'Team, annual', 480000, 'USD', 'Open', NOW, None, 'acme'))
+check(d35, BI, False, "the same provider invoice twice", ('i2', 's1', 'in_1', 'Plan', 'team', None, 'Team, annual', 480000, 'USD', 'Open', NOW, None, 'acme'), expect="UNIQUE")
+check(d35, BI, True, "a credit pack invoice for a workspace of the tenant", ('i2', 's1', 'in_2', 'CreditPack', 'pack-small', 'wa', 'AI credits, small pack', 5000, 'USD', 'Open', NOW, None, 'acme'))
+check(d35, BI, False, "a credit pack for another tenant's workspace", ('i3', 's1', 'in_3', 'CreditPack', 'pack-small', 'wg', 'AI credits, small pack', 5000, 'USD', 'Open', NOW, None, 'acme'), expect="workspace of the subscribing tenant")
+check(d35, BI, False, "a credit pack with no workspace", ('i3', 's1', 'in_3', 'CreditPack', 'pack-small', None, 'AI credits, small pack', 5000, 'USD', 'Open', NOW, None, 'acme'), expect="CHECK")
+check(d35, BI, False, "a plan invoice naming a workspace", ('i3', 's1', 'in_3', 'Plan', 'team', 'wa', 'Team, annual', 480000, 'USD', 'Open', NOW, None, 'acme'), expect="CHECK")
+check(d35, BI, False, "an invoice stamped with another tenant than its subscription", ('i3', 's1', 'in_3', 'Plan', 'team', None, 'Team, annual', 480000, 'USD', 'Open', NOW, None, 'globex'), expect="subscription belongs to another tenant")
+check(d35, BI, False, "an invoice with a negative amount", ('i3', 's1', 'in_3', 'Plan', 'team', None, 'Team, annual', -1, 'USD', 'Open', NOW, None, 'acme'), expect="CHECK")
+check(d35, BI, False, "an invoice in a currency that is not three capitals", ('i3', 's1', 'in_3', 'Plan', 'team', None, 'Team, annual', 1, 'usd', 'Open', NOW, None, 'acme'), expect="CHECK")
+check(d35, BI, False, "a paid invoice with no payment time", ('i3', 's1', 'in_3', 'Plan', 'team', None, 'Team, annual', 1, 'USD', 'Paid', NOW, None, 'acme'), expect="CHECK")
+check(d35, "UPDATE BillingInvoices SET TenantId='globex' WHERE Id='i1'", False, "an invoice moved to another tenant", expect=TN_MOVE)
+check(d35, "UPDATE BillingInvoices SET AmountCents=1 WHERE Id='i1'", False, "an invoice repriced after it was issued", expect="never change after it is issued")
+check(d35, "UPDATE BillingInvoices SET TargetWorkspaceId='default' WHERE Id='i2'", False, "a credit pack invoice pointed at another workspace", expect="never change after it is issued")
+check(d35, "UPDATE BillingInvoices SET Status='Failed', Version=2 WHERE Id='i1'", True, "an invoice whose payment failed")
+check(d35, "UPDATE BillingInvoices SET Status='Paid', PaidAt=?, Version=3 WHERE Id='i1'", True, "the same invoice paid after a retry", (NOW,))
+check(d35, "UPDATE BillingInvoices SET Status='Void', PaidAt=NULL WHERE Id='i1'", False, "a paid invoice voided", expect="paid invoice is final")
+check(d35, "DELETE FROM BillingInvoices WHERE Id='i1'", False, "an invoice deleted", expect="kept for the record")
+BE = "INSERT INTO BillingEvents(Id,SubscriptionId,ProviderKey,EventId,EventType,BodySha256,Status,Outcome,ReceivedAt,TenantId) VALUES(?,?,?,?,?,?,?,?,?,?)"
+H35 = 'c' * 64
+check(d35, BE, True, "a verified provider event recorded", ('e1', 's1', 'sandbox', 'evt_1', 'invoice.paid', H35, 'Applied', 'Invoice in_1 paid', NOW, 'acme'))
+check(d35, BE, False, "the same provider event twice", ('e2', 's1', 'sandbox', 'evt_1', 'invoice.paid', H35, 'Applied', None, NOW, 'acme'), expect="UNIQUE")
+check(d35, BE, True, "the same event id from another provider", ('e2', 's1', 'other-provider', 'evt_1', 'invoice.paid', H35, 'Applied', None, NOW, 'acme'))
+check(d35, BE, True, "a refused event that named nothing of the tenant's", ('e3', None, 'sandbox', 'evt_2', 'invoice.paid', H35, 'Refused', 'No such subscription', NOW, 'acme'))
+check(d35, BE, False, "a refusal with no reason", ('e4', None, 'sandbox', 'evt_3', 'invoice.paid', H35, 'Refused', None, NOW, 'acme'), expect="CHECK")
+check(d35, BE, False, "an event with a body that is not a SHA-256", ('e4', 's1', 'sandbox', 'evt_3', 'invoice.paid', 'xyz', 'Applied', None, NOW, 'acme'), expect="CHECK")
+check(d35, BE, False, "an event stamped with another tenant than its subscription", ('e4', 's1', 'sandbox', 'evt_3', 'invoice.paid', H35, 'Applied', None, NOW, 'globex'), expect="subscription belongs to another tenant")
+check(d35, "UPDATE BillingEvents SET TenantId='globex' WHERE Id='e1'", False, "a billing event moved to another tenant", expect=TN_MOVE)
+check(d35, "UPDATE BillingEvents SET Status='Ignored' WHERE Id='e1'", False, "an event outcome edited afterwards", expect="recorded billing event never changes")
+check(d35, "DELETE FROM BillingEvents WHERE Id='e1'", False, "an event deleted", expect="kept for the record")
+assert_true(d35.execute("SELECT COUNT(*) FROM sqlite_master WHERE type='trigger' AND (name LIKE 'trg_Bill_%' OR name LIKE 'trg_Tn_TenantSubscriptions%' OR name LIKE 'trg_Tn_TenantAddOns%' OR name LIKE 'trg_Tn_BillingInvoices%' OR name LIKE 'trg_Tn_BillingEvents%')").fetchone() == (21,), "the billing tables carry 21 triggers")
+# <<< UPGRADE 035 <<<
+
 print(f"\n{passed} passed, {failed} failed")
 sys.exit(1 if failed else 0)

@@ -1049,6 +1049,35 @@ for sql, want, label in [
     except sqlite3.DatabaseError as e:
         check(want is not None and want in str(e), label + f" ({e})")
 # <<< UPGRADE 033 <<<
+# >>> UPGRADE 035 (REOS-203): the four billing tables are new and EMPTY (no subscription: today's behaviour), 21 triggers and 5 indexes are added, and nothing existing changes >>>
+t35 = baseline_db()
+for s in SCRIPTS:
+    if s.name[:3] >= "035":
+        break
+    t35.executescript(s.read_text())
+before35 = shape(t35)
+rows35 = {t: t35.execute(f"SELECT COUNT(*) FROM {t}").fetchone()[0] for t in ("Users", "ReleaseTrains", "AuditEvents", "Tenants", "Workspaces", "WorkspaceModules", "AiCreditPacks")}
+for s in SCRIPTS:
+    if s.name.startswith("035_"):
+        t35.executescript(s.read_text())
+check(all(t35.execute(f"SELECT COUNT(*) FROM {t}").fetchone() == (0,) for t in ("TenantSubscriptions", "TenantAddOns", "BillingInvoices", "BillingEvents")), "035: the billing tables start empty (no tenant has a subscription after the upgrade)")
+check({t: t35.execute(f"SELECT COUNT(*) FROM {t}").fetchone()[0] for t in rows35} == rows35, "035: existing rows are untouched")
+check(t35.execute("SELECT COUNT(*) FROM sqlite_master WHERE type='trigger' AND (name LIKE 'trg_Bill_%' OR name LIKE 'trg_Tn_TenantSubscriptions%' OR name LIKE 'trg_Tn_TenantAddOns%' OR name LIKE 'trg_Tn_BillingInvoices%' OR name LIKE 'trg_Tn_BillingEvents%')").fetchone() == (21,), "035: the 21 billing triggers exist")
+check(t35.execute("SELECT COUNT(*) FROM sqlite_master WHERE type='index' AND (name LIKE 'UX_TenantSubscriptions%' OR name LIKE 'UX_TenantAddOns%' OR name LIKE 'IX_TenantAddOns%' OR name LIKE 'IX_BillingInvoices%' OR name LIKE 'IX_BillingEvents%')").fetchone() == (5,), "035: and its five indexes")
+check({k: v for k, v in shape(t35).items() if k in before35} == before35, "035: no existing table, index or trigger changes")
+t35.execute("PRAGMA foreign_keys=ON")
+for sql, want, label in [
+    ("INSERT INTO TenantSubscriptions (Id, PlanKey, Status, TrialEndsAt, CreatedAt, TenantId) VALUES ('s1', 'team', 'Trialing', '2026-12-19T00:00:00Z', '2026-12-05T00:00:00Z', 'default')", None, "035: a trial subscription can be made for the default tenant"),
+    ("INSERT INTO TenantSubscriptions (Id, PlanKey, Status, TrialEndsAt, CreatedAt, TenantId) VALUES ('s2', 'business', 'Trialing', '2026-12-19T00:00:00Z', '2026-12-05T00:00:00Z', 'default')", "UNIQUE", "035: a tenant has one live subscription"),
+    ("UPDATE TenantSubscriptions SET TenantId = 'other' WHERE Id = 's1'", "tenant", "035: a subscription stays in its tenant"),
+    ("DELETE FROM TenantSubscriptions WHERE Id = 's1'", "kept for the record", "035: a subscription is never deleted"),
+]:
+    try:
+        t35.execute(sql)
+        check(want is None, label)
+    except sqlite3.DatabaseError as e:
+        check(want is not None and want in str(e), label + f" ({e})")
+# <<< UPGRADE 035 <<<
 again = baseline_db()
 for s in SCRIPTS:
     again.executescript(s.read_text())

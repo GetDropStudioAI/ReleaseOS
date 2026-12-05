@@ -140,6 +140,10 @@ public static class ModelMap
         b.Entity<SlackUserLinks>(e => { e.ToTable("SlackUserLinks"); e.HasKey(e => e.Id);  });
         b.Entity<SlackMessages>(e => { e.ToTable("SlackMessages"); e.HasKey(e => e.Id);  });
         b.Entity<SlackEvents>(e => { e.ToTable("SlackEvents"); e.HasKey(e => e.Id);  });
+        b.Entity<TenantSubscriptions>(e => { e.ToTable("TenantSubscriptions"); e.HasKey(e => e.Id);  });
+        b.Entity<TenantAddOns>(e => { e.ToTable("TenantAddOns"); e.HasKey(e => e.Id);  });
+        b.Entity<BillingInvoices>(e => { e.ToTable("BillingInvoices"); e.HasKey(e => e.Id);  });
+        b.Entity<BillingEvents>(e => { e.ToTable("BillingEvents"); e.HasKey(e => e.Id);  });
 
         // Foreign keys (from REFERENCES): let EF order dependent inserts and deletes
         b.Entity<Users>().HasOne<Tenants>().WithMany().HasForeignKey(e => e.TenantId).HasPrincipalKey(p => p.Id).OnDelete(DeleteBehavior.NoAction);
@@ -574,5 +578,17 @@ public static class ModelMap
         b.Entity<SlackEvents>().HasOne<SlackConnections>().WithMany().HasForeignKey(e => e.ConnectionId).HasPrincipalKey(p => p.Id).OnDelete(DeleteBehavior.NoAction);
         b.Entity<SlackEvents>().HasOne<Users>().WithMany().HasForeignKey(e => e.RunAsUserId).HasPrincipalKey(p => p.Id).OnDelete(DeleteBehavior.NoAction);
         b.Entity<SlackEvents>().HasOne<Tenants>().WithMany().HasForeignKey(e => e.TenantId).HasPrincipalKey(p => p.Id).OnDelete(DeleteBehavior.NoAction);
+        b.Entity<TenantSubscriptions>().HasOne<Users>().WithMany().HasForeignKey(e => e.CreatedByUserId).HasPrincipalKey(p => p.Id).OnDelete(DeleteBehavior.NoAction);
+        b.Entity<TenantSubscriptions>().HasOne<Users>().WithMany().HasForeignKey(e => e.LastChangedByUserId).HasPrincipalKey(p => p.Id).OnDelete(DeleteBehavior.NoAction);
+        b.Entity<TenantSubscriptions>().HasOne<Tenants>().WithMany().HasForeignKey(e => e.TenantId).HasPrincipalKey(p => p.Id).OnDelete(DeleteBehavior.NoAction);
+        b.Entity<TenantAddOns>().HasOne<TenantSubscriptions>().WithMany().HasForeignKey(e => e.SubscriptionId).HasPrincipalKey(p => p.Id).OnDelete(DeleteBehavior.NoAction);
+        b.Entity<TenantAddOns>().HasOne<Users>().WithMany().HasForeignKey(e => e.AddedByUserId).HasPrincipalKey(p => p.Id).OnDelete(DeleteBehavior.NoAction);
+        b.Entity<TenantAddOns>().HasOne<Users>().WithMany().HasForeignKey(e => e.LastChangedByUserId).HasPrincipalKey(p => p.Id).OnDelete(DeleteBehavior.NoAction);
+        b.Entity<TenantAddOns>().HasOne<Tenants>().WithMany().HasForeignKey(e => e.TenantId).HasPrincipalKey(p => p.Id).OnDelete(DeleteBehavior.NoAction);
+        b.Entity<BillingInvoices>().HasOne<TenantSubscriptions>().WithMany().HasForeignKey(e => e.SubscriptionId).HasPrincipalKey(p => p.Id).OnDelete(DeleteBehavior.NoAction);
+        b.Entity<BillingInvoices>().HasOne<Workspaces>().WithMany().HasForeignKey(e => e.TargetWorkspaceId).HasPrincipalKey(p => p.Id).OnDelete(DeleteBehavior.NoAction);
+        b.Entity<BillingInvoices>().HasOne<Tenants>().WithMany().HasForeignKey(e => e.TenantId).HasPrincipalKey(p => p.Id).OnDelete(DeleteBehavior.NoAction);
+        b.Entity<BillingEvents>().HasOne<TenantSubscriptions>().WithMany().HasForeignKey(e => e.SubscriptionId).HasPrincipalKey(p => p.Id).OnDelete(DeleteBehavior.NoAction);
+        b.Entity<BillingEvents>().HasOne<Tenants>().WithMany().HasForeignKey(e => e.TenantId).HasPrincipalKey(p => p.Id).OnDelete(DeleteBehavior.NoAction);
     }
 }

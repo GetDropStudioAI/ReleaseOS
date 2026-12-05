@@ -5,7 +5,7 @@ using ReleaseMgmt.Infrastructure.Persistence;
 
 namespace ReleaseMgmt.Infrastructure.Migrations
 {
-    /// <summary>Creates the 127 tables and 100 indexes, and the default tenant's and default workspace's rows, by executing db/schema.sql's DDL and INSERT verbatim
+    /// <summary>Creates the 135 tables and 110 indexes, and the default tenant's and default workspace's rows, by executing db/schema.sql's DDL and INSERT verbatim
     /// (the contract, CLAUDE.md rule 1). The EF model (ModelMap) is asserted against the result by SchemaContractTests. Forward-only.</summary>
     public partial class Schema : Migration
     {

@@ -13,6 +13,7 @@ import { ExecDigest } from '../execdigest/ExecDigest.tsx'
 import { ScheduledReports } from '../scheduledreports/ScheduledReports.tsx'
 import { ServiceNowWriteback } from '../servicenow/ServiceNowWriteback.tsx'
 import { GitHubApp } from '../github/GitHubApp.tsx'
+import { Slack } from '../slack/Slack.tsx'
 import { Sso } from '../sso/Sso.tsx'
 import { Jobs } from '../jobs/Jobs.tsx'
 import { Button, DataTable, EmptyState, ErrorState, LoadingState, MetricCard, NoPermissionState, Notice, PageHeading, Panel, StatusChip, TabPanel, Tabs, Time, TwoLine, type Column } from '../ui'
@@ -37,7 +38,7 @@ export function Integrations({ me }: { me: Me }) {
   return (
     <div className="os-page">
       <PageHeading trail={TRAIL} title="Integrations"
-        description="API tokens, signed webhooks, email delivery, the executive weekly digest, scheduled reports, ServiceNow change requests, the read-only GitHub App and your organisation’s single sign-on and provisioning for the systems that call ReleaseOS or listen to it, with the health of every delivery." />
+        description="API tokens, signed webhooks, email delivery, the executive weekly digest, scheduled reports, ServiceNow change requests, the read-only GitHub App, Slack announcements, status and approvals recorded through the same services, and your organisation’s single sign-on and provisioning for the systems that call ReleaseOS or listen to it, with the health of every delivery." />
       <div className="int-page">
         <Tabs label="Integrations sections" group="integrations" value={tab} onChange={t => setTab(t as TabId)} tabs={TABS} />
         <TabPanel id="overview" group="integrations">{tab === 'overview' && <Overview onGo={setTab} />}</TabPanel>
@@ -48,6 +49,7 @@ export function Integrations({ me }: { me: Me }) {
         <TabPanel id="scheduled" group="integrations">{tab === 'scheduled' && <ScheduledReports me={me} />}</TabPanel>
         <TabPanel id="servicenow" group="integrations">{tab === 'servicenow' && <ServiceNowWriteback me={me} />}</TabPanel>
         <TabPanel id="github" group="integrations">{tab === 'github' && <GitHubApp />}</TabPanel>
+        <TabPanel id="slack" group="integrations">{tab === 'slack' && <Slack />}</TabPanel>
         <TabPanel id="sso" group="integrations">{tab === 'sso' && <Sso />}</TabPanel>
         <TabPanel id="jobs" group="integrations">{tab === 'jobs' && <Jobs />}</TabPanel>
         <TabPanel id="docs" group="integrations">{tab === 'docs' && <DeveloperDocs />}</TabPanel>

@@ -1,0 +1,8 @@
+/* Slack tab of Integrations (REOS-173). Layout from mgmt.css and ui.css; tokens only (docs/ui/tokens.css). */
+.sl-metrics { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: var(--gap-md); }
+.sl-form { display: grid; grid-template-columns: repeat(auto-fit, minmax(14rem, 1fr)); gap: var(--gap-md); align-items: end; }
+.sl-form .wide { grid-column: 1 / -1; }
+.sl-actions { display: flex; flex-wrap: wrap; gap: var(--gap-md); align-items: flex-start; }
+.sl-text { min-height: 6em; }
+.sl-url { margin: 0; padding: var(--gap-md); border: var(--border-width) solid var(--color-border-subtle); border-radius: var(--radius-md); background: var(--color-bg-subtle); font-family: var(--font-mono); font-size: var(--type-mono-small); white-space: pre-wrap; word-break: break-all; }
+.sl-error { font-size: var(--type-small); }

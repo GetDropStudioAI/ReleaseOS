@@ -115,6 +115,7 @@ builder.Services.AddSingleton<ModuleService>();    // REOS-174 (D56, D57, D63) a
 builder.Services.AddSingleton<IModuleGate>(sp => sp.GetRequiredService<ModuleService>());
 builder.Services.AddAiPlatform(builder.Configuration);   // REOS-183 (D58): the one governed place every AI call goes through
 ReleaseMgmt.Infrastructure.Drafts.DraftServiceCollectionExtensions.AddReleaseDrafts(builder.Services);   // REOS-188: drafted release notes and stakeholder messages (uses the AI platform)
+ReleaseMgmt.Infrastructure.Runbooks.RunbookDraftServiceCollectionExtensions.AddRunbookDrafts(builder.Services);   // REOS-191: drafted runbook and rollback plans, apply, rehearsal tracking (uses the AI platform)
 builder.Services.AddReleaseRisk(builder.Configuration);   // REOS-187: the explainable release risk score and its AI explainer
 ReleaseMgmt.Infrastructure.Mcp.McpServiceCollectionExtensions.AddReadOnlyMcp(builder.Services);   // REOS-190: read-only tools, the MCP server and the natural-language query (AI module)
 builder.Services.AddSingleton(ChangeRiskConfig.From(builder.Configuration));   // REOS-176: Cab:Risk:* thresholds of the visible risk rules (Q-176)
@@ -293,7 +294,7 @@ api.MapGovernance();
 api.MapFreezes();
 api.MapCloseout();
 api.MapGet("/config", (IConfiguration c) => Results.Ok(new { displayTimeZone = c["Display:TimeZone"] ?? "America/Chicago" })).RequireAuthorization(Policies.Read);
-if (devTools) { api.MapDev(); api.MapReleaseDraftsDev(); }   // REOS-188: the dev draft seed
+if (devTools) { api.MapDev(); api.MapReleaseDraftsDev(); api.MapRunbookDraftsDev(); }   // REOS-188: the dev draft seed
 api.MapSession();
 api.MapRunbook();
 api.MapPlanStructure();   // REOS-81
@@ -311,6 +312,7 @@ api.MapAi();   // REOS-183
 api.MapRuntimeSettings();   // REOS-212: PDF licence and AI credentials from the app (Admin only)
 api.MapTenantSecrets();   // REOS-202: per-tenant key status, rotate, rewrap, sweep, shred and the access log (Admin only)
 api.MapReleaseDrafts();   // REOS-188: behind RequireModule("ai")
+api.MapRunbookDrafts();   // REOS-191: behind RequireModule("ai"); the rehearsal-status read is not (it reads run rows only)
 api.MapAiRisk();   // REOS-187: the explainable release risk score, behind RequireModule("ai")
 api.MapAiQuery();   // REOS-190: the natural-language query over the read-only tools, behind RequireModule("ai")
 api.MapAiSummary();   // REOS-189: the readiness and gate-evidence summary, behind RequireModule("ai")

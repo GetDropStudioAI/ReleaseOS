@@ -36,6 +36,8 @@ public sealed class RunService(IDbContextFactory<ReleaseDbContext> dbf, TimeProv
                     return ServiceResult<RunbookRuns>.Fail(new GuardFailure(Guards.LiveRequiresExecuting, $"A live run needs the train to be Executing (it is {train.CurrentStatus})"));
                 if (await db.Set<RunbookRuns>().AnyAsync(r => r.ReleaseTrainId == trainId && r.Mode == "Live" && r.EndedAt == null, ct))
                     return ServiceResult<RunbookRuns>.Fail(new GuardFailure(Guards.LiveRunOpen, "This train already has an open live run; end it first"));
+                // REOS-191: a runbook that came from an AI draft needs its accepting person and a completed rehearsal first (read-only; the module being off does not lift it).
+                if (await Runbooks.RunbookReviewGate.CheckLiveAsync(db, trainId, ct) is { } unreviewed) return ServiceResult<RunbookRuns>.Fail(unreviewed);
             }
             var steps = await db.Set<RunbookSteps>().Where(s => s.ReleaseTrainId == trainId).ToListAsync(ct);
             if (steps.Count == 0) return ServiceResult<RunbookRuns>.Fail(new GuardFailure(Guards.InvalidRun, "The runbook has no steps to run. Add steps in the release's Runbook panel (the Plan view), or create the release from a template that has them, then start the run again"));

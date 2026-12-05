@@ -16,7 +16,7 @@ export interface DraftView {
 export interface DraftSummary { id: string; feature: string; featureName: string; model: string | null; outcome: string; decision: string; requestedBy: DraftPerson | null; requestedAt: string; decidedBy: DraftPerson | null; decidedAt: string | null }
 export interface MessageTemplate { id: string; audience: string; subjectLine: string; markdownBody: string; templateType: string; version: number; dispatched: boolean }
 
-export const KINDS = [{ value: 'release-notes', label: 'Release notes' }, { value: 'comms', label: 'Stakeholder message' }]
+export const KINDS = [{ value: 'release-notes', label: 'Release notes' }, { value: 'comms', label: 'Stakeholder message' }, { value: 'runbook', label: 'Runbook and rollback plan' }]
 export const kindWord = (k: string): string => (k === 'comms' ? 'Stakeholder message' : 'Release notes')
 
 /** Every flag is a sentence in words, never colour alone. */

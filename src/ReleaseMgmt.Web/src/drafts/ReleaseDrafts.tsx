@@ -8,6 +8,7 @@ import { Button, ConfirmDialog, ConflictNotice, DataTable, EmptyState, ErrorStat
 import { Field, Problem, SelectInput } from '../mgmt/forms.tsx'
 import '../mgmt/mgmt.css'
 import './drafts.css'
+import { RunbookDrafts } from '../runbooks/RunbookDrafts.tsx'
 import { createDraft, decideDraft, getDraft, getTemplate, listDrafts, listTemplates, saveTemplate } from './draftsApi.ts'
 import { KINDS, canAskForDraft, canDecideDraft, decisionTone, decisionWord, flagWord, keyText, kindWord, reviewSummary, type DraftSentence, type DraftSource, type DraftSummary, type DraftView, type MessageTemplate } from './draftsLogic.ts'
 
@@ -31,7 +32,7 @@ export function ReleaseDraftsPage({ me, trainId }: { me: Me; trainId?: string | 
 
   const loadTrains = useCallback(() => { getStream().then(r => { setTrains(r); setError(null); setTrain(t => t || r[0]?.id || '') }).catch(e => setError(errMsg(e, 'Could not load the releases.'))) }, [])
   useEffect(() => { loadTrains() }, [loadTrains])
-  const reload = useCallback(() => { if (train) listDrafts(train).then(setDrafts).catch(e => setError(errMsg(e, 'Could not load the drafts.'))); else setDrafts([]) }, [train])
+  const reload = useCallback(() => { if (train && kind !== 'runbook') listDrafts(train).then(setDrafts).catch(e => setError(errMsg(e, 'Could not load the drafts.'))); else setDrafts([]) }, [train, kind])
   useEffect(() => { setDrafts(null); reload() }, [reload])
   useEffect(() => {
     setTemplate(''); setTemplates([])
@@ -55,11 +56,15 @@ export function ReleaseDraftsPage({ me, trainId }: { me: Me; trainId?: string | 
     <div className="os-page">
       {heading}
       <div className="mg-stack">
-        <Panel title="New draft" subtitle="Reads the release's gates, runs, blockers and known issues; links carry the ticket key only">
+        {kind === 'runbook' && <Panel title="Choose a release" subtitle="A runbook and rollback plan is drafted for one release"><div className="dr-form">
+          <Field label="Release"><SelectInput value={train} onChange={e => { setTrain(e.target.value); setOpenId(null) }} options={trains.map(t => ({ value: t.id, label: t.title }))} /></Field>
+          <Field label="Draft"><SelectInput value={kind} onChange={e => { setKind(e.target.value); setOpenId(null) }} options={KINDS} /></Field></div></Panel>}
+        {kind === 'runbook' && <RunbookDrafts me={me} trainId={train} canAsk={canAsk} />}
+        {kind !== 'runbook' && <Panel title="New draft" subtitle="Reads the release's gates, runs, blockers and known issues; links carry the ticket key only">
           {!canAsk && <Notice tone="neutral" title="You can read drafts but not ask for one">Release Train Engineers and Release Managers ask for drafts. You can open any draft below.</Notice>}
           <div className="dr-form">
             <Field label="Release"><SelectInput value={train} onChange={e => { setTrain(e.target.value); setOpenId(null) }} options={trains.map(t => ({ value: t.id, label: t.title }))} /></Field>
-            <Field label="Draft"><SelectInput value={kind} onChange={e => setKind(e.target.value)} options={KINDS} /></Field>
+            <Field label="Draft"><SelectInput value={kind} onChange={e => { setKind(e.target.value); setOpenId(null) }} options={KINDS} /></Field>
             {kind === 'comms' && (
               <Field label="Message template" hint="Gives the audience and tone; the draft states its facts itself, each with its source.">
                 <SelectInput value={template} onChange={e => setTemplate(e.target.value)} disabled={templates.length === 0}
@@ -71,14 +76,14 @@ export function ReleaseDraftsPage({ me, trainId }: { me: Me; trainId?: string | 
           <div className="mg-actions">
             <Button variant="primary" disabled={!canAsk || !!pending || !train || (kind === 'comms' && !template)} onClick={ask}>Draft with AI</Button>
           </div>
-        </Panel>
-        <Panel title="Drafts for this release" subtitle="Newest first. The audit trail keeps every draft and every edit.">
+        </Panel>}
+        {kind !== 'runbook' && <Panel title="Drafts for this release" subtitle="Newest first. The audit trail keeps every draft and every edit.">
           {drafts === null ? <LoadingState what="the drafts" />
             : drafts.length === 0 ? <EmptyState title="No draft yet">Ask for one above.</EmptyState>
             : <ScrollRegion label="Drafts"><DataTable<DraftSummary> caption="Drafts" rows={drafts} rowKey={d => d.id} columns={columns} selectedKey={openId} onSelect={d => setOpenId(d.id)} /></ScrollRegion>}
-        </Panel>
+        </Panel>}
       </div>
-      {openId && <DraftPanel id={openId} me={me} onClose={() => setOpenId(null)} onChanged={reload} />}
+      {openId && kind !== 'runbook' && <DraftPanel id={openId} me={me} onClose={() => setOpenId(null)} onChanged={reload} />}
     </div>
   )
 }

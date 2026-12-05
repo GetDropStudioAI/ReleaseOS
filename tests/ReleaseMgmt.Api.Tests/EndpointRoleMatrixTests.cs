@@ -53,7 +53,7 @@ public class EndpointRoleMatrixTests
     // Endpoints mapped only when the host environment is Development.
     private static readonly HashSet<string> DevOnly =
     [
-        "POST /auth/dev-login", "POST /api/v1/dev/live-drill", "POST /api/v1/dev/ai/draft", "POST /api/v1/dev/drafts/seed", "POST /api/v1/dev/sync/connector", "POST /api/v1/dev/sync/raise", "POST /api/v1/dev/sync/reset",
+        "POST /auth/dev-login", "POST /api/v1/dev/live-drill", "POST /api/v1/dev/ai/draft", "POST /api/v1/dev/drafts/seed", "POST /api/v1/dev/runbook-drafts/seed", "POST /api/v1/dev/sync/connector", "POST /api/v1/dev/sync/raise", "POST /api/v1/dev/sync/reset",
     ];
 
     private static readonly Dictionary<string, string> Matrix = Parse("""
@@ -584,6 +584,13 @@ public class EndpointRoleMatrixTests
         GET /api/v1/drafts/{id}                                  Read
         POST /api/v1/drafts/{id}:decide                          Read
         POST /api/v1/dev/drafts/seed                             Read
+        GET /api/v1/trains/{id}/runbook/rehearsal                Read
+        POST /api/v1/runbook-drafts                              Plan
+        GET /api/v1/runbook-drafts                               Read
+        GET /api/v1/runbook-drafts/{id}                          Read
+        POST /api/v1/runbook-drafts/{id}:decide                  Read
+        POST /api/v1/runbook-drafts/{id}:apply                   Plan
+        POST /api/v1/dev/runbook-drafts/seed                     Read
         GET /api/v1/leadership                                   Read
         POST /api/v1/leadership                                  Admin
         POST /api/v1/leadership/{**rest}                         Admin

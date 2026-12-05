@@ -134,6 +134,8 @@ public static class ModelMap
         b.Entity<SecretAccessLog>(e => { e.ToTable("SecretAccessLog"); e.HasKey(e => e.Id);  });
         b.Entity<Jobs>(e => { e.ToTable("Jobs"); e.HasKey(e => e.Id);  });
         b.Entity<JobSchedules>(e => { e.ToTable("JobSchedules"); e.HasKey(e => e.Id);  });
+        b.Entity<Microsoft365Settings>(e => { e.ToTable("Microsoft365Settings"); e.HasKey(e => e.WorkspaceId);  });
+        b.Entity<Microsoft365Items>(e => { e.ToTable("Microsoft365Items"); e.HasKey(e => e.Id);  });
 
         // Foreign keys (from REFERENCES): let EF order dependent inserts and deletes
         b.Entity<Users>().HasOne<Tenants>().WithMany().HasForeignKey(e => e.TenantId).HasPrincipalKey(p => p.Id).OnDelete(DeleteBehavior.NoAction);
@@ -538,5 +540,16 @@ public static class ModelMap
         b.Entity<Jobs>().HasOne<Users>().WithMany().HasForeignKey(e => e.LastChangedByUserId).HasPrincipalKey(p => p.Id).OnDelete(DeleteBehavior.NoAction);
         b.Entity<Jobs>().HasOne<Tenants>().WithMany().HasForeignKey(e => e.TenantId).HasPrincipalKey(p => p.Id).OnDelete(DeleteBehavior.NoAction);
         b.Entity<JobSchedules>().HasOne<Tenants>().WithMany().HasForeignKey(e => e.TenantId).HasPrincipalKey(p => p.Id).OnDelete(DeleteBehavior.NoAction);
+        b.Entity<Microsoft365Settings>().HasOne<Workspaces>().WithMany().HasForeignKey(e => e.WorkspaceId).HasPrincipalKey(p => p.Id).OnDelete(DeleteBehavior.NoAction);
+        b.Entity<Microsoft365Settings>().HasOne<Users>().WithMany().HasForeignKey(e => e.ConsentedByUserId).HasPrincipalKey(p => p.Id).OnDelete(DeleteBehavior.NoAction);
+        b.Entity<Microsoft365Settings>().HasOne<Users>().WithMany().HasForeignKey(e => e.EnabledByUserId).HasPrincipalKey(p => p.Id).OnDelete(DeleteBehavior.NoAction);
+        b.Entity<Microsoft365Settings>().HasOne<Users>().WithMany().HasForeignKey(e => e.LastChangedByUserId).HasPrincipalKey(p => p.Id).OnDelete(DeleteBehavior.NoAction);
+        b.Entity<Microsoft365Settings>().HasOne<Tenants>().WithMany().HasForeignKey(e => e.TenantId).HasPrincipalKey(p => p.Id).OnDelete(DeleteBehavior.NoAction);
+        b.Entity<Microsoft365Items>().HasOne<Workspaces>().WithMany().HasForeignKey(e => e.WorkspaceId).HasPrincipalKey(p => p.Id).OnDelete(DeleteBehavior.NoAction);
+        b.Entity<Microsoft365Items>().HasOne<ReleaseTrains>().WithMany().HasForeignKey(e => e.ReleaseTrainId).HasPrincipalKey(p => p.Id).OnDelete(DeleteBehavior.NoAction);
+        b.Entity<Microsoft365Items>().HasOne<Users>().WithMany().HasForeignKey(e => e.RequestedByUserId).HasPrincipalKey(p => p.Id).OnDelete(DeleteBehavior.NoAction);
+        b.Entity<Microsoft365Items>().HasOne<Users>().WithMany().HasForeignKey(e => e.ApprovedByUserId).HasPrincipalKey(p => p.Id).OnDelete(DeleteBehavior.NoAction);
+        b.Entity<Microsoft365Items>().HasOne<Users>().WithMany().HasForeignKey(e => e.LastChangedByUserId).HasPrincipalKey(p => p.Id).OnDelete(DeleteBehavior.NoAction);
+        b.Entity<Microsoft365Items>().HasOne<Tenants>().WithMany().HasForeignKey(e => e.TenantId).HasPrincipalKey(p => p.Id).OnDelete(DeleteBehavior.NoAction);
     }
 }

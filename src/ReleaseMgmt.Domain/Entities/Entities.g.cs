@@ -1971,3 +1971,58 @@ public class JobSchedules
     public int Version { get; set; } = 1;
     public string TenantId { get; set; } = "default";
 }
+
+public class Microsoft365Settings
+{
+    public string WorkspaceId { get; set; } = "";
+    public bool WriteEnabled { get; set; } = false;
+    public bool RequireApproval { get; set; } = true;
+    public bool OutlookEnabled { get; set; } = false;
+    public bool TeamsEnabled { get; set; } = false;
+    public string? EntraTenantId { get; set; }
+    public string? ClientId { get; set; }
+    public string? CalendarId { get; set; }
+    public string? CalendarLabel { get; set; }
+    public string? TeamId { get; set; }
+    public string? ChannelId { get; set; }
+    public string? ChannelLabel { get; set; }
+    public string ConsentStatus { get; set; } = "NotConnected";
+    public DateTime? ConsentedAt { get; set; }
+    public string? ConsentedByUserId { get; set; }
+    public DateTime? EnabledAt { get; set; }
+    public string? EnabledByUserId { get; set; }
+    public string? LastChangedByUserId { get; set; }
+    public DateTime? LastChangedAt { get; set; }
+    public int Version { get; set; } = 1;
+    public string TenantId { get; set; } = "default";
+}
+
+public class Microsoft365Items
+{
+    public string Id { get; set; } = Ids.New();
+    public string WorkspaceId { get; set; } = "default";
+    public string Target { get; set; } = "";
+    public string SubjectType { get; set; } = "";
+    public string SubjectId { get; set; } = "";
+    public string? ReleaseTrainId { get; set; }
+    public string? RequestedByUserId { get; set; }
+    public string Operation { get; set; } = "";
+    public string? ExternalId { get; set; }
+    public string CorrelationKey { get; set; } = "";
+    public string DesiredValue { get; set; } = "";
+    public string DesiredHash { get; set; } = "";
+    public string? AppliedHash { get; set; }
+    public string Status { get; set; } = "";
+    public string? ApprovedByUserId { get; set; }
+    public DateTime? ApprovedAt { get; set; }
+    public int AttemptCount { get; set; } = 0;
+    public DateTime? NextAttemptAt { get; set; }
+    public string? LastError { get; set; }
+    public DateTime CreatedAt { get; set; }
+    public DateTime? AppliedAt { get; set; }
+    public DateTime? ClosedAt { get; set; }
+    public string? LastChangedByUserId { get; set; }
+    public DateTime? LastChangedAt { get; set; }
+    public int Version { get; set; } = 1;
+    public string TenantId { get; set; } = "default";
+}

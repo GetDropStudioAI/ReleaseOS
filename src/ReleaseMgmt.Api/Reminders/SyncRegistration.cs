@@ -5,6 +5,7 @@ using Microsoft.Extensions.DependencyInjection.Extensions;
 using ReleaseMgmt.Domain.Sync;
 using ReleaseMgmt.Infrastructure.Comms;
 using ReleaseMgmt.Infrastructure.GitHub;
+using ReleaseMgmt.Infrastructure.Microsoft365;
 using ReleaseMgmt.Infrastructure.Reminders;
 using ReleaseMgmt.Infrastructure.Secrets;
 using ReleaseMgmt.Infrastructure.Sync;
@@ -70,6 +71,17 @@ public static class SyncRegistration
             sp.GetRequiredService<IHostEnvironment>(), sp.GetRequiredService<IConfiguration>(), sp.GetRequiredService<OutboundAddressPolicy>().IsBlocked));
         services.AddSingleton<ServiceNowWritebackService>();
         services.AddHostedService<ServiceNowWritebackWorker>();
+        // REOS-172 (D61): Microsoft 365 write-back (Outlook calendar events and Teams posts), opt-in with approval by default, delegated Entra permissions, secrets in the per-tenant store. The pass runs in the
+        // in-process worker, or on the durable queue with Jobs:Queue:Microsoft365 (the worker then does not start).
+        services.AddSingleton<Microsoft365OAuth>();
+        services.AddSingleton<IGraphClientFactory, GraphClientFactory>();
+        services.AddSingleton<Microsoft365Planner>();
+        services.AddSingleton<Microsoft365Service>();
+        services.AddSingleton<Microsoft365Pass>();
+        services.AddSingleton<Microsoft365PassHandler>();
+        services.AddSingleton<ReleaseMgmt.Infrastructure.JobQueue.IJobHandler>(sp => sp.GetRequiredService<Microsoft365PassHandler>());
+        services.AddSingleton<ReleaseMgmt.Infrastructure.JobQueue.IJobScheduleSource>(sp => sp.GetRequiredService<Microsoft365PassHandler>());
+        services.AddHostedService<Microsoft365Worker>();
         // REOS-170 (D61): the GitHub App, read-only. The REST client uses the same SSRF-guarded HTTP client as the connectors; its host (api.github.com by default) is on its own list, GitHub:AllowedHosts.
         var gh = GitHubOptions.From(config);
         if (ConnectorUrlPolicy.Validate(gh.ApiBase.ToString(), isDevelopment, options.AllowPrivateTargets, gh.AllowedHosts, null, new UrlLabels("GitHub:ApiBaseUrl", "https://api.github.com", "GitHub:AllowedHosts", "Sync:AllowPrivateTargets")) is { } ghProblem)

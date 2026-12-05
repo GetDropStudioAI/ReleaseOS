@@ -40,7 +40,7 @@ public sealed record JobOptions(
             limits[kv.Key] = n;
         }
         return new JobOptions(
-            c.GetValue<bool?>("Jobs:Worker:Enabled") ?? (c.GetValue("Jobs:Queue:Email", false) || c.GetValue("Jobs:Queue:Exports", false)), TimeSpan.FromSeconds(Int("Jobs:PollSeconds", 2, 1, 3600)), TimeSpan.FromSeconds(lease), TimeSpan.FromSeconds(Math.Max(1, lease / 3)),
+            c.GetValue<bool?>("Jobs:Worker:Enabled") ?? (c.GetValue("Jobs:Queue:Email", false) || c.GetValue("Jobs:Queue:Exports", false) || c.GetValue("Jobs:Queue:Microsoft365", false)), TimeSpan.FromSeconds(Int("Jobs:PollSeconds", 2, 1, 3600)), TimeSpan.FromSeconds(lease), TimeSpan.FromSeconds(Math.Max(1, lease / 3)),
             Int("Jobs:MaxAttempts", 5, 1, 50), TimeSpan.FromSeconds(Int("Jobs:BackoffSeconds", 10, 1, 3600)), TimeSpan.FromSeconds(Int("Jobs:BackoffMaxSeconds", 3600, 1, 86400)),
             Int("Jobs:MaxConcurrentPerHost", 4, 1, 64), Int("Jobs:PerTenantMax", 2, 1, 64), Int("Jobs:DefaultTypeConcurrency", 1, 1, 100), limits,
             Int("Jobs:ClaimWindow", 500, 10, 5000), Int("Jobs:RetentionDays", 14, 1, 3650), TimeSpan.FromSeconds(Int("Jobs:ShutdownSeconds", 30, 1, 600)),

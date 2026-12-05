@@ -1,0 +1,11 @@
+/* Microsoft 365 write-back (REOS-172). Layout from mgmt.css and ui.css; tokens only (docs/ui/tokens.css). */
+.m3-page { display: flex; flex-direction: column; gap: var(--gap-lg); }
+.m3-metrics { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: var(--gap-md); }
+.m3-form { display: grid; grid-template-columns: repeat(auto-fit, minmax(16rem, 1fr)); gap: var(--gap-md); align-items: end; }
+.m3-inline { display: flex; flex-wrap: wrap; align-items: end; gap: var(--gap-md); }
+.m3-inline .mg-field { flex: 1 1 14rem; }
+.m3-actions { display: flex; flex-wrap: wrap; gap: var(--gap-md); align-items: flex-start; }
+.m3-note { color: var(--color-text-secondary); font-size: var(--type-small); }
+.m3-scopes { margin: 0; padding-left: var(--gap-lg); display: flex; flex-direction: column; gap: var(--gap-sm); }
+.m3-scopes code { font-family: var(--font-mono); font-size: var(--type-mono-small); }
+.m3-textarea { min-height: 6rem; resize: vertical; font: inherit; }

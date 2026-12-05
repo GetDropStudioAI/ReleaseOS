@@ -24,7 +24,8 @@ public sealed class DataProtectionCredentialStore(IDataProtectionProvider provid
 
     private static string? Workspace => WorkspaceScope.Current is { } ws && ws != WorkspaceIds.Default ? ws : null;
 
-    public static bool IsKnownSource(string source) => ExternalKeys.Sources.Contains(source) || source == ExternalKeys.JiraWriteSlot || source == ExternalKeys.ServiceNowWriteSlot;
+    public static bool IsKnownSource(string source) => ExternalKeys.Sources.Contains(source) || source == ExternalKeys.JiraWriteSlot || source == ExternalKeys.ServiceNowWriteSlot
+        || source == ExternalKeys.Microsoft365ClientSlot || source == ExternalKeys.Microsoft365TokenSlot;
 
     /// <summary>The name in the AAD and the access log: <c>connector:Jira</c>, or <c>ws:{id}:connector:Jira</c> outside the default workspace. Never a value.</summary>
     public static string SecretName(string source, string? workspace) => workspace is { } ws && ws != WorkspaceIds.Default ? $"ws:{ws}:connector:{source}" : $"connector:{source}";

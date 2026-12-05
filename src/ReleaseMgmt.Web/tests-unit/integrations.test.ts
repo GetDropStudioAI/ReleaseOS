@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import { readFileSync } from 'node:fs'
-import { DOCS, EXPIRING_DAYS, OPENAPI_PATH, TABS, byHealth, healthDetail, overallHealth, quickstart, subscriptionHealth, tokenSummary, webhookSummary } from '../src/integrations/integrationsLogic.ts'
+import { DOCS, EXPIRING_DAYS, initialTab, OPENAPI_PATH, TABS, byHealth, healthDetail, overallHealth, quickstart, subscriptionHealth, tokenSummary, webhookSummary } from '../src/integrations/integrationsLogic.ts'
 import type { ApiToken } from '../src/tokens/tokensLogic.ts'
 import type { Subscription } from '../src/webhooks/webhooksLogic.ts'
 
@@ -61,11 +61,18 @@ test('the quickstart reads the token from the environment and never has a secret
   assert.doesNotMatch(q, /rt_[A-Za-z0-9_-]{20,}/)
 })
 
-test('the tabs are the ten sections in order, and every document the page points at exists in the repository', () => {
-  assert.deepEqual(TABS.map(t => t.id), ['overview', 'tokens', 'webhooks', 'email', 'digest', 'scheduled', 'servicenow', 'github', 'sso', 'jobs', 'docs'])
+test('the tabs are the twelve sections in order, and every document the page points at exists in the repository', () => {
+  assert.deepEqual(TABS.map(t => t.id), ['overview', 'tokens', 'webhooks', 'email', 'digest', 'scheduled', 'servicenow', 'github', 'microsoft365', 'sso', 'jobs', 'docs'])
   for (const d of DOCS) {
     const url = new URL(`../../../${d.path}`, import.meta.url)
     assert.doesNotThrow(() => readFileSync(d.path.endsWith('/') ? new URL(`${url.href}Verify.cs`) : url), d.path)
   }
   assert.equal(OPENAPI_PATH, '/api/public/v1/openapi.json')
+})
+
+test('Microsoft sends the administrator back to /integrations with a code, and the page opens on the Microsoft 365 tab to finish the connection', () => {
+  assert.equal(initialTab('?code=abc&state=xyz'), 'microsoft365')
+  assert.equal(initialTab('?error=access_denied&state=xyz'), 'microsoft365')
+  assert.equal(initialTab(''), 'overview')
+  assert.equal(initialTab('?code=abc'), 'overview')   // a code without its state is not the consent's return
 })

@@ -10,6 +10,8 @@ public static class ModuleKeys
 {
     public const string Cab = "cab";
     public const string Ai = "ai";
+    /// <summary>REOS-206: the tenant's own observability screen (SLOs, error budget, integration quota) and its API.</summary>
+    public const string Observability = "observability";
 }
 
 public static class ModuleCatalog
@@ -21,6 +23,8 @@ public static class ModuleCatalog
             ["A Change advisory board entry appears in the navigation for everyone in this workspace", "The CAB endpoints start answering (until then they answer 404)", "Live updates for CAB records are sent to this workspace"]),
         new(ModuleKeys.Ai, "AI module", "Advisory AI assistance. It only suggests; it never approves or changes a status, and every use is audited (D58).",
             ["An AI assistant entry appears in the navigation for everyone in this workspace", "The AI endpoints start answering (until then they answer 404)", "Each AI-assisted action is recorded in the audit history with the model, its inputs and the human decision"]),
+        new(ModuleKeys.Observability, "Observability module", "Your tenant's own health: availability and latency against the service targets, the error budget left, integration quota used today and the alerts raised for it. Counts only; no customer content.",
+            ["An Observability entry appears in the navigation for administrators of this workspace", "The observability endpoints start answering (until then they answer 404)", "Alerts are raised and kept whether or not the module is on"]),
     ];
 
     public static ModuleDefinition? Find(string? key) => All.FirstOrDefault(m => string.Equals(m.Key, key, StringComparison.Ordinal));

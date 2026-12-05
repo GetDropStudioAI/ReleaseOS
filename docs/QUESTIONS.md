@@ -2732,3 +2732,44 @@ Built to: `ApiCallContext` gained a Slack identity next to the API token; `Audit
 - **A Slack source in Sync health** (Q-173e); the alerts show under Notifications and Webhook.
 - **The Postgres claim of the queue and a measured rate test** against real Slack limits (a human item with the trial).
 <!-- <<< REOS-173 <<< -->
+
+<!-- >>> REOS-206 (per-tenant observability, no schema): one block >>> -->
+## Q-206 · REOS-206 · Per-tenant observability, SLOs and a status page
+**Built to the following; say if wrong.** No schema change (upgrades 034 and 035 belong to other stories). Design: `docs/OBSERVABILITY.md`.
+
+### Q-206a: the SLO targets are provisional
+Built to: availability **99.5%** (requests not failing with a 5xx), latency **95% within 500 ms**, a **24-hour** window, alerts at a burn rate of **6** over **15 minutes** with at least **20** requests, noisy neighbour at **50%** of the host's requests (at least 200, two tenants), an integration quota of **10 000** calls a day (warn at 80%). Each is a named key under `Observability:` (`docs/OBSERVABILITY.md`). The story says these are the owner's decisions; nothing is published as a commitment, and the public page shows the targets only as provisional percentages. Say if wrong; change the keys, no code.
+
+### Q-206b: counters live in memory
+Built to: per-tenant counters in memory (one bucket a minute), emptied by a restart, with a window of at most 7 days (`Slo:WindowMinutes` up to 10080). A real 30-day SLO, a history that survives restarts and a trend need a table, which this session may not add. **Needs a decision and a schema upgrade:** `TenantMetricRollups(TenantId, Minute, Requests, Errors, Slow, Hist…)` written by the worker, read at start-up. Built nothing for it.
+
+### Q-206c: SyncAlerts has no SLO kind
+The CHECK on `SyncAlerts.Kind` has no value for a burning budget, noisy neighbour or quota. Built to: source `Telemetry`; budget burns use kind `Mismatch` (observed against target), noisy neighbour and quota use `RateLimited`; the rule is in the message and the key (`obs:<tenant>:<rule>`). The screen shows "Budget burning" and "Capacity". A later upgrade could add `SloBurn`, `NoisyNeighbour` and `QuotaExceeded` kinds.
+
+### Q-206d: who is the operator
+Built to: an administrator (RTE or Release Manager) of the **`default` tenant** is the host's operator: they see every tenant's SLO row, the noisy neighbours and the all-tenant report. Everyone else gets 404 for those. A self-hosted install has one tenant, `default`, so its administrators see their own numbers in both views. Say if the operator should be a separate role or a deployment key instead.
+
+### Q-206e: the module
+Built to: the tenant screen and its API are the **Observability module** (key `observability`, off by default like CAB and AI, enabled by a button and a confirmation dialog), because the story asks for "module off = screen absent and API 404". Counters and alerts run whether or not the module is on (rule 8). The public status page and `/status.json` are not behind it. Say if observability should be core (always on) instead of an add-on; that is a one-line change (drop the catalog entry and the `RequireModule`).
+
+### Q-206f: the alert goes to the tenant's oldest active workspace
+Built to: `SyncAlerts` rows belong to a workspace, so a tenant-level alert is written in the tenant's **oldest active workspace**. Its planners are notified and only that workspace is pushed to. A tenant with several workspaces sees it in one. Say if every workspace should get a copy.
+
+### Q-206g: Development EF command log level (housekeeping, done)
+`Microsoft.EntityFrameworkCore.Database.Command` is **Warning** in `appsettings.Development.json` (both `Logging:LogLevel` and the Serilog override, which is what the host reads). Before: every SQL command was an Information line, which made end-to-end logs very large (`docs/HANDOFF.md`, item 6). Production keeps its levels. The story said "if the owner agrees": built to yes; revert the one file if not.
+
+### Q-206h: the file log format changed
+Built to: `<time> [LVL] <message> [tenant=<TenantId>]` (was Serilog's default, `<time> [LVL] <message>`). The slot is at the end so the start of a line is unchanged (a test and any script that matches `[WRN] text` still work); a script that parses the end of a line needs to allow for it.
+
+### Q-206i: what the log scan does and does not prove
+It seeds canary content and a real token, exercises the API and scans the host's log. It cannot prove a path that no test exercises; it will catch a new leak only in a path the scan drives. Content can still reach a log through an exception message (the scan includes handled and refused errors).
+
+### Not done (REOS-206)
+- **A persisted history and a 30-day window** (Q-206b).
+- **An OpenTelemetry exporter.** The meter `ReleaseMgmt` and the `tenant.id` trace tag are emitted; no exporter or collector is configured or deployed.
+- **Integration calls from every integration.** Counted: Jira and ServiceNow polling, outbound webhooks, deployment control, the AI provider. Not counted: Jira and ServiceNow write-back, Slack, Microsoft 365, email, GitHub.
+- **Key-authenticated requests** (ingest keys, API tokens, calendar feeds) have no signed-in person, so their requests count as `unattributed` and the public API is not counted at all.
+- **Per-tenant dashboards in a charting tool** and a trend chart; the screen shows the current window as numbers, words and a progress bar.
+- **A published SLO or status commitment.** The public page is built; publishing it on a domain, subscriptions to incidents and a manual incident notice are not.
+- **Postgres.** Nothing here depends on the engine, but it was only run on SQLite.
+<!-- <<< REOS-206 <<< -->

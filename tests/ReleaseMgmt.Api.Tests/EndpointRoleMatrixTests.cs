@@ -181,6 +181,7 @@ public class EndpointRoleMatrixTests
         GET /api/v1/workspaces                                   Read
         GET /auth/config                                         Anonymous
         GET /healthz                                             Anonymous
+        GET /status.json                                         Anonymous
         PATCH /api/v1/gates/{id}                                 Plan
         PATCH /api/v1/pir-actions/{id}                           Closeout
         PATCH /api/v1/products/{id}                              Plan
@@ -318,6 +319,9 @@ public class EndpointRoleMatrixTests
         PATCH /api/v1/workspace/members/{userId}                 Admin
         GET /api/v1/clients                                      Read
         GET /api/v1/modules                                      Read
+        GET /api/v1/observability/tenant                         Admin
+        GET /api/v1/observability/slo-report                     Admin
+        GET /api/v1/observability/operator                       Admin
         POST /api/v1/modules/{key}:enable                        Admin
         POST /api/v1/modules/{key}:disable                       Admin
         GET /api/v1/ai/status                                    Admin

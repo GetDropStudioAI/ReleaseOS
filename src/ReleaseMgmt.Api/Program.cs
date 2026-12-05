@@ -10,6 +10,7 @@ using ReleaseMgmt.Api.Sso;
 using ReleaseMgmt.Api.Control;
 using ReleaseMgmt.Api.Endpoints;
 using ReleaseMgmt.Api.Exports;
+using ReleaseMgmt.Api.Observability;
 using ReleaseMgmt.Api.Reminders;
 using ReleaseMgmt.Api.Settings;
 using ReleaseMgmt.Infrastructure.Services;
@@ -49,8 +50,9 @@ var builder = WebApplication.CreateBuilder(args);
 builder.Host.UseSerilog((ctx, cfg) => cfg
     .ReadFrom.Configuration(ctx.Configuration)
     .Enrich.With<IcsTokenRedactor>()   // SEC-B10: feed tokens never reach a sink, whatever the levels or the format
+    .Enrich.With<ReleaseMgmt.Api.Observability.TenantLogEnricher>()   // REOS-206: TenantId on every event
     .Enrich.With<LogSanitizer>()   // security review SEC-D5: one event is one line, whatever a logged value holds
-    .WriteTo.File(ctx.Configuration["Logging:File"] ?? "logs/releasemgmt-.log", rollingInterval: RollingInterval.Day),
+    .WriteTo.File(ctx.Configuration["Logging:File"] ?? "logs/releasemgmt-.log", outputTemplate: ReleaseMgmt.Api.Observability.TenantLogEnricher.OutputTemplate, rollingInterval: RollingInterval.Day),
     preserveStaticLogger: true);
 
 var config = builder.Configuration;
@@ -64,6 +66,11 @@ var connectionString = $"Data Source={dbPath}";
 builder.Services.AddSingleton(TimeProvider.System);
 builder.Services.AddReleaseMgmtDb(connectionString);
 builder.Services.AddSingleton<IAlertSink, LoggingAlertSink>();
+builder.Services.AddSingleton(ReleaseMgmt.Infrastructure.Observability.ObservabilityOptions.From(config));   // REOS-206: SLO targets and alert thresholds (provisional defaults, Q-206a); a bad value stops the host here
+builder.Services.AddSingleton<ReleaseMgmt.Infrastructure.Observability.TenantMetrics>();
+builder.Services.AddSingleton<ReleaseMgmt.Infrastructure.Observability.ObservabilityEvaluator>();
+builder.Services.AddSingleton<ReleaseMgmt.Api.Observability.StatusService>();
+builder.Services.AddHostedService<ReleaseMgmt.Api.Observability.ObservabilityWorker>();
 builder.Services.AddSignalR();
 builder.Services.AddSingleton<Microsoft.AspNetCore.SignalR.IUserIdProvider, ReleaseMgmt.Api.Realtime.UidUserIdProvider>();
 builder.Services.AddSingleton<IRealtimePublisher, ReleaseMgmt.Api.Realtime.SignalRPublisher>();   // services take it as an optional ctor argument
@@ -269,8 +276,10 @@ app.UseDefaultFiles();
 app.UseStaticFiles();
 app.UseAuthentication();
 app.UseMiddleware<WorkspaceResolution>();      // REOS-105: the current workspace, checked against membership; role claims become the workspace role
+app.UseMiddleware<ReleaseMgmt.Api.Observability.TenantTelemetryMiddleware>();   // REOS-206: per-tenant request counters, metrics and trace tag; inside the tenant WorkspaceResolution entered
 app.UseAuthorization();
 
+app.MapPublicStatus();   // REOS-206: GET /status.json, anonymous, no tenant or customer content
 app.MapGet("/healthz", [AllowAnonymous] (IDbContextFactory<ReleaseDbContext> dbf, BackupService backup,
     ReleaseMgmt.Infrastructure.Sync.SyncPollerService poller, ReleaseMgmt.Infrastructure.Sync.SyncWatchdogService watchdog, CancellationToken ct) =>
     Health.CheckAsync(dbf, backup, poller.Heartbeat, watchdog.Heartbeat, app.Logger, ct));   // REOS-69: real poller and watchdog state; 503 when one has stalled
@@ -289,6 +298,7 @@ api.MapGet("/me", (ClaimsPrincipal u) => new
     workspaceId = u.FindFirstValue(WorkspaceResolution.Claim),
     tenantId = u.FindFirstValue(WorkspaceResolution.TenantClaim),   // REOS-199: the signed-in person's own tenant
 }).RequireAuthorization(Policies.Read);
+api.MapObservability();   // REOS-206: per-tenant dashboards, SLO report (Observability module)
 api.MapLifecycle();
 api.MapTrainQueries();
 api.MapGovernance();

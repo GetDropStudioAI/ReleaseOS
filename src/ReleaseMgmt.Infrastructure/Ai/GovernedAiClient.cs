@@ -20,7 +20,7 @@ namespace ReleaseMgmt.Infrastructure.Ai;
 /// allowance cannot be reserved is not made (<see cref="AiOutcome.AuditFailed"/>): a call that is not on the books must not happen. A caller's cancellation gives the reservation back.
 /// </summary>
 public sealed class GovernedAiClient(IAiProvider provider, IAiKeyStore keys, IOptionsMonitor<AiOptions> options, IAiWorkspaceSettings workspaces, IModuleGate modules,
-    IAiUsageSink sink, IAiActionLog actions, TimeProvider time, ILogger<GovernedAiClient> log, IAiAllowance? allowance = null) : IAiClient
+    IAiUsageSink sink, IAiActionLog actions, TimeProvider time, ILogger<GovernedAiClient> log, IAiAllowance? allowance = null, Observability.TenantMetrics? usage = null) : IAiClient
 {
     private DateTime Now => time.GetUtcNow().UtcDateTime;
 
@@ -171,6 +171,7 @@ public sealed class GovernedAiClient(IAiProvider provider, IAiKeyStore keys, IOp
                 using var linked = CancellationTokenSource.CreateLinkedTokenSource(ct, timeout.Token);
                 try
                 {
+                    Observability.TenantMetrics.Used(usage, "ai");
                     var answer = await provider.CompleteAsync(p, linked.Token);
                     return await Completed(request, prep, answer, attempt, batch: false, metering);
                 }

@@ -42,6 +42,7 @@ public sealed class SyncPollerService : BackgroundService
     private readonly SyncOptions _o;
     private readonly IConfiguration _config;
     private readonly ILogger<SyncPollerService> _log;
+    private readonly Observability.TenantMetrics? _usage;   // REOS-206: integration calls per tenant
 
     private readonly SemaphoreSlim _running = new(1, 1);
     private readonly Dictionary<string, int> _throttled = [];            // consecutive 429 cycles per source (in memory: a restart starts counting again, Q-039d)
@@ -49,8 +50,9 @@ public sealed class SyncPollerService : BackgroundService
     private static string Throttle(string source) => $"{WorkspaceScope.Current}|{source}";   // REOS-105: each workspace's connector backs off on its own
 
     public SyncPollerService(IDbContextFactory<ReleaseDbContext> dbf, TimeProvider time, IConnectorFactory factory, SyncAlertWriter alerts, IAlertSink sink,
-        SyncCycleWriter writer, SyncOptions options, IConfiguration config, ILogger<SyncPollerService> log)
+        SyncCycleWriter writer, SyncOptions options, IConfiguration config, ILogger<SyncPollerService> log, Observability.TenantMetrics? usage = null)
     {
+        _usage = usage;
         _dbf = dbf; _time = time; _factory = factory; _alerts = alerts; _sink = sink; _writer = writer; _o = options; _config = config; _log = log;
         // REOS-69: stalled after 3 slow intervals without a finished pass (the watchdog's own rule for a connector); the first pass is due after the start delay.
         Heartbeat = new ServiceHeartbeat(time, options.Enabled, SyncIntervals.StallIntervals * options.Poll, options.StartDelay);
@@ -175,6 +177,7 @@ public sealed class SyncPollerService : BackgroundService
                 checkedCount++;
                 try
                 {
+                    Observability.TenantMetrics.Used(_usage, source);
                     var status = await connector.FetchStatusAsync(l.Key, ct);
                     var now = Now;
                     var findings = MismatchRules.Evaluate(new MismatchInput(source, l.Key, status, l.TrainStatus, l.Target, l.EndedAt, l.WStart, l.WEnd, now), _o.WindowTolerance);

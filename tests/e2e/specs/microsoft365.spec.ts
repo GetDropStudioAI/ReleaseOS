@@ -141,10 +141,12 @@ test('switching on, approving and announcing each ask first, say who gets it and
   await page.getByRole('button', { name: 'Approve 3 waiting writes' }).click()
   await dialog(page).getByRole('button', { name: 'Approve 3' }).click()
   await expect.poll(() => posts).toEqual(['/api/v1/microsoft365-items:approve'])
+  await expect(dialog(page)).toBeHidden()   // the page behind a modal dialog is inert: text typed before it closes is lost (a slow runner showed it)
 
   // announcing: asks first and names the channel
   await page.getByRole('textbox', { name: 'Title' }).fill('Code freeze starts Friday')
   await page.getByRole('textbox', { name: /^Text/ }).fill('Please merge before Thursday evening.')
+  await expect(page.getByRole('button', { name: 'Post an announcement' })).toBeEnabled()
   await page.getByRole('button', { name: 'Post an announcement' }).click()
   await expect(dialog(page)).toContainText('“Code freeze starts Friday” will be posted for everyone in the Teams channel “Release management / General”')
   await expect(dialog(page)).toContainText('It waits for a person to approve before anything is posted')

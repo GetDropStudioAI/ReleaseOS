@@ -41,11 +41,13 @@ export function Microsoft365({ me }: { me: Me }) {
   const busy = pending !== null
   const returned = useRef(false)
 
-  const load = useCallback(() => Promise.all([getOverview(), listItems(), getStream()]).then(([o, r, s]) => {
-    setData(o); setRows(r); setReleases(s); setError(null)
+  // The release list only feeds the announcement picker, and on a large installation it is the slowest read: it loads on its own, so the screen and its actions never wait for it.
+  const loadReleases = useCallback(() => getStream().then(setReleases).catch(e => setProblem(errMsg(e, 'Could not load the release list for the announcement picker.'))), [])
+  const load = useCallback(() => Promise.all([getOverview(), listItems()]).then(([o, r]) => {
+    setData(o); setRows(r); setError(null)
     setDraft(cur => (cur && isDirty(o.settings, cur) ? cur : draftOf(o.settings)))
   }).catch(e => { if (e instanceof ApiError && e.status === 403) setDenied(true); else setError(errMsg(e, 'Could not load Microsoft 365.')) }), [])
-  useEffect(() => { void load() }, [load])
+  useEffect(() => { void load(); void loadReleases() }, [load, loadReleases])
 
   const fail = (e: unknown) => { setProblem(isConflict(e) ? 'Someone else changed this. It has been reloaded; try again.' : errMsg(e)); if (isConflict(e)) void load() }
 

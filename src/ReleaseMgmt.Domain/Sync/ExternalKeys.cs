@@ -20,6 +20,11 @@ public static partial class ExternalKeys
     /// <summary>REOS-169: the credential slot of ServiceNow write-back (an OAuth client id and secret). Like <see cref="JiraWriteSlot"/> it is not a source system: the write client is never the read client, and the two can be revoked apart.</summary>
     public const string ServiceNowWriteSlot = "ServiceNowWrite";
 
+    /// <summary>REOS-172: the credential slot of the Microsoft 365 Entra app's client secret (the client id is the username). Not a source system; stored in the per-tenant secrets store (envelope encryption), never in SQLite.</summary>
+    public const string Microsoft365ClientSlot = "Microsoft365Client";
+    /// <summary>REOS-172: the credential slot of the Microsoft 365 sign-in's token set (the refresh token rotates, so it is rewritten on every refresh). The username is the Entra directory id.</summary>
+    public const string Microsoft365TokenSlot = "Microsoft365Token";
+
     [GeneratedRegex(@"^CHG[0-9]{4,12}$")] private static partial Regex ServiceNowChange();
 
     /// <summary>A change request number such as CHG0030001 (not a change task).</summary>

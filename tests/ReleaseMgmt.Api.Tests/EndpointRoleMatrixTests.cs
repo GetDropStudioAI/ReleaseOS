@@ -63,6 +63,7 @@ public class EndpointRoleMatrixTests
         DELETE /api/v1/connectors/{source}/credentials           Admin
         DELETE /api/v1/connectors/Jira/writeback/credentials     Admin
         DELETE /api/v1/connectors/ServiceNow/writeback/credentials  Admin
+        DELETE /api/v1/connectors/Microsoft365/writeback/credentials  Admin
         DELETE /api/v1/export-jobs/{id}                          Read
         DELETE /api/v1/gates/{id}                                Plan
         DELETE /api/v1/holidays/{day}                            Admin
@@ -100,6 +101,9 @@ public class EndpointRoleMatrixTests
         GET /api/v1/connectors/Jira/oauth/authorize                Admin
         GET /api/v1/jira-writebacks                               Read
         GET /api/v1/connectors/ServiceNow/writeback                 Read
+        GET /api/v1/connectors/Microsoft365/writeback               Read
+        GET /api/v1/connectors/Microsoft365/oauth/authorize         Admin
+        GET /api/v1/microsoft365-items                              Read
         GET /api/v1/servicenow-changes                              Read
         GET /api/v1/trains/{id}/servicenow                          Read
         GET /api/v1/export-jobs                                  Read
@@ -197,6 +201,11 @@ public class EndpointRoleMatrixTests
         POST /api/v1/jira-writebacks:approve                      Admin
         POST /api/v1/jira-writebacks/{id}:retry                   Admin
         POST /api/v1/connectors/ServiceNow/writeback:run            Admin
+        POST /api/v1/connectors/Microsoft365/writeback:run          Admin
+        POST /api/v1/connectors/Microsoft365/oauth:exchange         Admin
+        POST /api/v1/microsoft365-items:announce                    Admin
+        POST /api/v1/microsoft365-items:approve                     Admin
+        POST /api/v1/microsoft365-items/{id}:retry                  Admin
         POST /api/v1/servicenow-changes:request                     Admin
         POST /api/v1/servicenow-changes:approve                     Admin
         POST /api/v1/servicenow-changes/{id}:retry                  Admin
@@ -285,6 +294,8 @@ public class EndpointRoleMatrixTests
         PUT /api/v1/connectors/Jira/writeback/credentials           Admin
         PUT /api/v1/connectors/ServiceNow/writeback                 Admin
         PUT /api/v1/connectors/ServiceNow/writeback/credentials     Admin
+        PUT /api/v1/connectors/Microsoft365/writeback               Admin
+        PUT /api/v1/connectors/Microsoft365/writeback/credentials   Admin
         PUT /api/v1/me/session/{clientId}                        Read
         PUT /api/v1/steps/{id}/dependencies                      Plan
         PUT /api/v1/templates/{id}                               Admin

@@ -355,7 +355,7 @@ public class TriggerSuiteTests(TriggerSuiteFixture fx) : IClassFixture<TriggerSu
             "Notifications", "ImportJobs", "ExportJobs", "IcsTokens", "ConnectorState", "AuditEvents",
             "ReleaseTypes", "ReleaseVersions", "Environments", "Clients", "ReleaseClientDates", "CatalogServices", "IngestKeys", "Deployments", "MetricSamples", "MetricRollups", "ThresholdBreaches", "DeploymentControlActions",
             "ApprovalPolicies", "Approvals", "ApiTokens", "IdempotencyKeys", "WebhookSubscriptions", "WebhookDeliveries", "WebhookDeliveryAttempts", "ChangeRequests", "CabMeetings", "CabMeetingSeries", "AiActions", "EmailOutbox", "EmailSuppressions", "NotificationPreferences", "AiAllowancePeriods", "AiUsageLedger", "AiCreditPacks", "InboundWebhookEndpoints", "InboundWebhookDeliveries", "JiraWritebackSettings", "JiraWritebacks", "ExecDigestSettings", "ExecDigestRecipients", "ExecDigestSends", "ScheduledReports", "ScheduledReportRecipients", "ScheduledReportSends", "ServiceNowWritebackSettings", "ServiceNowChanges", "ServiceNowCabObservations",
-            "GitHubInstallations", "GitHubRepositories", "GitHubPullRequests", "GitHubTags", "GitHubManifests", "GitHubManifestItems", "SecretAccessLog"];
+            "GitHubInstallations", "GitHubRepositories", "GitHubPullRequests", "GitHubTags", "GitHubManifests", "GitHubManifestItems", "Microsoft365Settings", "Microsoft365Items", "SecretAccessLog"];
         AssertTrue(roots.SequenceEqual(expectedRoots.Order()), "WorkspaceId on every root table, and only there", string.Join(",", roots));
         var moving = roots.Where(t => t is not ("AuditEvents" or "SecretAccessLog") && Count(db6, "SELECT count(*) FROM sqlite_master WHERE type='trigger' AND name=?", $"trg_Ws_{t}_Update") == 0).ToList();
         AssertTrue(moving.Count == 0, "every root table but the append-only audit log and secret access log refuses a change of workspace", string.Join(",", moving));
@@ -1279,7 +1279,7 @@ INSERT INTO TemplateTasks(Id,TemplateId,TemplateGateId,TaskDescription,SequenceO
         var roots = Rows(db, "SELECT m.name FROM sqlite_master m WHERE m.type='table' AND m.name NOT IN ('Users','Workspaces','Tenants') AND m.name NOT LIKE '__EF%' AND m.name NOT LIKE 'sqlite_%' AND EXISTS (SELECT 1 FROM pragma_table_info(m.name) WHERE name='TenantId') AND EXISTS (SELECT 1 FROM pragma_table_info(m.name) WHERE name='WorkspaceId')")   // REOS-200's tables are the tenant's own: TenantId, no WorkspaceId
             .Select(r => (string)r[0]!).Order().ToList();
         string[] appendOnly = ["AiCreditPacks", "GitHubManifestItems", "GitHubManifests", "SecretAccessLog", "ServiceNowCabObservations"];
-        AssertTrue(roots.Count == 66, "TenantId on every table that has WorkspaceId (66), on Users and on Workspaces, and on TenantKeys (REOS-202, no workspace)", roots.Count.ToString());
+        AssertTrue(roots.Count == 68, "TenantId on every table that has WorkspaceId (68), on Users and on Workspaces, and on TenantKeys (REOS-202, no workspace)", roots.Count.ToString());
         AssertTrue(Rows(db, "SELECT m.name FROM sqlite_master m WHERE m.type='table' AND m.name NOT LIKE '__EF%' AND m.name NOT LIKE 'sqlite_%' AND EXISTS (SELECT 1 FROM pragma_table_info(m.name) WHERE name='WorkspaceId') AND NOT EXISTS (SELECT 1 FROM pragma_table_info(m.name) WHERE name='TenantId')").Count == 0,
             "no table with WorkspaceId lacks TenantId");
         var noMoveRule = roots.Where(t => Count(db, "SELECT count(*) FROM sqlite_master WHERE type='trigger' AND name=?", $"trg_Tn_{t}_Update") == 0).ToList();
@@ -1477,4 +1477,85 @@ INSERT INTO TemplateTasks(Id,TemplateId,TemplateGateId,TaskDescription,SequenceO
         Check(db, "UPDATE JobSchedules SET TenantId='globex' WHERE Id='s2'", false, "a schedule moved to another tenant", null, TnMove);
     }
     // <<< UPGRADE 031 <<<
+
+    // >>> UPGRADE 032 (REOS-172, D61): Microsoft 365, ported from tests/reference/test_schema.py. The database here is the one the EF migrations build. >>>
+    [Fact]
+    public void Microsoft365_settings_and_items_follow_consent_approval_and_the_switches()
+    {
+        const string TnMove = "cannot move to another tenant";
+        string g1 = "a1b2c3d4-0000-4000-8000-000000000001", g2 = "a1b2c3d4-0000-4000-8000-000000000002", ch = "19:abc123@thread.tacv2", h = new('a', 64), h2 = new('b', 64);
+        using var db = fx.Fresh();
+        Exec(db, "INSERT INTO Workspaces(Id,Name,Slug,CreatedAt) VALUES('w2','EU','eu',?)", Now);
+        Exec(db, "INSERT INTO Tenants(Id,Name,Slug,CreatedAt) VALUES('acme','Acme','acme',?)", Now);
+        Exec(db, "INSERT INTO ReleaseTrains(Id,Title,TargetReleaseDate,CreatedAt,UpdatedAt,WorkspaceId) VALUES('tw2','EU release','2026-12-30',?,?,'w2')", Now, Now);
+        const string Mi = "INSERT INTO Microsoft365Items(Id,WorkspaceId,Target,SubjectType,SubjectId,ReleaseTrainId,Operation,ExternalId,CorrelationKey,DesiredValue,DesiredHash,AppliedHash,Status,ApprovedByUserId,ApprovedAt,AppliedAt,ClosedAt,CreatedAt) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)";
+        object?[] I(string id, string ws = "default", string target = "OutlookEvent", string type = "DeploymentWindow", string? subject = null, string? train = "t1", string op = "Create", string? ext = null, string? key = null,
+            string value = "{\"subject\":\"R\"}", string? hash = null, string? applied = null, string status = "Pending", string? by = null, string? at = null, string? appliedAt = null, string? closed = null) =>
+            [id, ws, target, type, subject ?? $"sub-{id}", train, op, ext, key ?? $"{id}-window@releasemgmt", value, hash ?? h, applied, status, by, at, appliedAt, closed, Now];
+        Check(db, "INSERT INTO Microsoft365Settings(WorkspaceId) VALUES('default')", true, "a settings row defaults to write-back OFF with approval required and nothing connected");
+        AssertTrue(string.Join("|", Rows(db, "SELECT WriteEnabled, RequireApproval, OutlookEnabled, TeamsEnabled, ConsentStatus FROM Microsoft365Settings").Single()) == "0|1|0|0|NotConnected", "the defaults: off, approval required, both targets off, not connected");
+        Check(db, "UPDATE Microsoft365Settings SET WriteEnabled=1 WHERE WorkspaceId='default'", false, "write-back on without who and when", null, "CHECK");
+        Check(db, "UPDATE Microsoft365Settings SET WriteEnabled=1, EnabledAt=?, EnabledByUserId='rte', OutlookEnabled=1, CalendarLabel='Releases' WHERE WorkspaceId='default'", false, "write-back on without a directory and an app", [Now], "CHECK");
+        Check(db, "UPDATE Microsoft365Settings SET WriteEnabled=1, EnabledAt=?, EnabledByUserId='rte', EntraTenantId=?, ClientId=? WHERE WorkspaceId='default'", false, "write-back on with nothing to write", [Now, g1, g2], "CHECK");
+        Check(db, "UPDATE Microsoft365Settings SET WriteEnabled=1, EnabledAt=?, EnabledByUserId='rte', EntraTenantId=?, ClientId=?, TeamsEnabled=1 WHERE WorkspaceId='default'", false, "posts switched on without a named team and channel", [Now, g1, g2], "CHECK");
+        Check(db, "UPDATE Microsoft365Settings SET WriteEnabled=1, EnabledAt=?, EnabledByUserId='rte', EntraTenantId=?, ClientId=?, OutlookEnabled=1 WHERE WorkspaceId='default'", false, "calendar writes switched on without a calendar label", [Now, g1, g2], "CHECK");
+        Check(db, "UPDATE Microsoft365Settings SET ClientId='not-a-guid' WHERE WorkspaceId='default'", false, "a client id that is not a GUID", null, "CHECK");
+        Check(db, "UPDATE Microsoft365Settings SET ChannelId='general' WHERE WorkspaceId='default'", false, "a channel id that is not a Teams thread id", null, "CHECK");
+        Check(db, "UPDATE Microsoft365Settings SET ConsentStatus='Maybe' WHERE WorkspaceId='default'", false, "a consent status outside the three", null, "CHECK");
+        Check(db, "UPDATE Microsoft365Settings SET ConsentStatus='Granted' WHERE WorkspaceId='default'", false, "consent granted with no time it was granted", null, "CHECK");
+        Check(db, "UPDATE Microsoft365Settings SET WorkspaceId='w2' WHERE WorkspaceId='default'", false, "settings moved to another workspace", null, "cannot move to another workspace");
+        Check(db, "UPDATE Microsoft365Settings SET TenantId='acme' WHERE WorkspaceId='default'", false, "settings moved to another tenant", null, TnMove);
+        Check(db, "INSERT INTO Microsoft365Settings(WorkspaceId,TenantId) VALUES('w2','acme')", false, "settings of the EU workspace stamped with another tenant's id", null, "must belong to the tenant of its workspace");
+        Check(db, "UPDATE Microsoft365Settings SET ConsentStatus='Granted', ConsentedAt=?, ConsentedByUserId='rte', EntraTenantId=?, ClientId=?, TeamsEnabled=1, TeamId=?, ChannelId=?, ChannelLabel='Release management / General' WHERE WorkspaceId='default'", true, "consent granted and a team and channel named (still switched off)", [Now, g1, g2, g1, ch]);
+        Check(db, Mi, true, "a calendar event owed to Outlook starts Pending", I("m1", subject: "win1"));
+        Check(db, Mi, true, "a release's target date is a calendar event too", I("m1d", type: "ReleaseTargetDate", subject: "t1", key: "t1-target@releasemgmt"));
+        Check(db, Mi, false, "the same release window queued twice", I("m1b", subject: "win1"), "UNIQUE");
+        Check(db, Mi, true, "the same subject id in another workspace is another row", I("m1c", ws: "w2", train: "tw2", subject: "win1"));
+        Check(db, Mi, false, "a calendar subject sent to Teams", I("mx", target: "TeamsPost", type: "FreezeWindow"), "CHECK");
+        Check(db, Mi, false, "an announcement written to the calendar", I("mx", type: "ReleaseAnnouncement"), "CHECK");
+        Check(db, Mi, false, "a Teams post that is an Update", I("mx", target: "TeamsPost", type: "ReleaseAnnouncement", op: "Update", ext: "msg1"), "CHECK");
+        Check(db, Mi, false, "an Update of an event Microsoft has never made", I("mx", op: "Update", subject: "win9"), "CHECK");
+        Check(db, Mi, false, "a calendar event in the Sending state", I("mx", subject: "win9", status: "Sending", by: "rte", at: Now), "CHECK");
+        Check(db, Mi, false, "a Pending item that carries an approval time", I("mx", subject: "win9", at: Now), "CHECK");
+        Check(db, Mi, false, "an Applied item that does not hold what it was given", I("mx", subject: "win9", status: "Applied", by: "rte", at: Now, applied: h2, appliedAt: Now, ext: "ev1"), "CHECK");
+        Check(db, Mi, false, "an item closed without being applied", I("mx", subject: "win9", closed: Now), "CHECK");
+        Check(db, Mi, false, "a desired value that is not JSON", I("mx", subject: "win9", value: "not json"), "CHECK");
+        Check(db, Mi, false, "an event of a release in another workspace", I("mx", subject: "win9", train: "tw2"), "release belongs to another workspace");
+        Check(db, Mi, false, "an item written already Approved with no person while approval is required", I("mx", subject: "win9", status: "Approved", at: Now), "requires a person to approve");
+        Check(db, "UPDATE Microsoft365Items SET Status='Approved', ApprovedByUserId='rm', ApprovedAt=? WHERE Id='m1'", true, "a person approves the event", [Now]);
+        Check(db, "UPDATE Microsoft365Items SET Status='Applied', AppliedHash=DesiredHash, AppliedAt=?, ExternalId='ev1' WHERE Id='m1'", false, "applied while write-back is OFF", [Now], "switched off");
+        Exec(db, "UPDATE Microsoft365Settings SET WriteEnabled=1, EnabledAt=?, EnabledByUserId='rte' WHERE WorkspaceId='default'", Now);
+        Check(db, "UPDATE Microsoft365Items SET Status='Applied', AppliedHash=DesiredHash, AppliedAt=?, ExternalId='ev1' WHERE Id='m1'", false, "an event sent while the calendar target is switched off", [Now], "target is switched off");
+        Exec(db, "UPDATE Microsoft365Settings SET ConsentStatus='Revoked', OutlookEnabled=1, CalendarLabel='Release calendar' WHERE WorkspaceId='default'");
+        Check(db, "UPDATE Microsoft365Items SET Status='Applied', AppliedHash=DesiredHash, AppliedAt=?, ExternalId='ev1' WHERE Id='m1'", false, "applied after Microsoft revoked the consent", [Now], "consent is not granted");
+        Exec(db, "UPDATE Microsoft365Settings SET ConsentStatus='Granted' WHERE WorkspaceId='default'");
+        Check(db, Mi, true, "another event, still waiting for approval", I("m4", type: "FreezeWindow", subject: "fz4", train: null, key: "fz4-freeze@releasemgmt"));
+        Check(db, "UPDATE Microsoft365Items SET Status='Applied', AppliedHash=DesiredHash, AppliedAt=?, ApprovedByUserId='rm', ApprovedAt=? WHERE Id='m4'", false, "applied without ever being approved", [Now, Now], "sent only after it was approved");
+        Check(db, "UPDATE Microsoft365Items SET Status='Applied', AppliedHash=DesiredHash, AppliedAt=?, ExternalId='ev1' WHERE Id='m1'", true, "an approved Create applied once consent and the target are on", [Now]);
+        Check(db, "UPDATE Microsoft365Items SET ExternalId='ev2' WHERE Id='m1'", false, "the Microsoft id rewritten", null, "keeps what it is about, its key and its Microsoft id");
+        Check(db, "UPDATE Microsoft365Items SET SubjectId='win2' WHERE Id='m1'", false, "an item pointed at another subject", null, "keeps what it is about, its key and its Microsoft id");
+        Check(db, "UPDATE Microsoft365Items SET WorkspaceId='w2' WHERE Id='m1'", false, "an item moved to another workspace", null, "cannot move to another workspace");
+        Check(db, "UPDATE Microsoft365Items SET TenantId='acme' WHERE Id='m1'", false, "an item moved to another tenant", null, TnMove);
+        Check(db, "UPDATE Microsoft365Items SET Operation='Update', Status='Pending', ApprovedAt=NULL, ApprovedByUserId=NULL, DesiredHash=?, DesiredValue='{\"subject\":\"R2\"}' WHERE Id='m1'", true, "a moved date is queued as an Update, Pending again", [h2]);
+        Check(db, "UPDATE Microsoft365Items SET Status='Approved', ApprovedAt=?, ApprovedByUserId=NULL WHERE Id='m1'", false, "approved with no person while approval is required", [Now], "requires a person to approve");
+        Exec(db, "UPDATE Microsoft365Settings SET RequireApproval=0 WHERE WorkspaceId='default'");
+        Check(db, "UPDATE Microsoft365Items SET Status='Approved', ApprovedAt=?, ApprovedByUserId=NULL WHERE Id='m1'", true, "approved with no person once approval is switched off", [Now]);
+        Check(db, "UPDATE Microsoft365Items SET Status='Applied', AppliedHash=DesiredHash, AppliedAt=? WHERE Id='m1'", true, "the Update is applied", [Now]);
+        Check(db, "UPDATE Microsoft365Items SET Operation='Delete', Status='Approved', DesiredHash=?, DesiredValue='{}', ApprovedAt=?, ApprovedByUserId=NULL WHERE Id='m1'", true, "the subject is gone: a Delete is queued and approved", [h, Now]);
+        Check(db, "UPDATE Microsoft365Items SET Status='Applied', AppliedHash=DesiredHash, AppliedAt=?, ClosedAt=? WHERE Id='m1'", true, "the Delete is applied: the item is closed", [Now, Now]);
+        Check(db, "UPDATE Microsoft365Items SET Operation='Update', Status='Approved' WHERE Id='m1'", false, "a closed item written again", null, "closed Microsoft 365 item is not written again");
+        Exec(db, "UPDATE Microsoft365Settings SET RequireApproval=1 WHERE WorkspaceId='default'");
+        Check(db, Mi, true, "an announcement queued for the channel", I("p1", target: "TeamsPost", type: "ReleaseAnnouncement", subject: "ann1", key: "releaseos:post:ann1"));
+        Check(db, "UPDATE Microsoft365Items SET Status='Sending', ApprovedByUserId='rm', ApprovedAt=? WHERE Id='p1'", false, "a post put in flight without approval", [Now], "sent only after it was approved");
+        Check(db, "UPDATE Microsoft365Items SET Status='Approved', ApprovedByUserId='rm', ApprovedAt=? WHERE Id='p1'", true, "a person approves the post", [Now]);
+        Check(db, "UPDATE Microsoft365Items SET Status='Sending' WHERE Id='p1'", true, "the post is in flight");
+        Check(db, "UPDATE Microsoft365Items SET Status='Applied', AppliedHash=DesiredHash, AppliedAt=?, ExternalId='msg1' WHERE Id='p1'", false, "a post applied but not closed (it is made once)", [Now], "CHECK");
+        Check(db, "UPDATE Microsoft365Items SET Status='Applied', AppliedHash=DesiredHash, AppliedAt=?, ExternalId='msg1', ClosedAt=? WHERE Id='p1'", true, "the post is made and closed", [Now, Now]);
+        Check(db, "UPDATE Microsoft365Items SET Status='Failed', LastError='again' WHERE Id='p1'", false, "a made post written again", null, "closed Microsoft 365 item is not written again");
+        Exec(db, "UPDATE Microsoft365Settings SET TeamsEnabled=0 WHERE WorkspaceId='default'");
+        Check(db, Mi, true, "an approval request queued for the channel", I("p2", target: "TeamsPost", type: "ApprovalRequest", subject: "apr1", key: "releaseos:post:apr1", status: "Approved", by: "rm", at: Now));
+        Check(db, "UPDATE Microsoft365Items SET Status='Sending' WHERE Id='p2'", false, "a post sent while the Teams target is switched off", null, "target is switched off");
+        Check(db, "INSERT INTO SyncAlerts(Id,SourceSystem,Kind,Fingerprint,ErrorMessage,FirstOccurredAt,LastOccurredAt) VALUES('al32','SyncEngine','AuthFailed','fp32','Microsoft 365 refused the refresh token: consent may have been revoked',?,?)", true, "a revoked consent can be raised as an alert", [Now, Now]);
+    }
+    // <<< UPGRADE 032 <<<
 }

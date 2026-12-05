@@ -274,6 +274,7 @@ assert_true(sorted(roots) == sorted(['Teams','Holidays','TrainTemplates','CommTe
             'ApprovalPolicies','Approvals','ApiTokens','IdempotencyKeys','WebhookSubscriptions','WebhookDeliveries','WebhookDeliveryAttempts','ChangeRequests','CabMeetings','CabMeetingSeries',
             'AiActions','AiAllowancePeriods','AiUsageLedger','AiCreditPacks','EmailOutbox','EmailSuppressions','NotificationPreferences','InboundWebhookEndpoints','InboundWebhookDeliveries','JiraWritebackSettings','JiraWritebacks','ExecDigestSettings','ExecDigestRecipients','ExecDigestSends','ScheduledReports','ScheduledReportRecipients','ScheduledReportSends','ServiceNowWritebackSettings','ServiceNowChanges','ServiceNowCabObservations',
             'GitHubInstallations','GitHubRepositories','GitHubPullRequests','GitHubTags','GitHubManifests','GitHubManifestItems',
+            'Microsoft365Settings','Microsoft365Items',   # UPGRADE 032 (REOS-172)
             'SecretAccessLog']), "WorkspaceId on every root table, and only there", str(sorted(roots)))
 moving = [t for t in roots if t not in ('AuditEvents', 'SecretAccessLog') and not db6.execute(f"SELECT 1 FROM sqlite_master WHERE type='trigger' AND name='trg_Ws_{t}_Update'").fetchone()]
 assert_true(moving == [], "every root table but the append-only audit log and secret access log refuses a change of workspace", str(moving))
@@ -1838,7 +1839,7 @@ def tn_roots(db):
     return sorted(t for t in names if t not in ('Users', 'Workspaces', 'Tenants') and {'TenantId', 'WorkspaceId'} <= {c[1] for c in db.execute(f"PRAGMA table_info({t})").fetchall()})
     return sorted(t for t in names if t not in ('Users', 'Workspaces', 'Tenants') and {'TenantId', 'WorkspaceId'} <= {c[1] for c in db.execute(f"PRAGMA table_info({t})").fetchall()})
 ROOTS_028 = tn_roots(dn)
-assert_true(len(ROOTS_028) == 66 and 'AuditEvents' in ROOTS_028 and 'WorkspaceMembers' in ROOTS_028 and 'ReleaseTrains' in ROOTS_028 and 'SecretAccessLog' in ROOTS_028, "TenantId on every table that has WorkspaceId (66), on Users and on Workspaces, and on TenantKeys (REOS-202, no workspace), and nowhere else", str(len(ROOTS_028)))
+assert_true(len(ROOTS_028) == 68 and 'AuditEvents' in ROOTS_028 and 'WorkspaceMembers' in ROOTS_028 and 'ReleaseTrains' in ROOTS_028 and 'SecretAccessLog' in ROOTS_028, "TenantId on every table that has WorkspaceId (68), on Users and on Workspaces, and on TenantKeys (REOS-202, no workspace), and nowhere else", str(len(ROOTS_028)))
 APPEND_ONLY_028 = ['AiCreditPacks', 'GitHubManifestItems', 'GitHubManifests', 'SecretAccessLog', 'ServiceNowCabObservations']
 no_update_rule = [t for t in ROOTS_028 if not dn.execute(f"SELECT 1 FROM sqlite_master WHERE type='trigger' AND name='trg_Tn_{t}_Update'").fetchone()]
 assert_true(no_update_rule == APPEND_ONLY_028, "every root table but the five whose own rule refuses every update has the tenant move rule", str(no_update_rule))
@@ -1886,6 +1887,8 @@ check(dn, "INSERT INTO JiraWritebackSettings(WorkspaceId,TenantId) VALUES('wt','
 check(dn, "INSERT INTO JiraWritebacks(WorkspaceId,TenantId) VALUES('wt','default')", False, "JiraWritebacks: a row of Acme's workspace stamped with the default tenant", expect=TN_INSERT)
 check(dn, "INSERT INTO MetricRollups(WorkspaceId,TenantId) VALUES('wt','default')", False, "MetricRollups: a row of Acme's workspace stamped with the default tenant", expect=TN_INSERT)
 check(dn, "INSERT INTO MetricSamples(WorkspaceId,TenantId) VALUES('wt','default')", False, "MetricSamples: a row of Acme's workspace stamped with the default tenant", expect=TN_INSERT)
+check(dn, "INSERT INTO Microsoft365Items(WorkspaceId,TenantId) VALUES('wt','default')", False, "Microsoft365Items: a row of Acme's workspace stamped with the default tenant", expect=TN_INSERT)
+check(dn, "INSERT INTO Microsoft365Settings(WorkspaceId,TenantId) VALUES('wt','default')", False, "Microsoft365Settings: a row of Acme's workspace stamped with the default tenant", expect=TN_INSERT)
 check(dn, "INSERT INTO NotificationPreferences(WorkspaceId,TenantId) VALUES('wt','default')", False, "NotificationPreferences: a row of Acme's workspace stamped with the default tenant", expect=TN_INSERT)
 check(dn, "INSERT INTO Notifications(WorkspaceId,TenantId) VALUES('wt','default')", False, "Notifications: a row of Acme's workspace stamped with the default tenant", expect=TN_INSERT)
 check(dn, "INSERT INTO ReleaseClientDates(WorkspaceId,TenantId) VALUES('wt','default')", False, "ReleaseClientDates: a row of Acme's workspace stamped with the default tenant", expect=TN_INSERT)
@@ -2225,6 +2228,101 @@ n_before = d31.execute("SELECT COUNT(*) FROM JobSchedules WHERE NextRunAt='2026-
 cur = d31.execute("UPDATE JobSchedules SET NextRunAt='2026-12-04T10:01:00Z' WHERE Id='s1' AND NextRunAt='" + Z + "'")
 assert_true(cur.rowcount == 0 and n_before == 1, "a second host taking the same slot changes nothing (the compare-and-set that makes a slot run once)")
 # <<< UPGRADE 031 <<<
+
+# >>> UPGRADE 032 (REOS-172, D61): Microsoft 365: Entra app settings, Outlook calendar events and Teams posts. Own block so a merge with another session's tests is a paste. >>>
+SECTION = "Microsoft 365: settings, the calendar and Teams ledger, consent, approval (D61, REOS-172)"
+print(SECTION)
+d32 = db_fresh()
+d32.executescript(f"""
+INSERT INTO Workspaces(Id,Name,Slug,CreatedAt) VALUES('w2','EU','eu','{NOW}');
+INSERT INTO Tenants(Id,Name,Slug,CreatedAt) VALUES('acme','Acme','acme','{NOW}');
+INSERT INTO ReleaseTrains(Id,Title,TargetReleaseDate,CreatedAt,UpdatedAt,WorkspaceId) VALUES('tw2','EU release','2026-12-30','{NOW}','{NOW}','w2');
+INSERT INTO ReleaseTrains(Id,Title,TargetReleaseDate,CreatedAt,UpdatedAt) VALUES('t2','R26.11','2026-11-30','{NOW}','{NOW}'),('t3','R26.12','2026-12-15','{NOW}','{NOW}');
+""")
+G1, G2 = 'a1b2c3d4-0000-4000-8000-000000000001', 'a1b2c3d4-0000-4000-8000-000000000002'
+CH = '19:abc123@thread.tacv2'
+H32, H32B = 'a' * 64, 'b' * 64
+MI = ("INSERT INTO Microsoft365Items(Id,WorkspaceId,Target,SubjectType,SubjectId,ReleaseTrainId,Operation,ExternalId,CorrelationKey,DesiredValue,DesiredHash,AppliedHash,Status,ApprovedByUserId,ApprovedAt,AppliedAt,ClosedAt,CreatedAt) "
+      "VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)")
+def mi(i, ws='default', target='OutlookEvent', typ='DeploymentWindow', subj=None, train='t1', op='Create', ext=None, key=None, value='{"subject":"R"}', h=H32, applied=None, status='Pending', by=None, at=None, applied_at=None, closed=None):
+    return (i, ws, target, typ, subj or f'sub-{i}', train, op, ext, key or f'{i}-window@releasemgmt', value, h, applied, status, by, at, applied_at, closed, NOW)
+check(d32, "INSERT INTO Microsoft365Settings(WorkspaceId) VALUES('default')", True, "a settings row defaults to write-back OFF with approval required and nothing connected")
+assert_true(d32.execute("SELECT WriteEnabled, RequireApproval, OutlookEnabled, TeamsEnabled, ConsentStatus FROM Microsoft365Settings").fetchone() == (0, 1, 0, 0, 'NotConnected'), "the defaults: off, approval required, both targets off, not connected")
+check(d32, "UPDATE Microsoft365Settings SET WriteEnabled=1 WHERE WorkspaceId='default'", False, "write-back on without who and when", expect="CHECK")
+check(d32, "UPDATE Microsoft365Settings SET WriteEnabled=1, EnabledAt=?, EnabledByUserId='rte', OutlookEnabled=1, CalendarLabel='Releases' WHERE WorkspaceId='default'", False, "write-back on without a directory and an app", (NOW,), expect="CHECK")
+check(d32, "UPDATE Microsoft365Settings SET WriteEnabled=1, EnabledAt=?, EnabledByUserId='rte', EntraTenantId=?, ClientId=? WHERE WorkspaceId='default'", False, "write-back on with nothing to write", (NOW, G1, G2), expect="CHECK")
+check(d32, "UPDATE Microsoft365Settings SET WriteEnabled=1, EnabledAt=?, EnabledByUserId='rte', EntraTenantId=?, ClientId=?, TeamsEnabled=1 WHERE WorkspaceId='default'", False, "posts switched on without a named team and channel", (NOW, G1, G2), expect="CHECK")
+check(d32, "UPDATE Microsoft365Settings SET WriteEnabled=1, EnabledAt=?, EnabledByUserId='rte', EntraTenantId=?, ClientId=?, OutlookEnabled=1 WHERE WorkspaceId='default'", False, "calendar writes switched on without a calendar label for the confirmation", (NOW, G1, G2), expect="CHECK")
+check(d32, "UPDATE Microsoft365Settings SET ClientId='not-a-guid' WHERE WorkspaceId='default'", False, "a client id that is not a GUID", expect="CHECK")
+check(d32, "UPDATE Microsoft365Settings SET EntraTenantId=? WHERE WorkspaceId='default'", False, "a directory id with capitals", ('A1B2C3D4-0000-4000-8000-000000000001',), expect="CHECK")
+check(d32, "UPDATE Microsoft365Settings SET ChannelId='general' WHERE WorkspaceId='default'", False, "a channel id that is not a Teams thread id", expect="CHECK")
+check(d32, "UPDATE Microsoft365Settings SET ConsentStatus='Maybe' WHERE WorkspaceId='default'", False, "a consent status outside the three", expect="CHECK")
+check(d32, "UPDATE Microsoft365Settings SET ConsentStatus='Granted' WHERE WorkspaceId='default'", False, "consent granted with no time it was granted", expect="CHECK")
+check(d32, "UPDATE Microsoft365Settings SET ConsentedAt=? WHERE WorkspaceId='default'", False, "a consent time while nothing is connected", (NOW,), expect="CHECK")
+check(d32, "UPDATE Microsoft365Settings SET RequireApproval=2 WHERE WorkspaceId='default'", False, "approval flag outside 0/1", expect="CHECK")
+check(d32, "UPDATE Microsoft365Settings SET WorkspaceId='w2' WHERE WorkspaceId='default'", False, "settings moved to another workspace", expect="cannot move to another workspace")
+check(d32, "UPDATE Microsoft365Settings SET TenantId='acme' WHERE WorkspaceId='default'", False, "settings moved to another tenant", expect=TN_MOVE)
+check(d32, "INSERT INTO Microsoft365Settings(WorkspaceId,TenantId) VALUES('w2','acme')", False, "settings of the EU workspace stamped with another tenant's id", expect=TN_INSERT)
+check(d32, "UPDATE Microsoft365Settings SET ConsentStatus='Granted', ConsentedAt=?, ConsentedByUserId='rte', EntraTenantId=?, ClientId=?, TeamsEnabled=1, TeamId=?, ChannelId=?, ChannelLabel='Release management / General' WHERE WorkspaceId='default'", True,
+      "consent granted and a team and channel named (still switched off)", (NOW, G1, G2, G1, CH))
+check(d32, MI, True, "a calendar event owed to Outlook starts Pending", mi('m1', typ='DeploymentWindow', subj='win1'))
+check(d32, MI, True, "a release's target date is a calendar event too", mi('m1d', typ='ReleaseTargetDate', subj='t1', key='t1-target@releasemgmt'))
+check(d32, MI, False, "the same release window queued twice", mi('m1b', typ='DeploymentWindow', subj='win1'), expect="UNIQUE")
+check(d32, MI, True, "the same subject id in another workspace is another row", mi('m1c', ws='w2', train='tw2', typ='DeploymentWindow', subj='win1'))
+check(d32, MI, False, "a calendar subject sent to Teams", mi('mx', target='TeamsPost', typ='FreezeWindow'), expect="CHECK")
+check(d32, MI, False, "an announcement written to the calendar", mi('mx', target='OutlookEvent', typ='ReleaseAnnouncement'), expect="CHECK")
+check(d32, MI, False, "a Teams post that is an Update", mi('mx', target='TeamsPost', typ='ReleaseAnnouncement', op='Update', ext='msg1'), expect="CHECK")
+check(d32, MI, False, "an Update of an event Microsoft has never made", mi('mx', op='Update', subj='win9'), expect="CHECK")
+check(d32, MI, False, "a Delete of an event Microsoft has never made", mi('mx', op='Delete', subj='win9'), expect="CHECK")
+check(d32, MI, False, "a calendar event in the Sending state", mi('mx', subj='win9', status='Sending', by='rte', at=NOW), expect="CHECK")
+check(d32, MI, False, "a Pending item that carries an approval time", mi('mx', subj='win9', at=NOW), expect="CHECK")
+check(d32, MI, False, "an Approved item with no approval time", mi('mx', subj='win9', status='Approved', by='rte'), expect="CHECK")
+check(d32, MI, False, "an Applied item that does not hold what it was given", mi('mx', subj='win9', status='Applied', by='rte', at=NOW, applied=H32B, applied_at=NOW, ext='ev1'), expect="CHECK")
+check(d32, MI, False, "an Applied item with no Microsoft id", mi('mx', subj='win9', status='Applied', by='rte', at=NOW, applied=H32, applied_at=NOW), expect="CHECK")
+check(d32, MI, False, "an item closed without being applied", mi('mx', subj='win9', closed=NOW), expect="CHECK")
+check(d32, MI, False, "a hash that is not 64 hex characters", mi('mx', subj='win9', h='xyz'), expect="CHECK")
+check(d32, MI, False, "a desired value that is not JSON", mi('mx', subj='win9', value='not json'), expect="CHECK")
+check(d32, MI, False, "an event of a release in another workspace", mi('mx', subj='win9', train='tw2'), expect="release belongs to another workspace")
+check(d32, "INSERT INTO Microsoft365Items(Id,WorkspaceId,TenantId,Target,SubjectType,SubjectId,Operation,CorrelationKey,DesiredValue,DesiredHash,Status,CreatedAt) VALUES('mt','default','acme','OutlookEvent','FreezeWindow','fz1','Create','fz1-freeze@releasemgmt','{}',?, 'Pending',?)", False, "an item of the default workspace stamped with another tenant", (H32, NOW), expect=TN_INSERT)
+check(d32, MI, False, "an item written already Approved with no person while approval is required", mi('mx', subj='win9', status='Approved', at=NOW), expect="requires a person to approve")
+check(d32, "UPDATE Microsoft365Items SET Status='Approved', ApprovedByUserId='rm', ApprovedAt=? WHERE Id='m1'", True, "a person approves the event", (NOW,))
+check(d32, "UPDATE Microsoft365Items SET Status='Applied', AppliedHash=DesiredHash, AppliedAt=?, ExternalId='ev1' WHERE Id='m1'", False, "applied while write-back is OFF", (NOW,), expect="switched off")
+d32.execute("UPDATE Microsoft365Settings SET WriteEnabled=1, EnabledAt=?, EnabledByUserId='rte' WHERE WorkspaceId='default'", (NOW,))
+check(d32, "UPDATE Microsoft365Items SET Status='Applied', AppliedHash=DesiredHash, AppliedAt=?, ExternalId='ev1' WHERE Id='m1'", False, "an event sent while the calendar target is switched off", (NOW,), expect="target is switched off")
+d32.execute("UPDATE Microsoft365Settings SET ConsentStatus='Revoked', OutlookEnabled=1, CalendarLabel='Release calendar' WHERE WorkspaceId='default'")
+check(d32, "UPDATE Microsoft365Items SET Status='Applied', AppliedHash=DesiredHash, AppliedAt=?, ExternalId='ev1' WHERE Id='m1'", False, "applied after Microsoft revoked the consent", (NOW,), expect="consent is not granted")
+d32.execute("UPDATE Microsoft365Settings SET ConsentStatus='Granted' WHERE WorkspaceId='default'")
+check(d32, MI, True, "another event, still waiting for approval", mi('m4', typ='FreezeWindow', subj='fz4', train=None, key='fz4-freeze@releasemgmt'))
+check(d32, "UPDATE Microsoft365Items SET Status='Applied', AppliedHash=DesiredHash, AppliedAt=?, ApprovedByUserId='rm', ApprovedAt=? WHERE Id='m4'", False, "applied without ever being approved", (NOW, NOW), expect="sent only after it was approved")
+check(d32, "UPDATE Microsoft365Items SET Status='Applied', AppliedHash=DesiredHash, AppliedAt=?, ExternalId='ev1' WHERE Id='m1'", True, "an approved Create applied once consent and the target are on: Microsoft's id is recorded", (NOW,))
+check(d32, "UPDATE Microsoft365Items SET ExternalId='ev2' WHERE Id='m1'", False, "the Microsoft id rewritten", expect="keeps what it is about, its key and its Microsoft id")
+check(d32, "UPDATE Microsoft365Items SET SubjectId='win2' WHERE Id='m1'", False, "an item pointed at another subject", expect="keeps what it is about, its key and its Microsoft id")
+check(d32, "UPDATE Microsoft365Items SET CorrelationKey='other-key-0000' WHERE Id='m1'", False, "the correlation key rewritten", expect="keeps what it is about, its key and its Microsoft id")
+check(d32, "UPDATE Microsoft365Items SET ReleaseTrainId='t2' WHERE Id='m1'", False, "an item moved to another release", expect="keeps what it is about, its key and its Microsoft id")
+check(d32, "UPDATE Microsoft365Items SET WorkspaceId='w2' WHERE Id='m1'", False, "an item moved to another workspace", expect="cannot move to another workspace")
+check(d32, "UPDATE Microsoft365Items SET TenantId='acme' WHERE Id='m1'", False, "an item moved to another tenant", expect=TN_MOVE)
+check(d32, "UPDATE Microsoft365Items SET Operation='Update', Status='Pending', ApprovedAt=NULL, ApprovedByUserId=NULL, DesiredHash=?, DesiredValue='{\"subject\":\"R2\"}' WHERE Id='m1'", True, "a moved date is queued as an Update, Pending again (the applied hash stays)", (H32B,))
+check(d32, "UPDATE Microsoft365Items SET Status='Approved', ApprovedAt=?, ApprovedByUserId=NULL WHERE Id='m1'", False, "approved with no person while approval is required", (NOW,), expect="requires a person to approve")
+d32.execute("UPDATE Microsoft365Settings SET RequireApproval=0 WHERE WorkspaceId='default'")
+check(d32, "UPDATE Microsoft365Items SET Status='Approved', ApprovedAt=?, ApprovedByUserId=NULL WHERE Id='m1'", True, "approved with no person once approval is switched off", (NOW,))
+check(d32, "UPDATE Microsoft365Items SET Status='Applied', AppliedHash=DesiredHash, AppliedAt=? WHERE Id='m1'", True, "the Update is applied", (NOW,))
+check(d32, "UPDATE Microsoft365Items SET Operation='Delete', Status='Approved', DesiredHash=?, DesiredValue='{}', ApprovedAt=?, ApprovedByUserId=NULL WHERE Id='m1'", True, "the subject is gone: a Delete is queued and approved", (H32, NOW))
+check(d32, "UPDATE Microsoft365Items SET Status='Applied', AppliedHash=DesiredHash, AppliedAt=?, ClosedAt=? WHERE Id='m1'", True, "the Delete is applied: the item is closed", (NOW, NOW))
+check(d32, "UPDATE Microsoft365Items SET Operation='Update', Status='Approved' WHERE Id='m1'", False, "a closed item written again", expect="closed Microsoft 365 item is not written again")
+d32.execute("UPDATE Microsoft365Settings SET RequireApproval=1 WHERE WorkspaceId='default'")
+check(d32, MI, True, "an announcement queued for the channel", mi('p1', target='TeamsPost', typ='ReleaseAnnouncement', subj='ann1', key='releaseos:post:ann1'))
+check(d32, "UPDATE Microsoft365Items SET Status='Sending', ApprovedByUserId='rm', ApprovedAt=? WHERE Id='p1'", False, "a post put in flight without approval", (NOW,), expect="sent only after it was approved")
+check(d32, "UPDATE Microsoft365Items SET Status='Approved', ApprovedByUserId='rm', ApprovedAt=? WHERE Id='p1'", True, "a person approves the post", (NOW,))
+check(d32, "UPDATE Microsoft365Items SET Status='Sending' WHERE Id='p1'", True, "the post is in flight")
+check(d32, "UPDATE Microsoft365Items SET Status='Applied', AppliedHash=DesiredHash, AppliedAt=?, ExternalId='msg1' WHERE Id='p1'", False, "a post applied but not closed (it is made once)", (NOW,), expect="CHECK")
+check(d32, "UPDATE Microsoft365Items SET Status='Applied', AppliedHash=DesiredHash, AppliedAt=?, ExternalId='msg1', ClosedAt=? WHERE Id='p1'", True, "the post is made and closed", (NOW, NOW))
+check(d32, "UPDATE Microsoft365Items SET Status='Failed', LastError='again' WHERE Id='p1'", False, "a made post written again", expect="closed Microsoft 365 item is not written again")
+d32.execute("UPDATE Microsoft365Settings SET TeamsEnabled=0 WHERE WorkspaceId='default'")
+check(d32, MI, True, "an approval request queued for the channel", mi('p2', target='TeamsPost', typ='ApprovalRequest', subj='apr1', key='releaseos:post:apr1', status='Approved', by='rm', at=NOW))
+check(d32, "UPDATE Microsoft365Items SET Status='Sending' WHERE Id='p2'", False, "a post sent while the Teams target is switched off", expect="target is switched off")
+check(d32, "UPDATE Microsoft365Items SET Status='Failed', LastError='Microsoft 365 answered with HTTP 400' WHERE Id='p2'", True, "a write Microsoft refused for good")
+check(d32, "INSERT INTO SyncAlerts(Id,SourceSystem,Kind,Fingerprint,ErrorMessage,FirstOccurredAt,LastOccurredAt) VALUES('al32','SyncEngine','AuthFailed','fp32','Microsoft 365 refused the refresh token: consent may have been revoked',?,?)", True, "a revoked consent can be raised as an alert", (NOW, NOW))
+# <<< UPGRADE 032 <<<
 
 print(f"\n{passed} passed, {failed} failed")
 sys.exit(1 if failed else 0)

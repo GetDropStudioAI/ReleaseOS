@@ -341,6 +341,7 @@ api.MapWebhooks();   // REOS-164
 api.MapInboundWebhookAdmin();   // REOS-166
 api.MapJiraWriteback();   // REOS-168: Jira write-back settings, approval queue, OAuth 3LO
 api.MapServiceNowWriteback();   // REOS-169: ServiceNow write-back settings, change requests, approval queue, CAB approval as a gate input
+api.MapMicrosoft365();   // REOS-172: Microsoft 365 write-back (Outlook calendar events, Teams posts): settings, consent, approval queue
 api.MapSsoAdmin();   // REOS-200: the tenant's single sign-on and SCIM settings
 api.MapJobs();   // REOS-201: the durable job queue's operations screen (depth, running, retrying, dead letters; requeue and discard)
 api.MapGitHub();   // REOS-170: the read-only GitHub App (installations, linked repositories, release manifests)

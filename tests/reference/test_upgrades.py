@@ -979,6 +979,48 @@ for sql, want, label in [
     except sqlite3.DatabaseError as e:
         check(want is not None and want in str(e), label + f" ({e})")
 # <<< UPGRADE 031 <<<
+# >>> UPGRADE 032 (REOS-172): the two Microsoft 365 tables are new and EMPTY (write-back is off: nothing is sent to Microsoft 365 after the upgrade), 15 triggers and 2 indexes are added, and nothing existing changes >>>
+t32 = baseline_db()
+for s in SCRIPTS:
+    if s.name[:3] >= "032":
+        break
+    t32.executescript(s.read_text())
+before32 = shape(t32)
+rows32 = {t: t32.execute(f"SELECT COUNT(*) FROM {t}").fetchone()[0] for t in ("Users", "ReleaseTrains", "AuditEvents", "Tenants", "Workspaces", "SyncAlerts", "FreezeWindows", "Jobs")}
+for s in SCRIPTS:
+    if s.name.startswith("032_"):
+        t32.executescript(s.read_text())
+check(all(t32.execute(f"SELECT COUNT(*) FROM {t}").fetchone() == (0,) for t in ("Microsoft365Settings", "Microsoft365Items")), "032: the Microsoft 365 tables start empty (no settings row means write-back is off, nothing is sent)")
+check({t: t32.execute(f"SELECT COUNT(*) FROM {t}").fetchone()[0] for t in rows32} == rows32, "032: existing rows are untouched")
+check(t32.execute("SELECT COUNT(*) FROM sqlite_master WHERE type='trigger' AND (name LIKE 'trg_M365_%' OR name LIKE 'trg_%_Microsoft365%')").fetchone() == (15,), "032: the fifteen Microsoft 365 triggers exist")
+check(t32.execute("SELECT COUNT(*) FROM sqlite_master WHERE type='index' AND name LIKE 'IX_Microsoft365%'").fetchone() == (2,), "032: and its two indexes")
+after32 = shape(t32)
+check({k: v for k, v in after32.items() if k in before32} == before32, "032: no existing table, index or trigger changes (nothing is rebuilt, SyncAlerts keeps its CHECK)")
+t32.execute("PRAGMA foreign_keys=ON")
+for sql, want, label in [
+    ("INSERT INTO Microsoft365Settings (WorkspaceId) VALUES ('default')", None, "032: a settings row of the default workspace takes the default tenant and is OFF"),
+    ("INSERT INTO Microsoft365Items (Id, Target, SubjectType, SubjectId, Operation, CorrelationKey, DesiredValue, DesiredHash, Status, CreatedAt) VALUES ('i1', 'OutlookEvent', 'FreezeWindow', 'f1', 'Create', 'f1-freeze@releasemgmt', '{}', printf('%064d', 0), 'Pending', '2026-12-04T00:00:00Z')", None, "032: an event can be queued Pending"),
+    ("INSERT INTO Microsoft365Items (Id, Target, SubjectType, SubjectId, Operation, CorrelationKey, DesiredValue, DesiredHash, Status, CreatedAt) VALUES ('i2', 'OutlookEvent', 'FreezeWindow', 'f1', 'Create', 'f1-freeze@releasemgmt', '{}', printf('%064d', 0), 'Pending', '2026-12-04T00:00:00Z')", "UNIQUE", "032: the same subject twice is one item"),
+    ("UPDATE Microsoft365Items SET TenantId = 'nobody' WHERE Id = 'i1'", "cannot move to another tenant", "032: an item never changes tenant"),
+    ("UPDATE Microsoft365Items SET Status = 'Approved', ApprovedAt = '2026-12-04T00:00:00Z', ApprovedByUserId = 'u1' WHERE Id = 'i1'", None, "032: a person approves it"),
+    ("UPDATE Microsoft365Items SET Status = 'Applied', AppliedHash = DesiredHash, AppliedAt = '2026-12-04T00:00:00Z', ExternalId = 'e1' WHERE Id = 'i1'", "switched off", "032: nothing is applied while write-back is off"),
+]:
+    try:
+        t32.execute(sql)
+        check(want is None, label)
+    except sqlite3.DatabaseError as e:
+        check(want is not None and want in str(e), label + f" ({e})")
+again32 = baseline_db()
+for s in SCRIPTS:
+    again32.executescript(s.read_text())
+before32b = shape(again32)
+try:
+    again32.executescript([s for s in SCRIPTS if s.name.startswith("032_")][0].read_text())
+    check(False, "032: running the script twice is refused")
+except sqlite3.IntegrityError:
+    again32.execute("ROLLBACK") if again32.in_transaction else None
+    check(shape(again32) == before32b, "032: running the script twice is refused and changes nothing")
+# <<< UPGRADE 032 <<<
 again = baseline_db()
 for s in SCRIPTS:
     again.executescript(s.read_text())

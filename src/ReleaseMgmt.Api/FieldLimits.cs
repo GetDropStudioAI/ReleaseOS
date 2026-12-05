@@ -201,6 +201,11 @@ public static class FieldLimits
         [typeof(ServiceNowWritebackEndpoints.RequestBody)] = new() { ["TrainId"] = Id },
         [typeof(ServiceNowWritebackEndpoints.ApproveBody)] = new() { ["Ids"] = Id, ["TrainId"] = Id },
         [typeof(ServiceNowWritebackEndpoints.ClientBody)] = new() { ["ClientId"] = 256, ["ClientSecret"] = 2048 },   // the same bounds ServiceNowWritebackService.SetClientCredentialsAsync checks
+        [typeof(Microsoft365Endpoints.SettingsBody)] = new() { ["EntraTenantId"] = 64, ["ClientId"] = 64, ["CalendarId"] = 400, ["CalendarLabel"] = 200, ["TeamId"] = 64, ["ChannelId"] = 200, ["ChannelLabel"] = 200 },   // REOS-172
+        [typeof(Microsoft365Endpoints.SecretBody)] = new() { ["ClientSecret"] = 2048 },   // the same bound Microsoft365Service.SetClientSecretAsync checks
+        [typeof(Microsoft365Endpoints.ExchangeBody)] = new() { ["Code"] = 4096, ["RedirectUri"] = 2048, ["State"] = 2048 },
+        [typeof(Microsoft365Endpoints.AnnounceBody)] = new() { ["TrainId"] = Id, ["Title"] = 300, ["Text"] = 4000 },   // twice the limits the service enforces after trimming control characters
+        [typeof(Microsoft365Endpoints.ApproveBody)] = new() { ["Ids"] = Id, ["Target"] = 20 },
         [typeof(InboundWebhookEndpoints.RenameBody)] = new() { ["Name"] = ReleaseModelLimits.MaxKeyName },
         [typeof(EmailEndpoints.PreferenceBody)] = new() { ["Category"] = Code, ["Channel"] = Code, ["Mode"] = Code },   // REOS-167
         [typeof(EmailEndpoints.CredentialBody)] = new() { ["Value"] = 512 },   // a password or API key; write-only

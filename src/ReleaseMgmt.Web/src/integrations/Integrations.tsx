@@ -13,13 +13,14 @@ import { ExecDigest } from '../execdigest/ExecDigest.tsx'
 import { ScheduledReports } from '../scheduledreports/ScheduledReports.tsx'
 import { ServiceNowWriteback } from '../servicenow/ServiceNowWriteback.tsx'
 import { GitHubApp } from '../github/GitHubApp.tsx'
+import { Microsoft365 } from '../microsoft365/Microsoft365.tsx'
 import { Sso } from '../sso/Sso.tsx'
 import { Jobs } from '../jobs/Jobs.tsx'
 import { Button, DataTable, EmptyState, ErrorState, LoadingState, MetricCard, NoPermissionState, Notice, PageHeading, Panel, StatusChip, TabPanel, Tabs, Time, TwoLine, type Column } from '../ui'
 import '../mgmt/mgmt.css'
 import '../tokens/tokens.css'
 import './integrations.css'
-import { DOCS, OPENAPI_PATH, TABS, byHealth, healthDetail, overallHealth, quickstart, subscriptionHealth, tokenSummary, webhookSummary, type TabId } from './integrationsLogic.ts'
+import { DOCS, OPENAPI_PATH, TABS, byHealth, initialTab, healthDetail, overallHealth, quickstart, subscriptionHealth, tokenSummary, webhookSummary, type TabId } from './integrationsLogic.ts'
 
 /**
  * Integrations (REOS-165, Management group): where an integrator's credentials and receivers are managed. One page, four tabs: an overview with the health of tokens and webhook deliveries, the API tokens
@@ -30,14 +31,14 @@ const WHO = 'Release Train Engineers and Release Managers'
 const TRAIL = ['Management', 'Integrations']
 
 export function Integrations({ me }: { me: Me }) {
-  const [tab, setTab] = useState<TabId>('overview')
+  const [tab, setTab] = useState<TabId>(() => initialTab(window.location.search))
   if (!canAdmin(me.roles)) {
     return <div className="os-page"><PageHeading trail={TRAIL} title="Integrations" /><NoPermissionState what="manage integrations" who={WHO} /></div>
   }
   return (
     <div className="os-page">
       <PageHeading trail={TRAIL} title="Integrations"
-        description="API tokens, signed webhooks, email delivery, the executive weekly digest, scheduled reports, ServiceNow change requests, the read-only GitHub App and your organisation’s single sign-on and provisioning for the systems that call ReleaseOS or listen to it, with the health of every delivery." />
+        description="API tokens, signed webhooks, email delivery, the executive weekly digest, scheduled reports, ServiceNow change requests, the read-only GitHub App, Microsoft 365 (Outlook calendar and Teams) and your organisation’s single sign-on and provisioning for the systems that call ReleaseOS or listen to it, with the health of every delivery." />
       <div className="int-page">
         <Tabs label="Integrations sections" group="integrations" value={tab} onChange={t => setTab(t as TabId)} tabs={TABS} />
         <TabPanel id="overview" group="integrations">{tab === 'overview' && <Overview onGo={setTab} />}</TabPanel>
@@ -48,6 +49,7 @@ export function Integrations({ me }: { me: Me }) {
         <TabPanel id="scheduled" group="integrations">{tab === 'scheduled' && <ScheduledReports me={me} />}</TabPanel>
         <TabPanel id="servicenow" group="integrations">{tab === 'servicenow' && <ServiceNowWriteback me={me} />}</TabPanel>
         <TabPanel id="github" group="integrations">{tab === 'github' && <GitHubApp />}</TabPanel>
+        <TabPanel id="microsoft365" group="integrations">{tab === 'microsoft365' && <Microsoft365 me={me} />}</TabPanel>
         <TabPanel id="sso" group="integrations">{tab === 'sso' && <Sso />}</TabPanel>
         <TabPanel id="jobs" group="integrations">{tab === 'jobs' && <Jobs />}</TabPanel>
         <TabPanel id="docs" group="integrations">{tab === 'docs' && <DeveloperDocs />}</TabPanel>

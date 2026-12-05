@@ -30,6 +30,7 @@ The stated fairness bound (tested in `JobQueueTests.A_flood_from_one_tenant_does
 |---|---|---|
 | `Jobs:Queue:Email` | `false` | The email sender runs as `email.pass` jobs (one per `Notifications:Email:PollSeconds` slot); the in-process loop does not start. |
 | `Jobs:Queue:Exports` | `false` | A new export also queues an `export.render` job in the same transaction; the queue renders it and runs the retention purge hourly (`export.maintenance`); the in-process loop does not start. |
+| `Jobs:Queue:Microsoft365` | `false` | The Microsoft 365 write-back pass (Outlook calendar events and Teams posts, REOS-172) runs as `m365.pass` jobs (one per `Connectors:Microsoft365:Writeback:IntervalSeconds` slot, default tenant, ceiling one); the in-process loop does not start. The pass is idempotent (the ledger, the UID, a post marked Sending first), so at-least-once is harmless. |
 | `Jobs:Worker:Enabled` | on only when a `Jobs:Queue:*` key is on | Whether this host runs the worker. A host that serves the API only can set it `false`. |
 | `Jobs:PollSeconds` / `LeaseSeconds` / `MaxAttempts` / `BackoffSeconds` / `BackoffMaxSeconds` | 2 / 60 / 5 / 10 / 3600 | Poll, lease length (the heartbeat is a third of it), attempts, backoff. |
 | `Jobs:MaxConcurrentPerHost` / `PerTenantMax` / `DefaultTypeConcurrency` / `Concurrency:<type>` | 4 / 2 / 1 / – | Concurrency (per host; the last three are counted over all hosts). |

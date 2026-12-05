@@ -1,0 +1,9 @@
+/* Deployment gate tab of Integrations (REOS-171). Layout from mgmt.css and ui.css; tokens only (docs/ui/tokens.css). */
+.dg-metrics { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: var(--gap-md); }
+.dg-form { display: grid; grid-template-columns: repeat(auto-fit, minmax(14rem, 1fr)); gap: var(--gap-md); align-items: end; }
+.dg-form .wide { grid-column: 1 / -1; }
+.dg-actions { display: flex; flex-wrap: wrap; gap: var(--gap-md); align-items: flex-start; }
+.dg-key { min-height: 8em; font-family: var(--font-mono); font-size: var(--type-mono-small); }
+.dg-url { margin: 0; padding: var(--gap-md); border: var(--border-width) solid var(--color-border-subtle); border-radius: var(--radius-md); background: var(--color-bg-subtle); font-family: var(--font-mono); font-size: var(--type-mono-small); white-space: pre-wrap; word-break: break-all; }
+.dg-small { font-size: var(--type-small); }
+.dg-limits { margin: 0; padding-left: var(--gap-lg); }

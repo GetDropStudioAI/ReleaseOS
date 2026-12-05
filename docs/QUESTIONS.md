@@ -2732,3 +2732,60 @@ Built to: `ApiCallContext` gained a Slack identity next to the API token; `Audit
 - **A Slack source in Sync health** (Q-173e); the alerts show under Notifications and Webhook.
 - **The Postgres claim of the queue and a measured rate test** against real Slack limits (a human item with the trial).
 <!-- <<< REOS-173 <<< -->
+
+<!-- >>> REOS-171 >>> -->
+## Q-171: GitHub deployment protection rule: ReleaseOS as an approval gate for environments (REOS-171, Sprint 13)
+Setup, behaviour and the limits are in `docs/GITHUB_PROTECTION.md`. Judgement calls, each "Built to ..., say if wrong".
+
+### Q-171a: a second GitHub App, because the first one is read-only by rule
+Built to: answering a deployment needs `deployments: write`, and the App of REOS-170 refuses any write or admin permission (manifest, REST client and `trg_GitHub_ReadOnlyOn*`). Rather than weaken that, the rule has its **own App** (`GitHubProtectionApps`, one live per workspace) holding exactly `deployments: write` and `metadata: read` and the `deployment_protection_rule` event. When the credentials are saved ReleaseOS asks GitHub (`GET /app`) and refuses an App with more than that, without Deployments write, without the event, or whose key is another App's. The read-only App's tests and triggers are untouched. If you would rather one App carry both, the read-only guarantee of D61 has to be restated first.
+
+### Q-171b: opt-in is the `deployment-gate` module plus an App that starts Disabled (not a host switch)
+Built to: the story says "module off = screen absent and API 404", so the feature is an add-on module like CAB and AI (D56, D57, D63): `ModuleKeys.DeploymentGate`, listed on the Modules tab with its own "Enable Deployment gate module" button and confirmation, `RequireModule` on every route, the receiver 404 for a workspace whose module is off, the tab absent from Integrations. Unlike Slack there is no host key (`Slack:Enabled`): the module is the host-level decision per workspace. The App is the second opt-in (it starts Disabled and a Disabled App decides nothing).
+
+### Q-171c: how a deployment finds "the linked release"
+Built to: through the manifests of REOS-170. A deployment's tag (`ref`, with or without `refs/tags/`) or commit (`sha`) is matched against the `ToTag` / `ToSha` of `GitHubManifests` of the rule's repository. One non-archived release: that is the one. None: rejected ("build a release manifest that ends at this tag"). More than one: rejected as ambiguous (a moved tag or two manifests for one tag must be cleaned up by a person). Deployments from a branch are found only by their commit. A different link (a field on the release, a template per environment, a deployment id in the workflow) was not built; say if wrong.
+
+### Q-171d: the rule names a gate by name, one gate per rule
+Built to: `GitHubProtectionRules.GateName` is matched case-insensitively against the release's gates. A release without that gate is rejected with the reason. "All gates required before Executing" or a list of gates per rule were not built.
+
+### Q-171e: Waived approves
+Built to: a gate that is Certified **or Waived** approves, because the app treats a waived gate as satisfied everywhere else (the gate lockout and the earlier-gate rule). The story says "held until the linked gate is Certified"; if a waiver should not open a deployment, it is one word in `GitHubProtectionDecider` and one in `trg_GitHubProtection_ApprovalNeedsCertifiedGate`. Say if wrong.
+
+### Q-171f: fail closed
+Built to: no matching rule, no release, an ambiguous release, a release without the gate, an aborted release, or a release or gate that disappeared while held are all **Rejected** with a readable reason. A deployment ReleaseOS cannot place is one it cannot vouch for. A rejected deployment is final for that request; running it again on GitHub asks again.
+
+### Q-171g: a hold is silence, answered by a poll; no job queue
+Built to: while the gate is Pending or In progress nothing is sent (GitHub keeps waiting) and the row is Held. An in-process pass every 30 s (`GitHubProtection:IntervalSeconds`) judges held rows again, sends the answer and retries answers GitHub did not take (5 times; HTTP 404 and 422 are not retried). It follows the Microsoft 365 worker's shape but **not** the durable job queue (REOS-201): there is one cheap read per held row and the answer is idempotent on GitHub's side (a second answer is a 422), so the queue's guarantees were not needed. A gate certified *now* is approved within one interval; waking the pass from the gate's own transition (an event) was not built. After 30 days GitHub gives up and the row becomes Expired, nothing sent.
+
+### Q-171h: the callback address is never called
+Built to: the `deployment_callback_url` in a request is read only for the run id (and must name the same repository); the answer goes to `{GitHub:ApiBaseUrl}repos/{repo}/actions/runs/{run}/deployment_protection_rule` built by ReleaseOS, under the same host allow-list as the read-only App, so a signed request cannot point ReleaseOS at another host.
+
+### Q-171i: decisions are audited by the system and filed under the release
+Built to: `AuditEvents` rows (entity `GitHubProtectionDecision`; Hold, Approve, Reject, Expire, Recheck, Delivered, DeliveryFailed) with **no actor** (the deployment request came from GitHub, not a person), `ReleaseTrainId` set when a release was found so it shows in the release's history. The table is never deleted from (`trg_GitHubProtection_DecisionIsKept`), a made decision is final (`trg_GitHubProtection_DecisionIsFinal`), and a request's identity never changes. A held row that is judged again with nothing new only stamps `LastCheckedAt` (no version, no audit row).
+
+### Q-171j: a Disabled App leaves deployments waiting
+Built to: a signed request to a Disabled App is answered 200 "ignored" and recorded nowhere, so the deployment keeps waiting on GitHub (up to 30 days). Rejecting everything would make turning the gate off a way to fail every deployment; the screen's dialog says what happens. Revoking likewise leaves held deployments waiting on GitHub, and says so.
+
+### Q-171k: GitHub's limits are recorded from the story, not re-checked live
+Built to: public preview; private and internal repositories need Enterprise; at most 6 custom rules per environment; GitHub's 30-day wait. They are text in `GitHubProtectionLimits`, shown on the screen and in `docs/GITHUB_PROTECTION.md`, with the date. No live check of GitHub's documentation was possible from the build environment, so they should be confirmed before they are quoted to a customer. The 6-rule limit is GitHub's and is not enforced here.
+
+### Q-171l: links in comments use `App:PublicBaseUrl`
+Built to: the comment ends with `{App:PublicBaseUrl}/trains/{id}` (D52, `PublicLinks`); without a base address it names the release and has no link, and the screen warns. The story asks for a comment "that links back": the link needs that address.
+
+### Q-171m: types and schema choices
+Built to: `DeploymentId` and `RunId` are 64-bit (`tools/gen_entities.py` `LONG_EXACT`): GitHub run ids already exceed 32 bits. The release and gate on a decision are plain ids, no foreign keys (the release may be archived; the decision stays as history), with a workspace rule at insert. Environment names are `COLLATE NOCASE` (GitHub does not tell them apart by case). One live rule per repository and environment (`UX_GitHubProtectionRules_Active`), one live App per workspace.
+
+### Q-171n: found while building
+The decision table's identity trigger refuses an update of `ReceivedAt`, which is what a test would otherwise use to age a held row; the expiry test inserts a row received long ago instead. The role matrix and the isolation tests found three missing places (the endpoint list, the workspace and tenant query filters of the three new entities, and the isolation fixture); all added. A `FakeTimeProvider` that jumps a month makes every background loop of the host spin through the skipped intervals (two minutes of test time), so no test advances the clock that far.
+
+### Q-171o: counts changed by this story
+`tools/patch_migrations.py` (134 tables, 110 indexes, 521 triggers), `SchemaContractTests`, `DisasterRecoveryDrill` (521), `test_schema.py` (roots 75, a 034 block, 1697 cases), `test_rls.py` (134 tables), `test_upgrades.py` (a 034 block), `TriggerSuiteTests` (roots 75, a 034 port), `EndpointRoleMatrixTests` (nine `/api/v1/github-protection` routes and the anonymous receiver), `WorkspaceIsolationTests`, `FieldLimits` (two bodies), `ModuleTests` (three modules), `tests-unit/integrations.test.ts` (the deploygate tab), `ModuleCatalog`, `SecretMigrator` (the sweep after a key rotation covers `github-protection`), `CLAUDE.md`, `README.md`, `docs/PROJECT_SCOPE.md`, `docs/HANDOFF.md`, `docs/RUNBOOK_OPERATIONS.md` (the 034 row), `docs/TENANCY.md` (the generated RLS table), the Postgres reports under `docs/proposals/`, and the fixtures (`seed.db`, `expected_metrics.json`). The counts in those files were 131/498/105 before; the earlier merges had left `patch_migrations.py` and the DR drill at the 129/483/103 of the Slack branch, now corrected to the real numbers. The coordinator re-chains the CHAIN 1 to 3 places of `034_github_protection.sql` and regenerates the migrations on merge (another schema session uses 035).
+
+### Not done (REOS-171)
+- **A human trial in a real GitHub organisation** (a public repository on a free plan is enough; the steps are in `docs/GITHUB_PROTECTION.md`). No test makes a live call.
+- **Waking a held deployment from the gate's own transition** instead of the 30-second poll (Q-171g), and the **job queue** for the pass.
+- **Several gates per rule, a different link between deployment and release** (Q-171c, Q-171d).
+- **A Marketplace listing or a manifest-flow creation of the App** (the App manifest the screen offers is the JSON for GitHub's manifest flow, but the redirect that exchanges the code for credentials is not built).
+- **Re-verifying GitHub's limits against its current documentation** (Q-171k).
+<!-- <<< REOS-171 <<< -->

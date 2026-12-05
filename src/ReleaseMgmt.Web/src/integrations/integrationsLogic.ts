@@ -6,10 +6,13 @@ import type { Subscription } from '../webhooks/webhooksLogic.ts'
  * The pure parts of the Integrations page (REOS-165): the health summary of API tokens and webhooks, the word and tone of each webhook's delivery health, and the quickstart text.
  * The page adds no endpoint; everything here is computed from what GET /api-tokens and GET /webhooks already return. Tested without a browser.
  */
-export type TabId = 'overview' | 'tokens' | 'webhooks' | 'email' | 'digest' | 'scheduled' | 'servicenow' | 'github' | 'microsoft365' | 'slack' | 'sso' | 'jobs' | 'docs'
-export const TABS: { id: TabId; label: string }[] = [
-  { id: 'overview', label: 'Overview' }, { id: 'tokens', label: 'API tokens' }, { id: 'webhooks', label: 'Webhooks' }, { id: 'email', label: 'Email' }, { id: 'digest', label: 'Executive digest' }, { id: 'scheduled', label: 'Scheduled reports' }, { id: 'servicenow', label: 'ServiceNow' }, { id: 'github', label: 'GitHub' }, { id: 'microsoft365', label: 'Microsoft 365' }, { id: 'slack', label: 'Slack' }, { id: 'sso', label: 'Single sign-on' }, { id: 'jobs', label: 'Background jobs' }, { id: 'docs', label: 'Developer docs' },
+export type TabId = 'overview' | 'tokens' | 'webhooks' | 'email' | 'digest' | 'scheduled' | 'servicenow' | 'github' | 'microsoft365' | 'slack' | 'deploygate' | 'sso' | 'jobs' | 'docs'
+export const TABS: { id: TabId; label: string; module?: string }[] = [
+  { id: 'overview', label: 'Overview' }, { id: 'tokens', label: 'API tokens' }, { id: 'webhooks', label: 'Webhooks' }, { id: 'email', label: 'Email' }, { id: 'digest', label: 'Executive digest' }, { id: 'scheduled', label: 'Scheduled reports' }, { id: 'servicenow', label: 'ServiceNow' }, { id: 'github', label: 'GitHub' }, { id: 'microsoft365', label: 'Microsoft 365' }, { id: 'slack', label: 'Slack' }, { id: 'deploygate', label: 'Deployment gate', module: 'deployment-gate' }, { id: 'sso', label: 'Single sign-on' }, { id: 'jobs', label: 'Background jobs' }, { id: 'docs', label: 'Developer docs' },
 ]
+
+/** The tabs of an add-on module (REOS-171) exist only while the module is on in this workspace: until the modules are known, and while it is off, the tab is absent (its API answers 404 too). */
+export const tabsFor = (modules: ReadonlySet<string> | null): { id: TabId; label: string }[] => TABS.filter(t => !t.module || (modules?.has(t.module) ?? false)).map(({ id, label }) => ({ id, label }))
 
 /** Microsoft sends the administrator back to /integrations?code=...&state=... (or ?error=...) after the consent (REOS-172): the page opens on the Microsoft 365 tab so the screen can finish the connection. Anything else opens the overview. */
 export const initialTab = (search: string): TabId => { const p = new URLSearchParams(search); return (p.has('code') && p.has('state')) || (p.has('error') && p.has('state')) ? 'microsoft365' : 'overview' }

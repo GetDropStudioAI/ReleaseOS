@@ -15,13 +15,15 @@ import { ServiceNowWriteback } from '../servicenow/ServiceNowWriteback.tsx'
 import { GitHubApp } from '../github/GitHubApp.tsx'
 import { Microsoft365 } from '../microsoft365/Microsoft365.tsx'
 import { Slack } from '../slack/Slack.tsx'
+import { DeploymentGate } from '../deploygate/DeploymentGate.tsx'
+import { useEnabledModules } from '../shell/useShell.ts'
 import { Sso } from '../sso/Sso.tsx'
 import { Jobs } from '../jobs/Jobs.tsx'
 import { Button, DataTable, EmptyState, ErrorState, LoadingState, MetricCard, NoPermissionState, Notice, PageHeading, Panel, StatusChip, TabPanel, Tabs, Time, TwoLine, type Column } from '../ui'
 import '../mgmt/mgmt.css'
 import '../tokens/tokens.css'
 import './integrations.css'
-import { DOCS, OPENAPI_PATH, TABS, byHealth, initialTab, healthDetail, overallHealth, quickstart, subscriptionHealth, tokenSummary, webhookSummary, type TabId } from './integrationsLogic.ts'
+import { DOCS, OPENAPI_PATH, byHealth, initialTab, healthDetail, overallHealth, quickstart, subscriptionHealth, tabsFor, tokenSummary, webhookSummary, type TabId } from './integrationsLogic.ts'
 
 /**
  * Integrations (REOS-165, Management group): where an integrator's credentials and receivers are managed. One page, four tabs: an overview with the health of tokens and webhook deliveries, the API tokens
@@ -32,16 +34,19 @@ const WHO = 'Release Train Engineers and Release Managers'
 const TRAIL = ['Management', 'Integrations']
 
 export function Integrations({ me }: { me: Me }) {
-  const [tab, setTab] = useState<TabId>(() => initialTab(window.location.search))
+  const [chosen, setTab] = useState<TabId>(() => initialTab(window.location.search))
+  const modules = useEnabledModules(0)
+  const tabs = tabsFor(modules)
+  const tab: TabId = tabs.some(t => t.id === chosen) ? chosen : 'overview'   // the tab of a module that is off is not there: fall back to the overview
   if (!canAdmin(me.roles)) {
     return <div className="os-page"><PageHeading trail={TRAIL} title="Integrations" /><NoPermissionState what="manage integrations" who={WHO} /></div>
   }
   return (
     <div className="os-page">
       <PageHeading trail={TRAIL} title="Integrations"
-        description="API tokens, signed webhooks, email delivery, the executive weekly digest, scheduled reports, ServiceNow change requests, the read-only GitHub App, Microsoft 365 (Outlook calendar and Teams) and your organisation’s single sign-on and provisioning for the systems that call ReleaseOS or listen to it, with the health of every delivery." />
+        description="API tokens, signed webhooks, email delivery, the executive weekly digest, scheduled reports, ServiceNow change requests, the read-only GitHub App, the deployment gate (when its module is on), Microsoft 365 (Outlook calendar and Teams) and your organisation’s single sign-on and provisioning for the systems that call ReleaseOS or listen to it, with the health of every delivery." />
       <div className="int-page">
-        <Tabs label="Integrations sections" group="integrations" value={tab} onChange={t => setTab(t as TabId)} tabs={TABS} />
+        <Tabs label="Integrations sections" group="integrations" value={tab} onChange={t => setTab(t as TabId)} tabs={tabs} />
         <TabPanel id="overview" group="integrations">{tab === 'overview' && <Overview onGo={setTab} />}</TabPanel>
         <TabPanel id="tokens" group="integrations">{tab === 'tokens' && <ApiTokens me={me} embedded />}</TabPanel>
         <TabPanel id="webhooks" group="integrations">{tab === 'webhooks' && <Webhooks me={me} embedded />}</TabPanel>
@@ -50,6 +55,7 @@ export function Integrations({ me }: { me: Me }) {
         <TabPanel id="scheduled" group="integrations">{tab === 'scheduled' && <ScheduledReports me={me} />}</TabPanel>
         <TabPanel id="servicenow" group="integrations">{tab === 'servicenow' && <ServiceNowWriteback me={me} />}</TabPanel>
         <TabPanel id="github" group="integrations">{tab === 'github' && <GitHubApp />}</TabPanel>
+        <TabPanel id="deploygate" group="integrations">{tab === 'deploygate' && <DeploymentGate />}</TabPanel>
         <TabPanel id="microsoft365" group="integrations">{tab === 'microsoft365' && <Microsoft365 me={me} />}</TabPanel>
         <TabPanel id="slack" group="integrations">{tab === 'slack' && <Slack />}</TabPanel>
         <TabPanel id="sso" group="integrations">{tab === 'sso' && <Sso />}</TabPanel>

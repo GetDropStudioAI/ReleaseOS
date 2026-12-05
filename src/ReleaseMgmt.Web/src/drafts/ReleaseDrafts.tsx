@@ -32,7 +32,12 @@ export function ReleaseDraftsPage({ me, trainId }: { me: Me; trainId?: string | 
 
   const loadTrains = useCallback(() => { getStream().then(r => { setTrains(r); setError(null); setTrain(t => t || r[0]?.id || '') }).catch(e => setError(errMsg(e, 'Could not load the releases.'))) }, [])
   useEffect(() => { loadTrains() }, [loadTrains])
-  const reload = useCallback(() => { if (train && kind !== 'runbook') listDrafts(train).then(setDrafts).catch(e => setError(errMsg(e, 'Could not load the drafts.'))); else setDrafts([]) }, [train, kind])
+  const latest = useRef(0)   // only the answer to the latest request is shown: switching release or kind must not let a slower earlier answer replace it
+  const reload = useCallback(() => {
+    const mine = ++latest.current
+    if (train && kind !== 'runbook') listDrafts(train).then(d => { if (mine === latest.current) setDrafts(d) }).catch(e => { if (mine === latest.current) setError(errMsg(e, 'Could not load the drafts.')) })
+    else setDrafts([])
+  }, [train, kind])
   useEffect(() => { setDrafts(null); reload() }, [reload])
   useEffect(() => {
     setTemplate(''); setTemplates([])

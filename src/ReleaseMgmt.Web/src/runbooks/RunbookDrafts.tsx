@@ -24,10 +24,14 @@ export function RunbookDrafts({ me, trainId, canAsk }: { me: Me; trainId: string
   const [problem, setProblem] = useState<string | null>(null)
   const { run, pending } = useAction()
 
+  // Only the answer to the latest request is shown: when the release is switched, the earlier release's (slower) answer must not replace the new one's.
+  const latest = useRef(0)
   const reload = useCallback(() => {
+    const mine = ++latest.current
+    const current = () => mine === latest.current
     if (!trainId) { setDrafts([]); return }
-    listRunbookDrafts(trainId).then(d => { setDrafts(d); setError(null) }).catch(e => setError(errMsg(e, 'Could not load the runbook drafts.')))
-    getRehearsal(trainId).then(setStatus).catch(() => setStatus(null))
+    listRunbookDrafts(trainId).then(d => { if (current()) { setDrafts(d); setError(null) } }).catch(e => { if (current()) setError(errMsg(e, 'Could not load the runbook drafts.')) })
+    getRehearsal(trainId).then(r => { if (current()) setStatus(r) }).catch(() => { if (current()) setStatus(null) })
   }, [trainId])
   useEffect(() => { setDrafts(null); setOpenId(null); reload() }, [reload])
 

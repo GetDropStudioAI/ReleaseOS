@@ -1279,7 +1279,7 @@ INSERT INTO TemplateTasks(Id,TemplateId,TemplateGateId,TaskDescription,SequenceO
         var roots = Rows(db, "SELECT m.name FROM sqlite_master m WHERE m.type='table' AND m.name NOT IN ('Users','Workspaces','Tenants') AND m.name NOT LIKE '__EF%' AND m.name NOT LIKE 'sqlite_%' AND EXISTS (SELECT 1 FROM pragma_table_info(m.name) WHERE name='TenantId') AND EXISTS (SELECT 1 FROM pragma_table_info(m.name) WHERE name='WorkspaceId')")   // REOS-200's tables are the tenant's own: TenantId, no WorkspaceId
             .Select(r => (string)r[0]!).Order().ToList();
         string[] appendOnly = ["AiCreditPacks", "GitHubManifestItems", "GitHubManifests", "SecretAccessLog", "ServiceNowCabObservations"];
-        AssertTrue(roots.Count == 68, "TenantId on every table that has WorkspaceId (68), on Users and on Workspaces, and on TenantKeys (REOS-202, no workspace)", roots.Count.ToString());
+        AssertTrue(roots.Count == 72, "TenantId on every table that has WorkspaceId (72), on Users and on Workspaces, and on TenantKeys (REOS-202, no workspace)", roots.Count.ToString());
         AssertTrue(Rows(db, "SELECT m.name FROM sqlite_master m WHERE m.type='table' AND m.name NOT LIKE '__EF%' AND m.name NOT LIKE 'sqlite_%' AND EXISTS (SELECT 1 FROM pragma_table_info(m.name) WHERE name='WorkspaceId') AND NOT EXISTS (SELECT 1 FROM pragma_table_info(m.name) WHERE name='TenantId')").Count == 0,
             "no table with WorkspaceId lacks TenantId");
         var noMoveRule = roots.Where(t => Count(db, "SELECT count(*) FROM sqlite_master WHERE type='trigger' AND name=?", $"trg_Tn_{t}_Update") == 0).ToList();

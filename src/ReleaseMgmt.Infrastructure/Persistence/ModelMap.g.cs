@@ -136,6 +136,10 @@ public static class ModelMap
         b.Entity<JobSchedules>(e => { e.ToTable("JobSchedules"); e.HasKey(e => e.Id);  });
         b.Entity<Microsoft365Settings>(e => { e.ToTable("Microsoft365Settings"); e.HasKey(e => e.WorkspaceId);  });
         b.Entity<Microsoft365Items>(e => { e.ToTable("Microsoft365Items"); e.HasKey(e => e.Id);  });
+        b.Entity<SlackConnections>(e => { e.ToTable("SlackConnections"); e.HasKey(e => e.Id);  });
+        b.Entity<SlackUserLinks>(e => { e.ToTable("SlackUserLinks"); e.HasKey(e => e.Id);  });
+        b.Entity<SlackMessages>(e => { e.ToTable("SlackMessages"); e.HasKey(e => e.Id);  });
+        b.Entity<SlackEvents>(e => { e.ToTable("SlackEvents"); e.HasKey(e => e.Id);  });
 
         // Foreign keys (from REFERENCES): let EF order dependent inserts and deletes
         b.Entity<Users>().HasOne<Tenants>().WithMany().HasForeignKey(e => e.TenantId).HasPrincipalKey(p => p.Id).OnDelete(DeleteBehavior.NoAction);
@@ -551,5 +555,24 @@ public static class ModelMap
         b.Entity<Microsoft365Items>().HasOne<Users>().WithMany().HasForeignKey(e => e.ApprovedByUserId).HasPrincipalKey(p => p.Id).OnDelete(DeleteBehavior.NoAction);
         b.Entity<Microsoft365Items>().HasOne<Users>().WithMany().HasForeignKey(e => e.LastChangedByUserId).HasPrincipalKey(p => p.Id).OnDelete(DeleteBehavior.NoAction);
         b.Entity<Microsoft365Items>().HasOne<Tenants>().WithMany().HasForeignKey(e => e.TenantId).HasPrincipalKey(p => p.Id).OnDelete(DeleteBehavior.NoAction);
+        b.Entity<SlackConnections>().HasOne<Workspaces>().WithMany().HasForeignKey(e => e.WorkspaceId).HasPrincipalKey(p => p.Id).OnDelete(DeleteBehavior.NoAction);
+        b.Entity<SlackConnections>().HasOne<Users>().WithMany().HasForeignKey(e => e.CreatedByUserId).HasPrincipalKey(p => p.Id).OnDelete(DeleteBehavior.NoAction);
+        b.Entity<SlackConnections>().HasOne<Users>().WithMany().HasForeignKey(e => e.LastChangedByUserId).HasPrincipalKey(p => p.Id).OnDelete(DeleteBehavior.NoAction);
+        b.Entity<SlackConnections>().HasOne<Tenants>().WithMany().HasForeignKey(e => e.TenantId).HasPrincipalKey(p => p.Id).OnDelete(DeleteBehavior.NoAction);
+        b.Entity<SlackUserLinks>().HasOne<Workspaces>().WithMany().HasForeignKey(e => e.WorkspaceId).HasPrincipalKey(p => p.Id).OnDelete(DeleteBehavior.NoAction);
+        b.Entity<SlackUserLinks>().HasOne<SlackConnections>().WithMany().HasForeignKey(e => e.ConnectionId).HasPrincipalKey(p => p.Id).OnDelete(DeleteBehavior.NoAction);
+        b.Entity<SlackUserLinks>().HasOne<Users>().WithMany().HasForeignKey(e => e.UserId).HasPrincipalKey(p => p.Id).OnDelete(DeleteBehavior.NoAction);
+        b.Entity<SlackUserLinks>().HasOne<Users>().WithMany().HasForeignKey(e => e.RevokedByUserId).HasPrincipalKey(p => p.Id).OnDelete(DeleteBehavior.NoAction);
+        b.Entity<SlackUserLinks>().HasOne<Users>().WithMany().HasForeignKey(e => e.LastChangedByUserId).HasPrincipalKey(p => p.Id).OnDelete(DeleteBehavior.NoAction);
+        b.Entity<SlackUserLinks>().HasOne<Tenants>().WithMany().HasForeignKey(e => e.TenantId).HasPrincipalKey(p => p.Id).OnDelete(DeleteBehavior.NoAction);
+        b.Entity<SlackMessages>().HasOne<Workspaces>().WithMany().HasForeignKey(e => e.WorkspaceId).HasPrincipalKey(p => p.Id).OnDelete(DeleteBehavior.NoAction);
+        b.Entity<SlackMessages>().HasOne<SlackConnections>().WithMany().HasForeignKey(e => e.ConnectionId).HasPrincipalKey(p => p.Id).OnDelete(DeleteBehavior.NoAction);
+        b.Entity<SlackMessages>().HasOne<Users>().WithMany().HasForeignKey(e => e.CreatedByUserId).HasPrincipalKey(p => p.Id).OnDelete(DeleteBehavior.NoAction);
+        b.Entity<SlackMessages>().HasOne<Users>().WithMany().HasForeignKey(e => e.LastChangedByUserId).HasPrincipalKey(p => p.Id).OnDelete(DeleteBehavior.NoAction);
+        b.Entity<SlackMessages>().HasOne<Tenants>().WithMany().HasForeignKey(e => e.TenantId).HasPrincipalKey(p => p.Id).OnDelete(DeleteBehavior.NoAction);
+        b.Entity<SlackEvents>().HasOne<Workspaces>().WithMany().HasForeignKey(e => e.WorkspaceId).HasPrincipalKey(p => p.Id).OnDelete(DeleteBehavior.NoAction);
+        b.Entity<SlackEvents>().HasOne<SlackConnections>().WithMany().HasForeignKey(e => e.ConnectionId).HasPrincipalKey(p => p.Id).OnDelete(DeleteBehavior.NoAction);
+        b.Entity<SlackEvents>().HasOne<Users>().WithMany().HasForeignKey(e => e.RunAsUserId).HasPrincipalKey(p => p.Id).OnDelete(DeleteBehavior.NoAction);
+        b.Entity<SlackEvents>().HasOne<Tenants>().WithMany().HasForeignKey(e => e.TenantId).HasPrincipalKey(p => p.Id).OnDelete(DeleteBehavior.NoAction);
     }
 }

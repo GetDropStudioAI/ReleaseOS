@@ -14,6 +14,7 @@ import { ScheduledReports } from '../scheduledreports/ScheduledReports.tsx'
 import { ServiceNowWriteback } from '../servicenow/ServiceNowWriteback.tsx'
 import { GitHubApp } from '../github/GitHubApp.tsx'
 import { Microsoft365 } from '../microsoft365/Microsoft365.tsx'
+import { Slack } from '../slack/Slack.tsx'
 import { Sso } from '../sso/Sso.tsx'
 import { Jobs } from '../jobs/Jobs.tsx'
 import { Button, DataTable, EmptyState, ErrorState, LoadingState, MetricCard, NoPermissionState, Notice, PageHeading, Panel, StatusChip, TabPanel, Tabs, Time, TwoLine, type Column } from '../ui'
@@ -50,6 +51,7 @@ export function Integrations({ me }: { me: Me }) {
         <TabPanel id="servicenow" group="integrations">{tab === 'servicenow' && <ServiceNowWriteback me={me} />}</TabPanel>
         <TabPanel id="github" group="integrations">{tab === 'github' && <GitHubApp />}</TabPanel>
         <TabPanel id="microsoft365" group="integrations">{tab === 'microsoft365' && <Microsoft365 me={me} />}</TabPanel>
+        <TabPanel id="slack" group="integrations">{tab === 'slack' && <Slack />}</TabPanel>
         <TabPanel id="sso" group="integrations">{tab === 'sso' && <Sso />}</TabPanel>
         <TabPanel id="jobs" group="integrations">{tab === 'jobs' && <Jobs />}</TabPanel>
         <TabPanel id="docs" group="integrations">{tab === 'docs' && <DeveloperDocs />}</TabPanel>

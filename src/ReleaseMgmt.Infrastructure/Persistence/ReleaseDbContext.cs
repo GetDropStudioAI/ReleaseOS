@@ -102,6 +102,11 @@ public class ReleaseDbContext(DbContextOptions options) : AppDbContext(options)
         b.Entity<GitHubTags>().HasQueryFilter(e => (WorkspaceId == null || e.WorkspaceId == WorkspaceId) && (TenantId == null || e.TenantId == TenantId));
         b.Entity<GitHubManifests>().HasQueryFilter(e => (WorkspaceId == null || e.WorkspaceId == WorkspaceId) && (TenantId == null || e.TenantId == TenantId));
         b.Entity<GitHubManifestItems>().HasQueryFilter(e => (WorkspaceId == null || e.WorkspaceId == WorkspaceId) && (TenantId == null || e.TenantId == TenantId));
+        // REOS-173 (Slack app): a workspace's connection, its people links, its message outbox and its verified-request record are the workspace's own.
+        b.Entity<SlackConnections>().HasQueryFilter(e => (WorkspaceId == null || e.WorkspaceId == WorkspaceId) && (TenantId == null || e.TenantId == TenantId));
+        b.Entity<SlackUserLinks>().HasQueryFilter(e => (WorkspaceId == null || e.WorkspaceId == WorkspaceId) && (TenantId == null || e.TenantId == TenantId));
+        b.Entity<SlackMessages>().HasQueryFilter(e => (WorkspaceId == null || e.WorkspaceId == WorkspaceId) && (TenantId == null || e.TenantId == TenantId));
+        b.Entity<SlackEvents>().HasQueryFilter(e => (WorkspaceId == null || e.WorkspaceId == WorkspaceId) && (TenantId == null || e.TenantId == TenantId));
         b.Entity<TenantIdentityProviders>().HasQueryFilter(e => TenantId == null || e.TenantId == TenantId);   // REOS-200: the tenant owns these (no workspace); a context built inside a tenant sees only its own
         b.Entity<TenantIdpCertificates>().HasQueryFilter(e => TenantId == null || e.TenantId == TenantId);
         b.Entity<TenantGroupRoleMappings>().HasQueryFilter(e => TenantId == null || e.TenantId == TenantId);

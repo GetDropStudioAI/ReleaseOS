@@ -29,11 +29,34 @@ public static class ApiCallContext
         public void Dispose() { if (_done) return; _done = true; Ambient.Value = previous; }
     }
 
-    /// <summary>The audit row's after-image with the token that made the call added; unchanged outside a token call.</summary>
+    /// <summary>REOS-173: the Slack person a call was made for. An Approve or Reject button runs the same domain service as the web app as the ReleaseOS person the Slack user maps to; the audit row names the Slack identity too.</summary>
+    public sealed record SlackIdentity(string ConnectionId, string TeamId, string SlackUserId, string Action);
+
+    private static readonly AsyncLocal<SlackIdentity?> AmbientSlack = new();
+    public static SlackIdentity? CurrentSlack => AmbientSlack.Value;
+
+    /// <summary>Synchronous on purpose (see <see cref="Enter"/>).</summary>
+    public static IDisposable EnterSlack(string connectionId, string teamId, string slackUserId, string action)
+    {
+        var previous = AmbientSlack.Value;
+        AmbientSlack.Value = new SlackIdentity(connectionId, teamId, slackUserId, action);
+        return new ExitSlack(previous);
+    }
+
+    private sealed class ExitSlack(SlackIdentity? previous) : IDisposable
+    {
+        private bool _done;
+        public void Dispose() { if (_done) return; _done = true; AmbientSlack.Value = previous; }
+    }
+
+    /// <summary>The audit row's after-image with the token and the Slack identity that made the call added; unchanged outside both.</summary>
     public static string? WithVia(string? afterJson)
     {
-        if (Current is not { } t) return afterJson;
-        var via = new JsonObject { ["apiTokenId"] = t.Id, ["apiToken"] = t.Name };
+        var t = Current; var sl = CurrentSlack;
+        if (t is null && sl is null) return afterJson;
+        var via = new JsonObject();
+        if (t is not null) { via["apiTokenId"] = t.Id; via["apiToken"] = t.Name; }
+        if (sl is not null) via["slack"] = new JsonObject { ["connectionId"] = sl.ConnectionId, ["teamId"] = sl.TeamId, ["slackUserId"] = sl.SlackUserId, ["action"] = sl.Action };
         JsonNode? node = afterJson is null ? null : JsonNode.Parse(afterJson);
         var obj = node as JsonObject ?? (node is null ? new JsonObject() : new JsonObject { ["value"] = node });
         obj["_via"] = via;

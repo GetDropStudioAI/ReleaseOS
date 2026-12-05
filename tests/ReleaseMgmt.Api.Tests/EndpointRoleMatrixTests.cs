@@ -495,6 +495,15 @@ public class EndpointRoleMatrixTests
         GET /api/v1/github/repositories/{id}/tags                Read
         GET /api/v1/releases/{trainId}/github-manifests          Read
         POST /api/v1/releases/{trainId}/github-manifests         Plan
+        GET /api/v1/slack                                        Admin
+        PUT /api/v1/slack/credentials                            Admin
+        POST /api/v1/slack/connections/{id}:enable               Admin
+        POST /api/v1/slack/connections/{id}:disable              Admin
+        DELETE /api/v1/slack/connections/{id}                    Admin
+        PUT /api/v1/slack/connections/{id}/channels              Admin
+        POST /api/v1/slack/connections/{id}/links                Admin
+        POST /api/v1/slack/links/{id}:revoke                     Admin
+        POST /api/v1/slack/messages                              Plan
         GET /api/v1/inbound-webhooks                             Admin
         POST /api/v1/inbound-webhooks                            Admin
         PUT /api/v1/inbound-webhooks/{id}                        Admin
@@ -521,6 +530,7 @@ public class EndpointRoleMatrixTests
         GET /api/v1/me/notification-preferences                  Read
         POST /api/v1/email/events                                Anonymous
         POST /api/inbound/v1/{endpointId}                        Anonymous
+        POST /api/slack/v1/{connectionId}/{route}                Anonymous
         POST /api/v1/email/events-secret:rotate                  Admin
         POST /api/v1/email/suppressions                          Admin
         POST /api/v1/email/test                                  Admin

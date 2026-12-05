@@ -2676,3 +2676,59 @@ Built to: a token bucket in front of Graph (burst 8, 4 requests a second, on the
 - **Chat-based approvals** (the story says "or through a later chat story"): approvals are decided in ReleaseOS only.
 - **Editing or recalling a post**, **attendees and Outlook invitations**, **several calendars or channels per workspace**, **reading anything back from Microsoft** (including Graph change notifications), and **a Microsoft 365 alert source of its own** (Q-172b).
 - **A distinct operator role** and a multi-workspace administration screen: unchanged (Admin policy only).
+<!-- >>> REOS-173 (Slack app, upgrade 033): one block, so a merge with another story's entries is a paste >>> -->
+## Q-173: Slack app: announcements, status and interactive approvals recorded through services (REOS-173, Sprint 13)
+Setup, behaviour and the human trial are in `docs/SLACK.md`. Judgement calls, each "Built to ..., say if wrong".
+
+### Q-173a: the schema is four tables, 25 triggers, 5 indexes (upgrade 033)
+Built to: `SlackConnections` (one live connection per workspace and per Slack workspace, `Status` Disabled by default / Active / Revoked, two channels), `SlackUserLinks` (a Slack user to a ReleaseOS person, by verified email), `SlackMessages` (the outbox and its log), `SlackEvents` (every verified request, keyed by Slack's own id, with who it ran as and the outcome). After it: **129 tables, 483 triggers (25 new), 103 indexes (5 new)**; the oracle is **1557 cases** (82 new, all on both engines; every new trigger has a proving case, `parity_unproven.txt` is unchanged). All four are workspace-owned rows with the tenant rules of upgrades 028 to 031 (`TenantId`, insert and move rules). The script is chained after 031 (guard `20261204144818_Schema` + `20261204144845_Triggers`; result `20261204232740_Schema` + `20261204232751_Triggers`): the coordinator re-chains it after 032 on merge (`CHAIN 1/2/3`). Nothing existing is rebuilt. A database rule, not just the service, refuses to queue a message for a connection that is not Active, so "a disabled connector sends nothing" holds against a second client.
+
+### Q-173b: opt-in is on two levels, and the host level is an addition to the story
+Built to: `Slack:Enabled` (default **false**) is the host's switch (receiver 404, queue worker not started for Slack, the screen says so); a connection is the second (it starts Disabled). The story asked for opt-in connectors; a host that never wants Slack gets no route that answers and no worker. Say if the host key should go (the connection's status already stops everything).
+
+### Q-173c: a Slack app per workspace, credentials pasted; the OAuth v2 distributed install is NOT built
+Built to: an administrator creates a Slack app in their own Slack workspace and pastes the bot token and signing secret (write-only; one envelope file per connection in the per-tenant secret store, name `slack:{connection id}`; never SQLite, configuration, audit, logs or answers: a canary scan in `SlackApiTests` reads the database files, the host log, the answers and the audit rows). ReleaseOS verifies the token with `auth.test` and records the Slack workspace. The story's scope also names "OAuth v2 install"; the install redirect, `state` check and the client id and secret need a public HTTPS redirect URL and a registered distributed app, which only a human with a real Slack app can prove, and a Marketplace listing needs it. **Not done**; the credentials, the signing check, the secret store and the connection model are what the install would feed.
+
+### Q-173d: one signing secret per connection, found by the connection id in the address
+Built to: the three request URLs carry the connection id (like the inbound webhook receivers: the id is not a secret, the signing secret is), so the secret to verify with is found before anything in the body is trusted. A request whose team id is not the connected Slack workspace is refused (`SlackTeamMismatch`).
+
+### Q-173e: alerts use the sources the schema already has
+Built to: `SyncAlerts.SourceSystem` has no Slack value, so a failed send is `Notifications` (`AuthFailed`, `NotFound`; the queue's own dead-letter alert too) and an inbound refusal is `Webhook` (`AuthFailed`, `Mismatch`), each deduplicated and with the SignalR push. No change to the `SyncAlerts` CHECK; adding a `Slack` source would be a one-line schema change if the Sync health screen should name it.
+
+### Q-173f: who a Slack user is: the email Slack reports, linked on first use
+Built to: needs the `users:read.email` scope; the first command or button of a Slack user whose Slack email equals an active workspace member's email (any case) makes the link (audited as the person's own). No email, a bot, a deleted user or no match: refused in Slack in words, nothing changes, no link. An administrator can revoke a link (final for that row: the person is refused until an administrator links them again by hand) and can link a Slack member id to a person. This trusts the email Slack verified; a workspace where members can set unverified addresses should link by hand and revoke. Say if automatic linking should be off by default (a one-line change: only hand links count).
+
+### Q-173g: what a button can do: four ids, the web app's services, the web app's roles
+Built to: only `reos.approval.approve`, `reos.approval.changes`, `reos.change.approve`, `reos.change.reject` (and the forms they open) are honoured; every other action id, including a forged `reos.gate.certify`, is refused with `SlackActionUnknown` and recorded, and the code has no path to `GateService`. An approval seat goes to the first seat the person may decide (the web app's own `CanDecide`), then `ApprovalService.DecideAsync`; a change goes to `ChangeRequestService.DecideAsync` after the same policy the web route uses (`Policies.CabDecide`, evaluated by the real authorization service against the person's workspace role) and the CAB module check (the web routes answer 404 while it is off). Separation of duties, conflict reasons, policy checks and notes are therefore the services', not a copy. Proven in `SlackApiTests` (requester refused, unmapped refused, Viewer refused, revoked link refused, open gates refused, conflict needs a reason, the audit row is the web row plus `_via.slack`).
+
+### Q-173h: reasons are collected in a Slack form, and the form shows the web app's refusal
+Built to: Request changes and Reject open a modal with one required text box; Approve on a change that has conflicts opens the same modal with the web app's conflict words when the service says it needs a reason (the service decides, nothing is guessed). A form refused by a rule is answered with Slack's `response_action: errors`, so the person reads it in the form. The person is told the outcome of a button in an ephemeral reply through `response_url` (only a `hooks.slack.com` address; `Slack:ResponseHosts`); a submitted form closes with no further message (Slack gives forms no response address). The original message is not edited (Slack would need `chat:update`; the web app is the record).
+
+### Q-173i: prompts are posted by a person, not automatically
+Built to: an approval prompt (and its buttons) is a message a Release Manager or RTE posts (Integrations → Slack → Post, or `POST /slack/messages`), built from the approval or change as it is then. Posting one automatically when an approval is requested needs the notification preferences story's preferences and a decision on whom to ping; not built.
+
+### Q-173j: sends go through the job queue; one job per message; the worker follows `Slack:Enabled`
+Built to: `slack.send` (idempotent on the message id, so enqueueing twice is one job); a rate limit uses the queue's `Retry-After` handling (`JobRetryException.RetryAfter`); a bad token or an unreachable channel is permanent; a dead letter marks the message Failed (`OnDeadLetterAsync`) and raises the queue's alert; a message already Sent is never posted again. `Jobs:Worker:Enabled` now defaults on when `Slack:Enabled` is on, as it does for the migrated Email and Exports keys. The enqueue happens just after the message's transaction (the queue has its own database path); if it fails the row is marked Failed and an alert raised, so nothing sits Queued forever.
+
+### Q-173k: text safety
+Built to: a person's announcement is escaped to Slack's only escapes (`&`, `<`, `>`), so `<!channel>`, `<@U…>` and `<https://…|text>` are shown as typed; `unfurl_links`, `unfurl_media` and `link_names` are off. A status post and an approval prompt are built by ReleaseOS from the release (key, title, status, risk, dates, gate names): no ticket or customer text (D12), and the job payload is only the message id.
+
+### Q-173l: `/releaseos status` is read-only and for mapped people
+Built to: any role, but only a mapped, active member; up to ten open releases, or one by key or title text. It reads through the workspace query filter; it writes nothing but its event row.
+
+### Q-173m: the audit identity
+Built to: `ApiCallContext` gained a Slack identity next to the API token; `Audit()` adds `_via.slack = {connectionId, teamId, slackUserId, action}` to the after-image of every service write made under it. Rows that triggers write carry only the person, as for tokens.
+
+### Q-173n: found by the isolation test, fixed
+`WorkspaceIsolationTests` found that a member of workspace B could read workspace A's Slack connection (the four new entities were missing from the workspace and tenant query filters in `ReleaseDbContext`). Fixed, and the isolation fixture now holds a Slack connection, link and event of workspace A.
+
+### Q-173o: counts changed by this story
+`tools/patch_migrations.py` (129 tables, 103 indexes, 483 triggers), `SchemaContractTests`, `DisasterRecoveryDrill` (483), `test_schema.py` (roots 70, a 033 block), `test_rls.py` (129 tables), `test_upgrades.py` (a 033 block), `TriggerSuiteTests` (roots 70, a 033 port), `EndpointRoleMatrixTests` (nine `/api/v1/slack` routes and the anonymous receiver), `WorkspaceIsolationTests`, `FieldLimits` (four bodies), `tests/e2e` `integrations.spec.ts` (twelve tabs) and `tests-unit/integrations.test.ts`, `CLAUDE.md`, `README.md`, `docs/PROJECT_SCOPE.md`, `docs/HANDOFF.md`, `docs/TENANCY.md` (the generated RLS table), and the Postgres reports under `docs/proposals/`.
+
+### Not done (REOS-173)
+- **A human trial in a real Slack workspace** (the checklist is in `docs/SLACK.md`). No test makes a live call.
+- **OAuth v2 distributed install** and a **Marketplace listing** (Q-173c; prerequisites are recorded in `docs/SLACK.md`).
+- **Automatic approval prompts**, message updates after a decision, direct messages, threads, Enterprise Grid, scheduled messages (Q-173h, Q-173i).
+- **A Slack source in Sync health** (Q-173e); the alerts show under Notifications and Webhook.
+- **The Postgres claim of the queue and a measured rate test** against real Slack limits (a human item with the trial).
+<!-- <<< REOS-173 <<< -->

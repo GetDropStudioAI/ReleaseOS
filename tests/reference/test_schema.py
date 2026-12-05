@@ -275,6 +275,7 @@ assert_true(sorted(roots) == sorted(['Teams','Holidays','TrainTemplates','CommTe
             'AiActions','AiAllowancePeriods','AiUsageLedger','AiCreditPacks','EmailOutbox','EmailSuppressions','NotificationPreferences','InboundWebhookEndpoints','InboundWebhookDeliveries','JiraWritebackSettings','JiraWritebacks','ExecDigestSettings','ExecDigestRecipients','ExecDigestSends','ScheduledReports','ScheduledReportRecipients','ScheduledReportSends','ServiceNowWritebackSettings','ServiceNowChanges','ServiceNowCabObservations',
             'GitHubInstallations','GitHubRepositories','GitHubPullRequests','GitHubTags','GitHubManifests','GitHubManifestItems',
             'Microsoft365Settings','Microsoft365Items',   # UPGRADE 032 (REOS-172)
+            'SlackConnections','SlackUserLinks','SlackMessages','SlackEvents',   # UPGRADE 033 (REOS-173)
             'SecretAccessLog']), "WorkspaceId on every root table, and only there", str(sorted(roots)))
 moving = [t for t in roots if t not in ('AuditEvents', 'SecretAccessLog') and not db6.execute(f"SELECT 1 FROM sqlite_master WHERE type='trigger' AND name='trg_Ws_{t}_Update'").fetchone()]
 assert_true(moving == [], "every root table but the append-only audit log and secret access log refuses a change of workspace", str(moving))
@@ -1837,9 +1838,8 @@ def tn_roots(db):
     names = [r[0] for r in db.execute("SELECT name FROM sqlite_master WHERE type='table'").fetchall()]
     # UPGRADE 029's tables are the tenant's own (TenantId, no WorkspaceId): they are not roots of a workspace
     return sorted(t for t in names if t not in ('Users', 'Workspaces', 'Tenants') and {'TenantId', 'WorkspaceId'} <= {c[1] for c in db.execute(f"PRAGMA table_info({t})").fetchall()})
-    return sorted(t for t in names if t not in ('Users', 'Workspaces', 'Tenants') and {'TenantId', 'WorkspaceId'} <= {c[1] for c in db.execute(f"PRAGMA table_info({t})").fetchall()})
 ROOTS_028 = tn_roots(dn)
-assert_true(len(ROOTS_028) == 68 and 'AuditEvents' in ROOTS_028 and 'WorkspaceMembers' in ROOTS_028 and 'ReleaseTrains' in ROOTS_028 and 'SecretAccessLog' in ROOTS_028, "TenantId on every table that has WorkspaceId (68), on Users and on Workspaces, and on TenantKeys (REOS-202, no workspace), and nowhere else", str(len(ROOTS_028)))
+assert_true(len(ROOTS_028) == 72 and 'AuditEvents' in ROOTS_028 and 'WorkspaceMembers' in ROOTS_028 and 'ReleaseTrains' in ROOTS_028 and 'SecretAccessLog' in ROOTS_028, "TenantId on every table that has WorkspaceId (72), on Users and on Workspaces, and on TenantKeys (REOS-202, no workspace), and nowhere else", str(len(ROOTS_028)))
 APPEND_ONLY_028 = ['AiCreditPacks', 'GitHubManifestItems', 'GitHubManifests', 'SecretAccessLog', 'ServiceNowCabObservations']
 no_update_rule = [t for t in ROOTS_028 if not dn.execute(f"SELECT 1 FROM sqlite_master WHERE type='trigger' AND name='trg_Tn_{t}_Update'").fetchone()]
 assert_true(no_update_rule == APPEND_ONLY_028, "every root table but the five whose own rule refuses every update has the tenant move rule", str(no_update_rule))
@@ -1901,6 +1901,10 @@ check(dn, "INSERT INTO ScheduledReports(WorkspaceId,TenantId) VALUES('wt','defau
 check(dn, "INSERT INTO ServiceNowCabObservations(WorkspaceId,TenantId) VALUES('wt','default')", False, "ServiceNowCabObservations: a row of Acme's workspace stamped with the default tenant", expect=TN_INSERT)
 check(dn, "INSERT INTO ServiceNowChanges(WorkspaceId,TenantId) VALUES('wt','default')", False, "ServiceNowChanges: a row of Acme's workspace stamped with the default tenant", expect=TN_INSERT)
 check(dn, "INSERT INTO ServiceNowWritebackSettings(WorkspaceId,TenantId) VALUES('wt','default')", False, "ServiceNowWritebackSettings: a row of Acme's workspace stamped with the default tenant", expect=TN_INSERT)
+check(dn, "INSERT INTO SlackConnections(WorkspaceId,TenantId) VALUES('wt','default')", False, "SlackConnections: a row of Acme's workspace stamped with the default tenant", expect=TN_INSERT)
+check(dn, "INSERT INTO SlackEvents(WorkspaceId,TenantId) VALUES('wt','default')", False, "SlackEvents: a row of Acme's workspace stamped with the default tenant", expect=TN_INSERT)
+check(dn, "INSERT INTO SlackMessages(WorkspaceId,TenantId) VALUES('wt','default')", False, "SlackMessages: a row of Acme's workspace stamped with the default tenant", expect=TN_INSERT)
+check(dn, "INSERT INTO SlackUserLinks(WorkspaceId,TenantId) VALUES('wt','default')", False, "SlackUserLinks: a row of Acme's workspace stamped with the default tenant", expect=TN_INSERT)
 check(dn, "INSERT INTO SyncAlerts(WorkspaceId,TenantId) VALUES('wt','default')", False, "SyncAlerts: a row of Acme's workspace stamped with the default tenant", expect=TN_INSERT)
 check(dn, "INSERT INTO Teams(WorkspaceId,TenantId) VALUES('wt','default')", False, "Teams: a row of Acme's workspace stamped with the default tenant", expect=TN_INSERT)
 check(dn, "INSERT INTO ThresholdBreaches(WorkspaceId,TenantId) VALUES('wt','default')", False, "ThresholdBreaches: a row of Acme's workspace stamped with the default tenant", expect=TN_INSERT)
@@ -2001,6 +2005,10 @@ check(ds, "UPDATE ScheduledReportSends SET TenantId='default' WHERE WorkspaceId=
 check(ds, "UPDATE ScheduledReports SET TenantId='default' WHERE WorkspaceId='wt'", False, "ScheduledReports: a row moved to another tenant", expect=TN_MOVE)
 check(ds, "UPDATE ServiceNowChanges SET TenantId='default' WHERE WorkspaceId='wt'", False, "ServiceNowChanges: a row moved to another tenant", expect=TN_MOVE)
 check(ds, "UPDATE ServiceNowWritebackSettings SET TenantId='default' WHERE WorkspaceId='wt'", False, "ServiceNowWritebackSettings: a row moved to another tenant", expect=TN_MOVE)
+check(ds, "UPDATE SlackConnections SET TenantId='default' WHERE WorkspaceId='wt'", False, "SlackConnections: a row moved to another tenant", expect=TN_MOVE)
+check(ds, "UPDATE SlackEvents SET TenantId='default' WHERE WorkspaceId='wt'", False, "SlackEvents: a row moved to another tenant", expect=TN_MOVE)
+check(ds, "UPDATE SlackMessages SET TenantId='default' WHERE WorkspaceId='wt'", False, "SlackMessages: a row moved to another tenant", expect=TN_MOVE)
+check(ds, "UPDATE SlackUserLinks SET TenantId='default' WHERE WorkspaceId='wt'", False, "SlackUserLinks: a row moved to another tenant", expect=TN_MOVE)
 check(ds, "UPDATE SyncAlerts SET TenantId='default' WHERE WorkspaceId='wt'", False, "SyncAlerts: a row moved to another tenant", expect=TN_MOVE)
 check(ds, "UPDATE Teams SET TenantId='default' WHERE WorkspaceId='wt'", False, "Teams: a row moved to another tenant", expect=TN_MOVE)
 check(ds, "UPDATE ThresholdBreaches SET TenantId='default' WHERE WorkspaceId='wt'", False, "ThresholdBreaches: a row moved to another tenant", expect=TN_MOVE)
@@ -2323,6 +2331,99 @@ check(d32, "UPDATE Microsoft365Items SET Status='Sending' WHERE Id='p2'", False,
 check(d32, "UPDATE Microsoft365Items SET Status='Failed', LastError='Microsoft 365 answered with HTTP 400' WHERE Id='p2'", True, "a write Microsoft refused for good")
 check(d32, "INSERT INTO SyncAlerts(Id,SourceSystem,Kind,Fingerprint,ErrorMessage,FirstOccurredAt,LastOccurredAt) VALUES('al32','SyncEngine','AuthFailed','fp32','Microsoft 365 refused the refresh token: consent may have been revoked',?,?)", True, "a revoked consent can be raised as an alert", (NOW, NOW))
 # <<< UPGRADE 032 <<<
+
+# >>> UPGRADE 033 (REOS-173): Slack app. A connection is one Slack workspace of one ReleaseOS workspace, opt-in; a disabled connector sends nothing; links, messages and events never move >>>
+SECTION = "Slack app: connections, user links, the message outbox and the verified-event record (REOS-173)"
+print(SECTION)
+d33 = db_fresh()
+d33.executescript(f"""
+INSERT INTO Tenants(Id,Name,Slug,CreatedAt) VALUES('acme','Acme','acme','{NOW}'),('globex','Globex','globex','{NOW}');
+INSERT INTO Workspaces(Id,Name,Slug,CreatedAt,TenantId) VALUES('wa','Acme prod','acme-prod','{NOW}','acme'),('wb','Acme test','acme-test','{NOW}','acme'),('wg','Globex','globex','{NOW}','globex');
+INSERT INTO Users(Id,Email,DisplayName,Role,TenantId) VALUES('ua','a@acme.example','Acme RTE','RTE','acme'),('ug','g@globex.example','Globex RTE','RTE','globex');
+""")
+SC = "INSERT INTO SlackConnections(Id,WorkspaceId,SlackTeamId,SlackTeamName,BotUserId,Status,AnnouncementChannelId,AnnouncementChannelName,StatusChannelId,StatusChannelName,CredentialsSetAt,CreatedByUserId,CreatedAt,TenantId) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,'" + NOW + "',?)"
+check(d33, SC, True, "a connection starts Disabled with no credentials verified", ('c1', 'wa', 'T01ACME', 'Acme', None, 'Disabled', None, None, None, None, None, 'ua', 'acme'))
+assert_true(d33.execute("SELECT Status, CredentialVersion, Version FROM SlackConnections WHERE Id='c1'").fetchone() == ('Disabled', 1, 1), "a new connection is Disabled (opt-in), at credential version 1")
+check(d33, SC, False, "a second live connection for the same ReleaseOS workspace", ('c2', 'wa', 'T02ACME', 'Acme 2', None, 'Disabled', None, None, None, None, None, 'ua', 'acme'), expect="UNIQUE")
+check(d33, SC, False, "the same Slack workspace connected twice", ('c2', 'wb', 'T01ACME', 'Acme', None, 'Disabled', None, None, None, None, None, 'ua', 'acme'), expect="UNIQUE")
+check(d33, SC, True, "another ReleaseOS workspace with its own Slack workspace", ('c2', 'wb', 'T02ACME', 'Acme test', 'U0BOT2', 'Active', 'C0ANN', 'announcements', 'C0STAT', 'release-status', NOW, 'ua', 'acme'))
+check(d33, SC, False, "an Active connection whose credentials were never verified", ('c3', 'wg', 'T03GLOBEX', 'Globex', None, 'Active', None, None, None, None, None, 'ug', 'globex'), expect="CHECK")
+check(d33, SC, False, "a team id that is not a Slack team id", ('c3', 'wg', 'x1', 'Globex', None, 'Disabled', None, None, None, None, None, 'ug', 'globex'), expect="CHECK")
+check(d33, SC, False, "a channel id with no channel name", ('c3', 'wg', 'T03GLOBEX', 'Globex', None, 'Disabled', 'C0ANN', None, None, None, None, 'ug', 'globex'), expect="CHECK")
+check(d33, SC, False, "a channel id that is not a channel id", ('c3', 'wg', 'T03GLOBEX', 'Globex', None, 'Disabled', 'U0ANN', 'announcements', None, None, None, 'ug', 'globex'), expect="CHECK")
+check(d33, SC, False, "a status that does not exist", ('c3', 'wg', 'T03GLOBEX', 'Globex', None, 'Paused', None, None, None, None, None, 'ug', 'globex'), expect="CHECK")
+check(d33, SC, False, "a connection of a tenant that does not exist", ('c3', 'wg', 'T03GLOBEX', 'Globex', None, 'Disabled', None, None, None, None, None, 'ug', 'nobody'), expect=TN_INSERT)
+check(d33, SC, False, "a connection of Globex stamped into Acme's workspace", ('c3', 'wa', 'T03GLOBEX', 'Globex', None, 'Disabled', None, None, None, None, None, 'ug', 'globex'), expect=TN_INSERT)
+check(d33, SC, True, "a connection of Globex in Globex's workspace", ('c3', 'wg', 'T03GLOBEX', 'Globex', None, 'Disabled', None, None, None, None, None, 'ug', 'globex'))
+check(d33, "UPDATE SlackConnections SET WorkspaceId='wb' WHERE Id='c1'", False, "a connection moved to another workspace", expect="cannot move to another workspace")
+check(d33, "UPDATE SlackConnections SET TenantId='globex' WHERE Id='c1'", False, "a connection moved to another tenant", expect=TN_MOVE)
+check(d33, "UPDATE SlackConnections SET SlackTeamId='T09OTHER' WHERE Id='c1'", False, "a connection pointed at another Slack workspace", expect="keeps its Slack workspace")
+check(d33, "UPDATE SlackConnections SET SlackTeamId=SlackTeamId, Status='Active', BotUserId='U0BOT1', CredentialsSetAt='" + NOW + "', CredentialVersion=2, Version=2 WHERE Id='c1'", True, "a connection verified and enabled")
+check(d33, "UPDATE SlackConnections SET Status='Revoked' WHERE Id='c2'", True, "a connection revoked")
+check(d33, "UPDATE SlackConnections SET Status='Active' WHERE Id='c2'", False, "a revoked connection brought back", expect="revoked Slack connection is final")
+check(d33, "UPDATE SlackConnections SET Status='Disabled' WHERE Id='c2'", False, "a revoked connection disabled instead", expect="revoked Slack connection is final")
+check(d33, SC, True, "the Slack workspace of a revoked connection can be connected again as a new connection", ('c4', 'wb', 'T02ACME', 'Acme test', None, 'Disabled', None, None, None, None, None, 'ua', 'acme'))
+# user links
+SU = "INSERT INTO SlackUserLinks(Id,WorkspaceId,ConnectionId,SlackUserId,UserId,VerifiedEmail,Status,LinkedAt,RevokedAt,TenantId) VALUES(?,?,?,?,?,?,?,'" + NOW + "',?,?)"
+check(d33, SU, True, "a Slack user linked to an Acme person", ('l1', 'wa', 'c1', 'U0ALICE', 'ua', 'a@acme.example', 'Active', None, 'acme'))
+check(d33, SU, False, "the same Slack user linked twice at once", ('l2', 'wa', 'c1', 'U0ALICE', 'ua', 'a@acme.example', 'Active', None, 'acme'), expect="UNIQUE")
+check(d33, SU, False, "a link of another workspace to this connection", ('l2', 'wb', 'c1', 'U0BOB', 'ua', 'a@acme.example', 'Active', None, 'acme'), expect="belongs to another workspace")
+check(d33, SU, False, "a link to a person of another tenant", ('l2', 'wa', 'c1', 'U0BOB', 'ug', 'g@globex.example', 'Active', None, 'acme'), expect="own tenant")
+check(d33, SU, False, "an email that is not lower case", ('l2', 'wa', 'c1', 'U0BOB', 'ua', 'A@Acme.example', 'Active', None, 'acme'), expect="CHECK")
+check(d33, SU, False, "a Slack user id that is not a user id", ('l2', 'wa', 'c1', 'C0BOB', 'ua', 'a@acme.example', 'Active', None, 'acme'), expect="CHECK")
+check(d33, SU, False, "a revoked link with no revocation time", ('l2', 'wa', 'c1', 'U0BOB', 'ua', 'a@acme.example', 'Revoked', None, 'acme'), expect="CHECK")
+check(d33, "UPDATE SlackUserLinks SET WorkspaceId='wb' WHERE Id='l1'", False, "a link moved to another workspace", expect="cannot move to another workspace")
+check(d33, "UPDATE SlackUserLinks SET TenantId='globex' WHERE Id='l1'", False, "a link moved to another tenant", expect=TN_MOVE)
+check(d33, "UPDATE SlackUserLinks SET UserId='rte' WHERE Id='l1'", False, "a link handed to another person", expect="keeps its Slack user and its person")
+check(d33, "UPDATE SlackUserLinks SET SlackUserId='U0EVE' WHERE Id='l1'", False, "a link handed to another Slack user", expect="keeps its Slack user and its person")
+check(d33, "UPDATE SlackUserLinks SET LastUsedAt='" + NOW + "', Version=2 WHERE Id='l1'", True, "a link stamped as used")
+check(d33, "UPDATE SlackUserLinks SET Status='Revoked', RevokedAt='" + NOW + "', RevokedByUserId='ua', Version=3 WHERE Id='l1'", True, "a link revoked")
+check(d33, "UPDATE SlackUserLinks SET Status='Active', RevokedAt=NULL WHERE Id='l1'", False, "a revoked link reactivated", expect="revoked Slack link is final")
+check(d33, SU, True, "the same Slack user linked again after the first link was revoked", ('l3', 'wa', 'c1', 'U0ALICE', 'ua', 'a@acme.example', 'Active', None, 'acme'))
+# messages
+SM = "INSERT INTO SlackMessages(Id,WorkspaceId,ConnectionId,Kind,ChannelId,ChannelName,SubjectType,SubjectId,Text,Status,SlackTs,AttemptCount,LastError,CreatedByUserId,CreatedAt,SentAt,TenantId) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,'ua','" + NOW + "',?,?)"
+check(d33, SM, True, "an announcement queued for an Active connection", ('m1', 'wa', 'c1', 'Announcement', 'C0ANN', 'announcements', None, None, 'Release R26.12 goes live Friday', 'Queued', None, 0, None, None, 'acme'))
+check(d33, SM, False, "a message queued for a Disabled connection", ('m2', 'wg', 'c3', 'Announcement', 'C0ANN', 'announcements', None, None, 'hello', 'Queued', None, 0, None, None, 'globex'), expect="sends nothing")
+check(d33, SM, False, "a message queued for a Revoked connection", ('m2', 'wb', 'c2', 'Announcement', 'C0ANN', 'announcements', None, None, 'hello', 'Queued', None, 0, None, None, 'acme'), expect="sends nothing")
+check(d33, SM, False, "a message of another workspace on this connection", ('m2', 'wb', 'c1', 'Announcement', 'C0ANN', 'announcements', None, None, 'hello', 'Queued', None, 0, None, None, 'acme'), expect="belongs to another workspace")
+check(d33, SM, False, "a message stamped with another tenant", ('m2', 'wa', 'c1', 'Announcement', 'C0ANN', 'announcements', None, None, 'hello', 'Queued', None, 0, None, None, 'globex'), expect=TN_INSERT)
+check(d33, SM, False, "an empty message", ('m2', 'wa', 'c1', 'Announcement', 'C0ANN', 'announcements', None, None, '   ', 'Queued', None, 0, None, None, 'acme'), expect="CHECK")
+check(d33, SM, False, "a kind that does not exist", ('m2', 'wa', 'c1', 'Broadcast', 'C0ANN', 'announcements', None, None, 'hello', 'Queued', None, 0, None, None, 'acme'), expect="CHECK")
+check(d33, SM, False, "a sent message with no Slack timestamp", ('m2', 'wa', 'c1', 'Announcement', 'C0ANN', 'announcements', None, None, 'hello', 'Sent', None, 1, None, NOW, 'acme'), expect="CHECK")
+check(d33, SM, False, "a failed message that says nothing about why", ('m2', 'wa', 'c1', 'Announcement', 'C0ANN', 'announcements', None, None, 'hello', 'Failed', None, 5, None, None, 'acme'), expect="CHECK")
+check(d33, SM, False, "an approval prompt with no approval to decide", ('m2', 'wa', 'c1', 'ApprovalPrompt', 'C0ANN', 'announcements', None, None, 'hello', 'Queued', None, 0, None, None, 'acme'), expect="CHECK")
+check(d33, SM, False, "a subject type with no subject id", ('m2', 'wa', 'c1', 'Status', 'C0STAT', 'release-status', 'Release', None, 'hello', 'Queued', None, 0, None, None, 'acme'), expect="CHECK")
+check(d33, SM, True, "an approval prompt for an approval", ('m3', 'wa', 'c1', 'ApprovalPrompt', 'C0ANN', 'announcements', 'Approval', 'ap1', 'Approval needed: R26.12 to Production', 'Queued', None, 0, None, None, 'acme'))
+check(d33, "UPDATE SlackMessages SET WorkspaceId='wb' WHERE Id='m1'", False, "a message moved to another workspace", expect="cannot move to another workspace")
+check(d33, "UPDATE SlackMessages SET TenantId='globex' WHERE Id='m1'", False, "a message moved to another tenant", expect=TN_MOVE)
+check(d33, "UPDATE SlackMessages SET Text='something else' WHERE Id='m1'", False, "a queued message reworded after it was confirmed", expect="never change after it is queued")
+check(d33, "UPDATE SlackMessages SET ChannelId='C0ELSE' WHERE Id='m1'", False, "a queued message sent to another channel after it was confirmed", expect="never change after it is queued")
+check(d33, "UPDATE SlackMessages SET Status='Queued', AttemptCount=1, LastError='ratelimited', Version=2 WHERE Id='m1'", True, "a try recorded on a queued message")
+check(d33, "UPDATE SlackMessages SET Status='Sent', SlackTs='1733310000.000100', SentAt='" + NOW + "', AttemptCount=2, Version=3 WHERE Id='m1'", True, "a message sent")
+check(d33, "UPDATE SlackMessages SET Status='Queued', SlackTs=NULL, SentAt=NULL WHERE Id='m1'", False, "a sent message queued again", expect="sent Slack message is final")
+check(d33, "UPDATE SlackMessages SET SlackTs='1733310000.000999' WHERE Id='m1'", False, "a sent message given another Slack timestamp", expect="sent Slack message is final")
+check(d33, "UPDATE SlackMessages SET Status='Failed', LastError='channel_not_found' WHERE Id='m3'", True, "a message that could not be delivered")
+check(d33, "UPDATE SlackMessages SET Status='Queued', Version=3 WHERE Id='m3'", True, "a failed message queued again by a person")
+# events
+SE = "INSERT INTO SlackEvents(Id,WorkspaceId,ConnectionId,EventKey,Kind,ActionId,SlackUserId,BodySha256,Status,Outcome,RefusalGuard,RunAsUserId,ReceivedAt,TenantId) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,'" + NOW + "',?)"
+SH = 'a' * 64
+check(d33, SE, True, "a verified button press recorded", ('e1', 'wa', 'c1', '1337.42.abc', 'Interaction', 'reos.approval.approve', 'U0ALICE', SH, 'Processed', 'Approved the Release owner seat', None, 'ua', 'acme'))
+check(d33, SE, False, "the same Slack id twice on a connection", ('e2', 'wa', 'c1', '1337.42.abc', 'Interaction', 'reos.approval.approve', 'U0ALICE', SH, 'Processed', None, None, 'ua', 'acme'), expect="UNIQUE")
+check(d33, SE, True, "a refusal recorded with its reason", ('e2', 'wa', 'c1', '1337.43.abc', 'Interaction', 'reos.approval.approve', 'U0MALLORY', SH, 'Refused', 'Your Slack email matches nobody in ReleaseOS', 'SlackUserNotMapped', None, 'acme'))
+check(d33, SE, False, "a refusal with no guard", ('e3', 'wa', 'c1', '1337.44.abc', 'Interaction', None, 'U0MALLORY', SH, 'Refused', 'no', None, None, 'acme'), expect="CHECK")
+check(d33, SE, False, "a processed event that names a guard", ('e3', 'wa', 'c1', '1337.44.abc', 'Event', None, None, SH, 'Processed', None, 'X', None, 'acme'), expect="CHECK")
+check(d33, SE, False, "a body hash that is not a hash", ('e3', 'wa', 'c1', '1337.44.abc', 'Event', None, None, 'xyz', 'Ignored', None, None, None, 'acme'), expect="CHECK")
+check(d33, SE, False, "an event of another workspace on this connection", ('e3', 'wb', 'c1', '1337.44.abc', 'Event', None, None, SH, 'Ignored', None, None, None, 'acme'), expect="belongs to another workspace")
+check(d33, SE, False, "an event stamped with another tenant", ('e3', 'wa', 'c1', '1337.44.abc', 'Event', None, None, SH, 'Ignored', None, None, None, 'globex'), expect=TN_INSERT)
+check(d33, "UPDATE SlackEvents SET DuplicateCount=1, Version=2 WHERE Id='e1'", True, "a repeat counted")
+check(d33, "UPDATE SlackEvents SET WorkspaceId='wb' WHERE Id='e1'", False, "an event moved to another workspace", expect="cannot move to another workspace")
+check(d33, "UPDATE SlackEvents SET TenantId='globex' WHERE Id='e1'", False, "an event moved to another tenant", expect=TN_MOVE)
+check(d33, "UPDATE SlackEvents SET BodySha256='" + 'b' * 64 + "' WHERE Id='e1'", False, "an event given another body hash", expect="never changes who sent it")
+check(d33, "UPDATE SlackEvents SET SlackUserId='U0EVE' WHERE Id='e1'", False, "an event attributed to another Slack user", expect="never changes who sent it")
+check(d33, "UPDATE SlackEvents SET Status='Refused', RefusalGuard='X' WHERE Id='e1'", False, "a processed event turned into a refusal afterwards", expect="recorded once")
+check(d33, "UPDATE SlackEvents SET RunAsUserId=NULL WHERE Id='e1'", False, "an event stripped of the person it ran as", expect="recorded once")
+assert_true(d33.execute("SELECT COUNT(*) FROM sqlite_master WHERE type='trigger' AND (name LIKE 'trg_Slack_%' OR name LIKE 'trg_Ws_Slack%' OR name LIKE 'trg_Tn_Slack%')").fetchone() == (25,), "the Slack tables carry 25 triggers")
+# <<< UPGRADE 033 <<<
 
 print(f"\n{passed} passed, {failed} failed")
 sys.exit(1 if failed else 0)

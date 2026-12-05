@@ -2026,3 +2026,90 @@ public class Microsoft365Items
     public int Version { get; set; } = 1;
     public string TenantId { get; set; } = "default";
 }
+
+public class SlackConnections
+{
+    public string Id { get; set; } = Ids.New();
+    public string WorkspaceId { get; set; } = "default";
+    public string SlackTeamId { get; set; } = "";
+    public string SlackTeamName { get; set; } = "";
+    public string? BotUserId { get; set; }
+    public string Status { get; set; } = "Disabled";
+    public string? AnnouncementChannelId { get; set; }
+    public string? AnnouncementChannelName { get; set; }
+    public string? StatusChannelId { get; set; }
+    public string? StatusChannelName { get; set; }
+    public int CredentialVersion { get; set; } = 1;
+    public DateTime? CredentialsSetAt { get; set; }
+    public DateTime? LastReceivedAt { get; set; }
+    public DateTime? LastSentAt { get; set; }
+    public string CreatedByUserId { get; set; } = "";
+    public DateTime CreatedAt { get; set; }
+    public string? LastChangedByUserId { get; set; }
+    public DateTime? LastChangedAt { get; set; }
+    public int Version { get; set; } = 1;
+    public string TenantId { get; set; } = "default";
+}
+
+public class SlackUserLinks
+{
+    public string Id { get; set; } = Ids.New();
+    public string WorkspaceId { get; set; } = "default";
+    public string ConnectionId { get; set; } = "";
+    public string SlackUserId { get; set; } = "";
+    public string UserId { get; set; } = "";
+    public string VerifiedEmail { get; set; } = "";
+    public string Status { get; set; } = "Active";
+    public DateTime LinkedAt { get; set; }
+    public DateTime? RevokedAt { get; set; }
+    public string? RevokedByUserId { get; set; }
+    public DateTime? LastUsedAt { get; set; }
+    public string? LastChangedByUserId { get; set; }
+    public DateTime? LastChangedAt { get; set; }
+    public int Version { get; set; } = 1;
+    public string TenantId { get; set; } = "default";
+}
+
+public class SlackMessages
+{
+    public string Id { get; set; } = Ids.New();
+    public string WorkspaceId { get; set; } = "default";
+    public string ConnectionId { get; set; } = "";
+    public string Kind { get; set; } = "";
+    public string ChannelId { get; set; } = "";
+    public string ChannelName { get; set; } = "";
+    public string? SubjectType { get; set; }
+    public string? SubjectId { get; set; }
+    public string Text { get; set; } = "";
+    public string Status { get; set; } = "Queued";
+    public string? SlackTs { get; set; }
+    public int AttemptCount { get; set; } = 0;
+    public string? LastError { get; set; }
+    public string CreatedByUserId { get; set; } = "";
+    public DateTime CreatedAt { get; set; }
+    public DateTime? SentAt { get; set; }
+    public string? LastChangedByUserId { get; set; }
+    public DateTime? LastChangedAt { get; set; }
+    public int Version { get; set; } = 1;
+    public string TenantId { get; set; } = "default";
+}
+
+public class SlackEvents
+{
+    public string Id { get; set; } = Ids.New();
+    public string WorkspaceId { get; set; } = "default";
+    public string ConnectionId { get; set; } = "";
+    public string EventKey { get; set; } = "";
+    public string Kind { get; set; } = "";
+    public string? ActionId { get; set; }
+    public string? SlackUserId { get; set; }
+    public string BodySha256 { get; set; } = "";
+    public string Status { get; set; } = "";
+    public string? Outcome { get; set; }
+    public string? RefusalGuard { get; set; }
+    public string? RunAsUserId { get; set; }
+    public int DuplicateCount { get; set; } = 0;
+    public DateTime ReceivedAt { get; set; }
+    public int Version { get; set; } = 1;
+    public string TenantId { get; set; } = "default";
+}

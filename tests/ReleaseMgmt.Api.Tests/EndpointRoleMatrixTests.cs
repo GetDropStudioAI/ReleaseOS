@@ -46,6 +46,8 @@ public class EndpointRoleMatrixTests
         ["PublicToken"] = [],
         // ScimToken (REOS-200): /scim/v2 takes a tenant's SCIM bearer token and nothing else; no role passes, a session cookie included: all of them get 401. The token, its tenant and what it may do are ScimTests.
         ["ScimToken"] = [],
+        // ProviderSignature (REOS-203): the billing provider's webhook takes a body signed with the provider's key and nothing else; no role passes, a session cookie included: all of them get 401. The signature, replay and tenant rules are BillingApiTests.
+        ["ProviderSignature"] = [],
         // Approval policies (REOS-113): the roles that govern releases. Approval requests are decided by whoever holds a seat, in any role ("Owned": the service says who may).
         ["PolicyManage"] = [Roles.RTE, Roles.ReleaseManager, Roles.GovernanceOfficer],
     };
@@ -320,6 +322,18 @@ public class EndpointRoleMatrixTests
         GET /api/v1/modules                                      Read
         POST /api/v1/modules/{key}:enable                        Admin
         POST /api/v1/modules/{key}:disable                       Admin
+        GET /api/v1/billing/prices                               Anonymous
+        GET /api/v1/billing                                      Admin
+        POST /api/v1/billing/trial                               Admin
+        POST /api/v1/billing/subscription                        Admin
+        POST /api/v1/billing/subscription:change-plan            Admin
+        POST /api/v1/billing/subscription:cancel                 Admin
+        PUT /api/v1/billing/seats                                Admin
+        POST /api/v1/billing/add-ons/{moduleKey}:add             Admin
+        POST /api/v1/billing/add-ons/{moduleKey}:cancel          Admin
+        POST /api/v1/billing/credit-packs                        Admin
+        POST /api/v1/billing:reconcile                           Admin
+        POST /api/billing/v1/events                              ProviderSignature
         GET /api/v1/ai/status                                    Admin
         GET /api/v1/ai/usage                                     Admin
         GET /api/v1/ai/usage/ledger                              Admin
@@ -711,8 +725,8 @@ public class EndpointRoleMatrixTests
                 checks++;
                 var denied = status is HttpStatusCode.Unauthorized or HttpStatusCode.Forbidden;
                 if (allow && (denied || (int)status >= 500)) wrong.Add($"{key} [{cls}] as {who}: expected allowed, got {(int)status} {(status >= HttpStatusCode.InternalServerError ? (await res.Content.ReadAsStringAsync())[..Math.Min(300, (await res.Content.ReadAsStringAsync()).Length)] : "")}");
-                else if (!allow && (who == "anonymous" || cls is "Ingest" or "PublicToken" or "ScimToken") && status != HttpStatusCode.Unauthorized) wrong.Add($"{key} [{cls}] as {who}: expected 401, got {(int)status}");
-                else if (!allow && who != "anonymous" && cls is not ("Ingest" or "PublicToken" or "ScimToken") && status != HttpStatusCode.Forbidden) wrong.Add($"{key} [{cls}] as {who}: expected 403, got {(int)status}");
+                else if (!allow && (who == "anonymous" || cls is "Ingest" or "PublicToken" or "ScimToken" or "ProviderSignature") && status != HttpStatusCode.Unauthorized) wrong.Add($"{key} [{cls}] as {who}: expected 401, got {(int)status}");
+                else if (!allow && who != "anonymous" && cls is not ("Ingest" or "PublicToken" or "ScimToken" or "ProviderSignature") && status != HttpStatusCode.Forbidden) wrong.Add($"{key} [{cls}] as {who}: expected 403, got {(int)status}");
             }
         }
         Assert.True(wrong.Count == 0, $"{wrong.Count} of {checks} role checks failed:\n  " + string.Join("\n  ", wrong));

@@ -2123,8 +2123,8 @@ public class TenantSubscriptions
     public int ExtraBuilderSeats { get; set; } = 0;
     public DateTime? TrialStartedAt { get; set; }
     public DateTime? TrialEndsAt { get; set; }
-    public string? CurrentPeriodStart { get; set; }
-    public string? CurrentPeriodEnd { get; set; }
+    public DateTime? PeriodStartedAt { get; set; }
+    public DateTime? PeriodEndsAt { get; set; }
     public DateTime? GraceEndsAt { get; set; }
     public string? PendingPlanKey { get; set; }
     public DateTime? PendingChangeAt { get; set; }

@@ -2434,7 +2434,7 @@ INSERT INTO Tenants(Id,Name,Slug,CreatedAt) VALUES('acme','Acme','acme','{NOW}')
 INSERT INTO Workspaces(Id,Name,Slug,CreatedAt,TenantId) VALUES('wa','Acme prod','acme-prod','{NOW}','acme'),('wg','Globex','globex','{NOW}','globex');
 INSERT INTO Users(Id,Email,DisplayName,Role,TenantId) VALUES('ua','a@acme.example','Acme RTE','RTE','acme'),('ug','g@globex.example','Globex RTE','RTE','globex');
 """)
-TS = "INSERT INTO TenantSubscriptions(Id,PlanKey,Status,TrialEndsAt,GraceEndsAt,CanceledAt,PendingPlanKey,PendingChangeAt,CurrentPeriodEnd,CreatedAt,TenantId) VALUES(?,?,?,?,?,?,?,?,?,?,?)"
+TS = "INSERT INTO TenantSubscriptions(Id,PlanKey,Status,TrialEndsAt,GraceEndsAt,CanceledAt,PendingPlanKey,PendingChangeAt,PeriodEndsAt,CreatedAt,TenantId) VALUES(?,?,?,?,?,?,?,?,?,?,?)"
 check(d35, TS, True, "a trial subscription for Acme", ('s1', 'team', 'Trialing', '2026-12-19T00:00:00Z', None, None, None, None, None, NOW, 'acme'))
 assert_true(d35.execute("SELECT BillingInterval, ExtraBuilderSeats, ProviderKey, Version FROM TenantSubscriptions WHERE Id='s1'").fetchone() == ('Annual', 0, 'sandbox', 1), "a subscription starts Annual, with no extra seats, on the sandbox provider, at version 1")
 check(d35, TS, False, "a second live subscription for Acme", ('s2', 'business', 'Active', None, None, None, None, None, None, NOW, 'acme'), expect="UNIQUE")

@@ -1,6 +1,7 @@
 using System.Text.RegularExpressions;
 using Microsoft.EntityFrameworkCore;
 using ReleaseMgmt.Domain.Common;
+using ReleaseMgmt.Infrastructure.Billing;
 using ReleaseMgmt.Domain.Entities;
 using ReleaseMgmt.Domain.Services;
 using ReleaseMgmt.Infrastructure.Persistence;
@@ -12,7 +13,7 @@ namespace ReleaseMgmt.Infrastructure.Services;
 /// one transaction with one audit row, stamps Version and reads the clock from <see cref="TimeProvider"/>. The membership is read on every request
 /// (<c>WorkspaceResolution</c>), so a change takes effect on the person's next request. QUESTIONS Q-106a to Q-106g record the judgement calls.
 /// </summary>
-public sealed partial class WorkspaceMembersService(IDbContextFactory<ReleaseDbContext> dbf, TimeProvider time, UserCreationService users, IRealtimePublisher? realtime = null)
+public sealed partial class WorkspaceMembersService(IDbContextFactory<ReleaseDbContext> dbf, TimeProvider time, UserCreationService users, IRealtimePublisher? realtime = null, IPlanLimits? limits = null)
     : ServiceBase(dbf, time, realtime)
 {
     // Kept in fields of their own: CreateAsync builds a ReleaseTypeService, and using the constructor parameters there would capture them a second time (CS9107).
@@ -70,6 +71,12 @@ public sealed partial class WorkspaceMembersService(IDbContextFactory<ReleaseDbC
         {
             var mine = await Memberships.RoleOf(db, actor.UserId, ct);
             if (mine is null || !AdminRoles.Contains(mine)) return ServiceResult<WorkspaceChoice>.Fail(new GuardFailure(NotAllowed, "Only an RTE or Release Manager can create a workspace"));
+            if (limits is not null)   // REOS-203 (D57): the plan's workspace limit, with the way up in the message
+            {
+                var current = Memberships.WorkspaceOf(db);
+                var tenantId = await db.Set<Workspaces>().IgnoreQueryFilters().AsNoTracking().Where(w => w.Id == current).Select(w => w.TenantId).SingleOrDefaultAsync(ct) ?? TenantIds.Default;
+                if (await limits.CheckNewWorkspaceAsync(db, tenantId, ct) is { } noRoom) return ServiceResult<WorkspaceChoice>.Fail(noRoom);
+            }
             if (await db.Set<Workspaces>().AnyAsync(w => w.Slug == slug || w.Id == slug, ct))
                 return ServiceResult<WorkspaceChoice>.Fail(new GuardFailure(SlugTaken, $"The short name “{slug}” is already used by a workspace on this server. Choose another"));
             var now = Now;
@@ -127,6 +134,11 @@ public sealed partial class WorkspaceMembersService(IDbContextFactory<ReleaseDbC
             if (m.Role != role)
             {
                 if (await LastHolderAsync(db, m, u, role, ct) is { } refused) return ServiceResult<MemberView>.Fail(refused);
+                if (limits is not null && !SubscriptionService.IsBuilderRole(m.Role) && SubscriptionService.IsBuilderRole(role))   // REOS-203 (D57): from a free role to a builder role takes a seat
+                {
+                    var tenantId = await db.Set<Workspaces>().IgnoreQueryFilters().AsNoTracking().Where(w => w.Id == ws).Select(w => w.TenantId).SingleAsync(ct);
+                    if (await limits.CheckBuilderSeatAsync(db, tenantId, userId, role, ct) is { } noSeat) return ServiceResult<MemberView>.Fail(noSeat);
+                }
                 var before = new { m.Role, m.Version };
                 m.Role = role; m.Version++;
                 var mirrored = ws == WorkspaceIds.Default && u.Role != role;

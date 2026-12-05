@@ -1,6 +1,6 @@
 -- Upgrade 035 (REOS-203, D57): plans, entitlements and billing (TenantSubscriptions, TenantAddOns, BillingInvoices, BillingEvents).
 -- From: migrations 20261205020342_Schema + 20261205020357_Triggers (after 033; the coordinator re-chains when 034 merges).
--- To:   migrations 20261205045644_Schema + 20261205045654_Triggers.
+-- To:   migrations 20261205050311_Schema + 20261205050322_Triggers.
 -- Run with the app stopped and after a backup (docs/RUNBOOK_OPERATIONS.md section 8):  sqlite3 releaseos.db < db/upgrades/035_plans_billing.sql
 -- One transaction. Text below is verbatim from db/schema.sql (the three blocks delimited ">>> UPGRADE 035"):
 --  * New tables: TenantSubscriptions, TenantAddOns, BillingInvoices, BillingEvents. They start EMPTY: a tenant with no subscription keeps today's behaviour (Billing:Enabled is off by default and every module stays allowed), so nothing about the running app changes.
@@ -30,11 +30,11 @@ CREATE TABLE TenantSubscriptions (                        -- the live subscripti
     ExtraBuilderSeats INTEGER NOT NULL DEFAULT 0 CHECK (ExtraBuilderSeats >= 0),   -- builder seats bought on top of the plan's included ones
     TrialStartedAt TEXT,
     TrialEndsAt TEXT,                                     -- UTC; set while Trialing and kept as history afterwards
-    CurrentPeriodStart TEXT,
-    CurrentPeriodEnd TEXT,                                -- the paid-for period; a downgrade takes effect here
+    PeriodStartedAt TEXT,
+    PeriodEndsAt TEXT,                                -- the paid-for period; a downgrade takes effect here
     GraceEndsAt TEXT,                                     -- UTC; set while PastDue: after it the subscription falls back to the lapsed rules (core product keeps working, add-ons stop being entitled)
     PendingPlanKey TEXT CHECK (PendingPlanKey IS NULL OR (length(PendingPlanKey) BETWEEN 1 AND 40 AND PendingPlanKey NOT GLOB '*[^a-z0-9-]*')),   -- a scheduled downgrade
-    PendingChangeAt TEXT,                                 -- when the scheduled downgrade applies (CurrentPeriodEnd)
+    PendingChangeAt TEXT,                                 -- when the scheduled downgrade applies (PeriodEndsAt)
     ProviderKey TEXT NOT NULL DEFAULT 'sandbox' CHECK (length(ProviderKey) BETWEEN 1 AND 40 AND ProviderKey NOT GLOB '*[^a-z0-9-]*'),   -- which billing provider adapter holds the other side ('sandbox' is the fake used in tests and demos)
     ProviderCustomerRef TEXT CHECK (ProviderCustomerRef IS NULL OR length(ProviderCustomerRef) BETWEEN 1 AND 100),
     ProviderSubscriptionRef TEXT CHECK (ProviderSubscriptionRef IS NULL OR length(ProviderSubscriptionRef) BETWEEN 1 AND 100),
@@ -183,8 +183,8 @@ CREATE INDEX IX_BillingEvents_Tenant ON BillingEvents(TenantId, ReceivedAt);
 -- The app's startup migration must see the new migrations as applied.
 DELETE FROM __EFMigrationsHistory WHERE MigrationId IN ('20261205020342_Schema', '20261205020357_Triggers');   -- CHAIN 2
 INSERT INTO __EFMigrationsHistory (MigrationId, ProductVersion) VALUES   -- CHAIN 3
-    ('20261205045644_Schema', '10.0.12'),
-    ('20261205045654_Triggers', '10.0.12');
+    ('20261205050311_Schema', '10.0.12'),
+    ('20261205050322_Triggers', '10.0.12');
 
 COMMIT;
 PRAGMA foreign_keys=ON;

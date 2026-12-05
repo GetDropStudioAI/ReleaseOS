@@ -1628,4 +1628,66 @@ INSERT INTO TemplateTasks(Id,TemplateId,TemplateGateId,TaskDescription,SequenceO
         AssertTrue(Count(db, "SELECT count(*) FROM sqlite_master WHERE type='trigger' AND (name LIKE 'trg_Slack_%' OR name LIKE 'trg_Ws_Slack%' OR name LIKE 'trg_Tn_Slack%')") == 25, "the Slack tables carry 25 triggers");
     }
     // <<< UPGRADE 033 <<<
+
+    // >>> UPGRADE 035 (REOS-203, D57): plans, entitlements and billing, ported from tests/reference/test_schema.py. >>>
+    [Fact]
+    public void Billing_one_live_subscription_per_tenant_canceled_and_paid_are_final_what_was_sold_never_changes_events_are_recorded_once_and_nothing_is_deleted()
+    {
+        const string TnMove = "cannot move to another tenant";
+        using var db = fx.Fresh();
+        Exec(db, "INSERT INTO Tenants(Id,Name,Slug,CreatedAt) VALUES('acme','Acme','acme',?),('globex','Globex','globex',?)", Now, Now);
+        Exec(db, "INSERT INTO Workspaces(Id,Name,Slug,CreatedAt,TenantId) VALUES('wa','Acme prod','acme-prod',?,'acme'),('wg','Globex','globex',?,'globex')", Now, Now);
+        const string Ts = "INSERT INTO TenantSubscriptions(Id,PlanKey,Status,TrialEndsAt,GraceEndsAt,CanceledAt,CreatedAt,TenantId) VALUES(?,?,?,?,?,?,?,?)";
+        Check(db, Ts, true, "a trial subscription for Acme", ["s1", "team", "Trialing", "2026-11-03T14:00:00Z", null, null, Now, "acme"]);
+        Check(db, Ts, false, "a second live subscription for Acme", ["s2", "business", "Active", null, null, null, Now, "acme"], "UNIQUE");
+        Check(db, Ts, false, "a trial with no end", ["s2", "team", "Trialing", null, null, null, Now, "globex"], "CHECK");
+        Check(db, Ts, false, "a past-due subscription with no grace end", ["s2", "team", "PastDue", null, null, null, Now, "globex"], "CHECK");
+        Check(db, Ts, false, "a subscription of a tenant that does not exist", ["s2", "team", "Active", null, null, null, Now, "initech"], "existing tenant");
+        Check(db, Ts, true, "an active subscription for Globex", ["s3", "business", "Active", null, null, null, Now, "globex"]);
+        Check(db, "UPDATE TenantSubscriptions SET TenantId='globex' WHERE Id='s1'", false, "a subscription moved to another tenant", null, TnMove);
+        Check(db, "UPDATE TenantSubscriptions SET Status='Canceled', CanceledAt=? WHERE Id='s3'", true, "a subscription canceled", [Now]);
+        Check(db, "UPDATE TenantSubscriptions SET Status='Active', CanceledAt=NULL WHERE Id='s3'", false, "a canceled subscription brought back", null, "canceled subscription is final");
+        Check(db, Ts, true, "Globex subscribes again as a new subscription", ["s4", "team", "Active", null, null, null, Now, "globex"]);
+        Check(db, "DELETE FROM TenantSubscriptions WHERE Id='s3'", false, "a subscription deleted", null, "kept for the record");
+
+        const string Ao = "INSERT INTO TenantAddOns(Id,SubscriptionId,ModuleKey,AddedAt,TenantId) VALUES(?,?,?,?,?)";
+        Check(db, Ao, true, "the CAB add-on on Acme's subscription", ["a1", "s1", "cab", Now, "acme"]);
+        Check(db, Ao, false, "the same add-on twice at once", ["a2", "s1", "cab", Now, "acme"], "UNIQUE");
+        Check(db, Ao, false, "an add-on stamped with another tenant than its subscription", ["a2", "s1", "ai", Now, "globex"], "subscription belongs to another tenant");
+        Check(db, Ao, false, "an add-on on a canceled subscription", ["a2", "s3", "ai", Now, "globex"], "canceled subscription cannot take an add-on");
+        Check(db, "UPDATE TenantAddOns SET ModuleKey='ai' WHERE Id='a1'", false, "an add-on turned into another module", null, "keeps its subscription and its module");
+        Check(db, "UPDATE TenantAddOns SET TenantId='globex' WHERE Id='a1'", false, "an add-on moved to another tenant", null, TnMove);
+        Check(db, "UPDATE TenantAddOns SET Status='Canceled', CanceledAt=? WHERE Id='a1'", true, "an add-on canceled", [Now]);
+        Check(db, "UPDATE TenantAddOns SET Status='Active', CanceledAt=NULL WHERE Id='a1'", false, "a canceled add-on brought back", null, "canceled add-on is final");
+        Check(db, Ao, true, "the add-on added again as a new add-on", ["a3", "s1", "cab", Now, "acme"]);
+        Check(db, "DELETE FROM TenantAddOns WHERE Id='a3'", false, "an add-on deleted", null, "kept for the record");
+
+        const string Bi = "INSERT INTO BillingInvoices(Id,SubscriptionId,ProviderInvoiceRef,Kind,ItemKey,TargetWorkspaceId,Description,AmountCents,Currency,Status,IssuedAt,PaidAt,TenantId) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)";
+        Check(db, Bi, true, "a plan invoice", ["i1", "s1", "in_1", "Plan", "team", null, "Team, annual", 600000, "USD", "Open", Now, null, "acme"]);
+        Check(db, Bi, false, "the same provider invoice twice", ["i2", "s1", "in_1", "Plan", "team", null, "Team, annual", 600000, "USD", "Open", Now, null, "acme"], "UNIQUE");
+        Check(db, Bi, true, "a credit pack invoice for a workspace of the tenant", ["i2", "s1", "in_2", "CreditPack", "pack-500", "wa", "500 AI credits", 5000, "USD", "Open", Now, null, "acme"]);
+        Check(db, Bi, false, "a credit pack for another tenant's workspace", ["i3", "s1", "in_3", "CreditPack", "pack-500", "wg", "500 AI credits", 5000, "USD", "Open", Now, null, "acme"], "workspace of the subscribing tenant");
+        Check(db, Bi, false, "a credit pack with no workspace", ["i3", "s1", "in_3", "CreditPack", "pack-500", null, "500 AI credits", 5000, "USD", "Open", Now, null, "acme"], "CHECK");
+        Check(db, Bi, false, "an invoice stamped with another tenant than its subscription", ["i3", "s1", "in_3", "Plan", "team", null, "Team", 1, "USD", "Open", Now, null, "globex"], "subscription belongs to another tenant");
+        Check(db, Bi, false, "an invoice with a negative amount", ["i3", "s1", "in_3", "Plan", "team", null, "Team", -1, "USD", "Open", Now, null, "acme"], "CHECK");
+        Check(db, Bi, false, "a paid invoice with no payment time", ["i3", "s1", "in_3", "Plan", "team", null, "Team", 1, "USD", "Paid", Now, null, "acme"], "CHECK");
+        Check(db, "UPDATE BillingInvoices SET AmountCents=1 WHERE Id='i1'", false, "an invoice repriced after it was issued", null, "never change after it is issued");
+        Check(db, "UPDATE BillingInvoices SET TenantId='globex' WHERE Id='i1'", false, "an invoice moved to another tenant", null, TnMove);
+        Check(db, "UPDATE BillingInvoices SET Status='Failed', Version=2 WHERE Id='i1'", true, "an invoice whose payment failed");
+        Check(db, "UPDATE BillingInvoices SET Status='Paid', PaidAt=?, Version=3 WHERE Id='i1'", true, "the same invoice paid after a retry", [Now]);
+        Check(db, "UPDATE BillingInvoices SET Status='Void', PaidAt=NULL WHERE Id='i1'", false, "a paid invoice voided", null, "paid invoice is final");
+        Check(db, "DELETE FROM BillingInvoices WHERE Id='i1'", false, "an invoice deleted", null, "kept for the record");
+
+        const string Be = "INSERT INTO BillingEvents(Id,SubscriptionId,ProviderKey,EventId,EventType,BodySha256,Status,Outcome,ReceivedAt,TenantId) VALUES(?,?,?,?,?,?,?,?,?,?)";
+        var sha = new string('c', 64);
+        Check(db, Be, true, "a verified provider event recorded", ["e1", "s1", "sandbox", "evt_1", "invoice.paid", sha, "Applied", "Invoice in_1 paid", Now, "acme"]);
+        Check(db, Be, false, "the same provider event twice", ["e2", "s1", "sandbox", "evt_1", "invoice.paid", sha, "Applied", null, Now, "acme"], "UNIQUE");
+        Check(db, Be, true, "a refused event that named nothing of the tenant's", ["e3", null, "sandbox", "evt_2", "invoice.paid", sha, "Refused", "No such subscription", Now, "acme"]);
+        Check(db, Be, false, "a refusal with no reason", ["e4", null, "sandbox", "evt_3", "invoice.paid", sha, "Refused", null, Now, "acme"], "CHECK");
+        Check(db, Be, false, "an event stamped with another tenant than its subscription", ["e4", "s1", "sandbox", "evt_3", "invoice.paid", sha, "Applied", null, Now, "globex"], "subscription belongs to another tenant");
+        Check(db, "UPDATE BillingEvents SET Status='Ignored' WHERE Id='e1'", false, "an event outcome edited afterwards", null, "recorded billing event never changes");
+        Check(db, "DELETE FROM BillingEvents WHERE Id='e1'", false, "an event deleted", null, "kept for the record");
+        AssertTrue(Count(db, "SELECT count(*) FROM sqlite_master WHERE type='trigger' AND (name LIKE 'trg_Bill_%' OR name LIKE 'trg_Tn_TenantSubscriptions%' OR name LIKE 'trg_Tn_TenantAddOns%' OR name LIKE 'trg_Tn_BillingInvoices%' OR name LIKE 'trg_Tn_BillingEvents%')") == 21, "the billing tables carry 21 triggers");
+    }
+    // <<< UPGRADE 035 <<<
 }

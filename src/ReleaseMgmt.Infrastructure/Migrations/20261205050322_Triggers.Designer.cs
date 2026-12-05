@@ -10,7 +10,7 @@ using ReleaseMgmt.Infrastructure.Persistence;
 namespace ReleaseMgmt.Infrastructure.Migrations
 {
     [DbContext(typeof(ReleaseDbContext))]
-    [Migration("20261205045654_Triggers")]
+    [Migration("20261205050322_Triggers")]
     partial class Triggers
     {
         /// <inheritdoc />
@@ -6971,12 +6971,6 @@ namespace ReleaseMgmt.Infrastructure.Migrations
                     b.Property<string>("CreatedByUserId")
                         .HasColumnType("TEXT");
 
-                    b.Property<string>("CurrentPeriodEnd")
-                        .HasColumnType("TEXT");
-
-                    b.Property<string>("CurrentPeriodStart")
-                        .HasColumnType("TEXT");
-
                     b.Property<int>("ExtraBuilderSeats")
                         .HasColumnType("INTEGER");
 
@@ -6993,6 +6987,12 @@ namespace ReleaseMgmt.Infrastructure.Migrations
                         .HasColumnType("TEXT");
 
                     b.Property<string>("PendingPlanKey")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("PeriodEndsAt")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("PeriodStartedAt")
                         .HasColumnType("TEXT");
 
                     b.Property<string>("PlanKey")

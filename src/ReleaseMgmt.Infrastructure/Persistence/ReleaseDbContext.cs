@@ -119,6 +119,11 @@ public class ReleaseDbContext(DbContextOptions options) : AppDbContext(options)
         // tenant sees all of its own log rows, and host-wide work (WorkspaceId null) is part of the tenant's log too.
         b.Entity<TenantKeys>().HasQueryFilter(e => TenantId == null || e.TenantId == TenantId);
         b.Entity<SecretAccessLog>().HasQueryFilter(e => TenantId == null || e.TenantId == TenantId);
+        // REOS-203 (plans and billing): the tenant owns its subscription, add-ons, invoices and provider events (no workspace); a context built inside a tenant sees only its own
+        b.Entity<TenantSubscriptions>().HasQueryFilter(e => TenantId == null || e.TenantId == TenantId);
+        b.Entity<TenantAddOns>().HasQueryFilter(e => TenantId == null || e.TenantId == TenantId);
+        b.Entity<BillingInvoices>().HasQueryFilter(e => TenantId == null || e.TenantId == TenantId);
+        b.Entity<BillingEvents>().HasQueryFilter(e => TenantId == null || e.TenantId == TenantId);
         b.Entity<Jobs>().HasQueryFilter(e => TenantId == null || e.TenantId == TenantId);   // REOS-201: the tenant owns its jobs and schedules (no workspace); the worker claims host-wide, a screen sees its own tenant's
         b.Entity<JobSchedules>().HasQueryFilter(e => TenantId == null || e.TenantId == TenantId);
         // REOS-175/177 (CAB module): two roots; the agenda, attendees and decisions follow their parent

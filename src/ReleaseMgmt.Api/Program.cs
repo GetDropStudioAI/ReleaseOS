@@ -110,7 +110,7 @@ builder.Services.AddSingleton<ReleaseModelService>();   // REOS-107 key, owner, 
 builder.Services.AddSingleton<ReleaseTypeService>();    // REOS-107 / RT1 release types per workspace
 builder.Services.AddSingleton<ReleaseVersionService>();   // REOS-117 / RT2 versions: a product version's releases in a chain
 builder.Services.AddSingleton<ClientService>();    // REOS-118 (RT3) clients per workspace
-builder.Services.AddSingleton<IModuleEntitlements, AllowAllModuleEntitlements>();   // REOS-174: billing replaces this; until then the plan allows every module
+builder.Services.AddSingleton<IModuleEntitlements, AllowAllModuleEntitlements>();   // REOS-174: the default; AddBilling (REOS-203) replaces it with the plan's entitlements
 builder.Services.AddSingleton<ModuleService>();    // REOS-174 (D56, D57, D63) add-on modules per workspace
 builder.Services.AddSingleton<IModuleGate>(sp => sp.GetRequiredService<ModuleService>());
 builder.Services.AddAiPlatform(builder.Configuration);   // REOS-183 (D58): the one governed place every AI call goes through
@@ -168,6 +168,7 @@ builder.Services.AddSingleton<OverviewService>();   // REOS-108 overview (B2)
 builder.Services.AddPdfExports(config, builder.Environment.IsDevelopment());   // REOS-50: PDF export jobs + worker (QuestPDF)
 ReleaseMgmt.Api.Jobs.JobQueueRegistration.AddJobQueue(builder.Services, config);
 ReleaseMgmt.Api.Slack.SlackRegistration.AddSlackApp(builder.Services, config);   // REOS-173: Slack app (off until Slack:Enabled and a workspace connects and enables it)   // REOS-201: the durable job queue; the email sender and export renderer move onto it with Jobs:Queue:Email / Jobs:Queue:Exports (off by default)
+ReleaseMgmt.Api.Billing.BillingRegistration.AddBilling(builder.Services, config);   // REOS-203 (D57): plans, entitlements and billing: Billing:* (off by default), the sandbox provider, the plan limits, the maintenance worker
 builder.Services.AddProxyHeaders(config);   // SEC-E5: X-Forwarded-For/Proto from trusted proxies only
 builder.Services.AddExceptionHandler<DbRuleExceptionHandler>();
 builder.Services.AddProblemDetails();
@@ -349,8 +350,10 @@ api.MapMicrosoft365();   // REOS-172: Microsoft 365 write-back (Outlook calendar
 api.MapSsoAdmin();   // REOS-200: the tenant's single sign-on and SCIM settings
 api.MapJobs();   // REOS-201: the durable job queue's operations screen (depth, running, retrying, dead letters; requeue and discard)
 api.MapSlack();   // REOS-173: the Slack app (connection, channels, links, announcements and status posts)
+api.MapBilling();   // REOS-203: the price list (public), the tenant's plan, usage, trial, subscription, add-ons, credit packs
 api.MapGitHub();   // REOS-170: the read-only GitHub App (installations, linked repositories, release manifests)
 app.MapSlackReceiver();   // REOS-173: anonymous on purpose, Slack's signature is the credential
+app.MapBillingReceiver();   // REOS-203: the billing provider's webhook; anonymous on purpose, its signature is the credential
 app.MapInboundReceiver();   // REOS-166: anonymous on purpose, the signature is the credential
 api.MapEmail();   // REOS-167
 api.MapExecDigest();   // REOS-214: the executive weekly digest

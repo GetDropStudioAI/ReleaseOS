@@ -2377,11 +2377,11 @@ CREATE TABLE TenantSubscriptions (                        -- the live subscripti
     ExtraBuilderSeats INTEGER NOT NULL DEFAULT 0 CHECK (ExtraBuilderSeats >= 0),   -- builder seats bought on top of the plan's included ones
     TrialStartedAt TEXT,
     TrialEndsAt TEXT,                                     -- UTC; set while Trialing and kept as history afterwards
-    CurrentPeriodStart TEXT,
-    CurrentPeriodEnd TEXT,                                -- the paid-for period; a downgrade takes effect here
+    PeriodStartedAt TEXT,
+    PeriodEndsAt TEXT,                                -- the paid-for period; a downgrade takes effect here
     GraceEndsAt TEXT,                                     -- UTC; set while PastDue: after it the subscription falls back to the lapsed rules (core product keeps working, add-ons stop being entitled)
     PendingPlanKey TEXT CHECK (PendingPlanKey IS NULL OR (length(PendingPlanKey) BETWEEN 1 AND 40 AND PendingPlanKey NOT GLOB '*[^a-z0-9-]*')),   -- a scheduled downgrade
-    PendingChangeAt TEXT,                                 -- when the scheduled downgrade applies (CurrentPeriodEnd)
+    PendingChangeAt TEXT,                                 -- when the scheduled downgrade applies (PeriodEndsAt)
     ProviderKey TEXT NOT NULL DEFAULT 'sandbox' CHECK (length(ProviderKey) BETWEEN 1 AND 40 AND ProviderKey NOT GLOB '*[^a-z0-9-]*'),   -- which billing provider adapter holds the other side ('sandbox' is the fake used in tests and demos)
     ProviderCustomerRef TEXT CHECK (ProviderCustomerRef IS NULL OR length(ProviderCustomerRef) BETWEEN 1 AND 100),
     ProviderSubscriptionRef TEXT CHECK (ProviderSubscriptionRef IS NULL OR length(ProviderSubscriptionRef) BETWEEN 1 AND 100),

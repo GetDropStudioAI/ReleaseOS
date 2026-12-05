@@ -1,0 +1,56 @@
+{
+  "Residency": {
+    "Enabled": true,
+    "StackRegion": "us",
+    "DefaultRegion": "us",
+    "Regions": {
+      "us": {
+        "DataRoot": "/mnt/reos/us/data",
+        "BackupRoot": "/mnt/reos/us/backups",
+        "LogRoot": "/mnt/reos/us/logs",
+        "SupportRoot": "/mnt/reos/us/support",
+        "ProviderRegions": "us-east-1,us-east-2"
+      },
+      "eu": {
+        "DataRoot": "/mnt/reos/eu/data",
+        "BackupRoot": "/mnt/reos/eu/backups",
+        "LogRoot": "/mnt/reos/eu/logs",
+        "SupportRoot": "/mnt/reos/eu/support",
+        "ProviderRegions": "eu-central-1,eu-west-1"
+      }
+    },
+    "Tenants": {
+      "default": "us"
+    },
+    "Objectives": {
+      "RpoSeconds": 1200,
+      "RtoSeconds": 1800
+    }
+  },
+  "Tenancy": {
+    "RequireTenantContext": true
+  },
+  "Workspace": {
+    "Region": "United States"
+  },
+  "Db": {
+    "Path": "/mnt/reos/us/data/releasemgmt.db"
+  },
+  "DataProtection": {
+    "KeysDirectory": "/mnt/reos/us/data/keys"
+  },
+  "Sync": {
+    "Credentials": {
+      "Directory": "/mnt/reos/us/data/secrets"
+    }
+  },
+  "Attachments": {
+    "Directory": "/mnt/reos/us/data/attachments"
+  },
+  "Backup": {
+    "Directory": "/mnt/reos/us/backups"
+  },
+  "Logging": {
+    "File": "/mnt/reos/us/logs/releasemgmt-.log"
+  }
+}

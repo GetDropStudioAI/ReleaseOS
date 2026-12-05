@@ -2732,3 +2732,40 @@ Built to: `ApiCallContext` gained a Slack identity next to the API token; `Audit
 - **A Slack source in Sync health** (Q-173e); the alerts show under Notifications and Webhook.
 - **The Postgres claim of the queue and a measured rate test** against real Slack limits (a human item with the trial).
 <!-- <<< REOS-173 <<< -->
+
+<!-- >>> REOS-204 >>> -->
+## Q-204 · REOS-204 · Regional stacks and data residency (US and EU), backups and restore per region
+
+No schema change (upgrades 034 and 035 belong to other sessions). Full write-up: `docs/RESIDENCY.md`.
+
+### Q-204a: the region is a configuration pin, not a column
+Built to (say if wrong): a tenant's region is `Residency:Tenants:<tenantId>` (default `Residency:DefaultRegion`), because the story forbids touching the schema this sprint. A `Tenants.Region` column with a trigger refusing a change would be stronger (the database, not configuration, would hold it) and is the right place once a provisioning path exists; it needs an upgrade script.
+
+### Q-204b: stack code is AWS, one module, two environments
+Built to (say if wrong): the infrastructure assumed in `docs/proposals/pricing-and-infrastructure.md` (RDS Postgres Multi-AZ, Fargate, Valkey, SQS, S3, KMS, Secrets Manager, WAF, CloudFront). WAF is regional (a CloudFront-scope ACL is us-east-1 only); the CDN fronts static assets only and is off in the EU stack; KMS keys are single-region; the task role denies every other region. If the owner picks Azure or GCP this module is replaced, the policy, guard, audit and drill are unchanged.
+
+### Q-204c: recovery objectives, provisional
+Built to (say if wrong): **RPO 1 200 s (20 min), RTO 1 800 s (30 min)**, keys `Residency:Objectives:RpoSeconds` / `RtoSeconds`. REOS-52 said "RPO 15 minutes", which is the backup *interval*: a loss just before the next backup loses one whole interval, so 15 minutes has no margin once the backup itself takes time. The drill measures the loss at exactly one interval (900 s) and checks interval plus the longest backup (900.05 s) against 1 200 s. For managed Postgres the objectives would be tighter (point-in-time restore, minutes) and need measuring on real infrastructure. Decide the numbers a customer is promised.
+
+### Q-204d: support access
+Not done: no support tool exists. The policy has a support root and the infrastructure denies cross-region access, but who may open an EU tenant, from where, with what approval and review, is an organisational decision and a tool to build.
+
+### Q-204e: sub-processors without an EU path
+Not done: SendGrid (US processing unless arranged), AI model providers (EU endpoint needed before enabling for EU tenants), CloudFront edge locations. The default email provider is SMTP to an operator-run relay. Contracts and DPAs with every sub-processor are not done.
+
+### Q-204f: tenant provisioning does not exist
+Not done: nothing creates a tenant (only the `default` row from `db/schema.sql`). `ResidencyPolicy.EnsureServedHere` is the call a provisioning path must make; there is nothing to call it yet, so "a new tenant is created in a chosen region" is proven at the policy level (every path for a tenant pinned to a region resolves only inside it, and a stack refuses a tenant pinned elsewhere), not through a real create-tenant flow.
+
+### Q-204g: blue/green and online migrations are infrastructure code only
+Not done: the `migrate --expand-only` verb the migrate task calls does not exist; migrations run at start-up and are not split expand/contract. Blue/green was never exercised.
+
+### Q-204h: things that need real cloud, managed Postgres or money (not done, not pretended)
+- `terraform validate` / `plan`: a Terraform binary could not be installed in the build environment (the download was refused). The code was checked by `tools/infra_audit.py` (structure and residency rules only) and has never been type-checked against provider schemas. Run `terraform fmt -check` and `terraform validate` in each `infra/envs/<zone>` before trusting it.
+- Any `apply`: no account, no credentials, no spend. Expect fixes (instance classes, engine versions, a cache parameter group, task sizing) at first plan.
+- A Postgres provider (REOS-198 is partial): the application cannot run on the managed database the module creates, so the Postgres restore drill, point-in-time restore, failover and online expand/contract migrations are unmeasured.
+- Real two-region measurement: the drill runs both "regions" on one machine, SQLite, local disk, a 2 MB database.
+- Running cost of two regions: the estimate is in `docs/proposals/pricing-and-infrastructure.md`; the fixed floor of the second region is why a few tenants cost a lot each.
+
+### Q-204i: symbolic links and mounts
+Built to: `ResidencyPolicy` resolves symbolic links on existing path components, so a link inside a region pointing to the other region is refused. It cannot see a *mount* (a volume of the other region mounted under this region's root). Mount layout is an operations control; the audit of the volume layout is not built.
+<!-- <<< REOS-204 <<< -->

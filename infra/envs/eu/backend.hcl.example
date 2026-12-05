@@ -1,0 +1,5 @@
+# Copy to backend.hcl and fill in. The state bucket must be in a eu- region (tools/infra_audit.py checks the region named here).
+bucket = "REPLACE-with-a-eu-state-bucket"
+key    = "releaseos/eu/terraform.tfstate"
+region = "eu-central-1"
+encrypt = true

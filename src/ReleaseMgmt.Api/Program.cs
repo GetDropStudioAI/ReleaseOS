@@ -43,6 +43,18 @@ if (args is ["verify-audit", var auditDb])
     return chains.Any(c => c.Status != "Verified") ? 1 : 0;
 }
 
+// CLI verb: `ReleaseMgmt.Api residency-audit` (REOS-204) audits the effective configuration of this host against the data-residency policy
+// (Residency:*): every data, key, secret, attachment, backup and log location inside the stack's own region, no tenant pinned elsewhere. Exit 0 = clean, 1 = findings.
+if (args is ["residency-audit"])
+{
+    var cfg = new ConfigurationBuilder().AddJsonFile("appsettings.json", optional: true).AddEnvironmentVariables().AddCommandLine(args).Build();
+    var policy = ReleaseMgmt.Infrastructure.Residency.ResidencyPolicy.From(cfg);
+    var findings = policy.Enabled ? policy.AuditStack(ReleaseMgmt.Infrastructure.Residency.ResidencyPolicy.EffectiveLocations(cfg)) : [new("enabled", "Residency:Enabled", "residency is not enabled on this host")];
+    foreach (var f in findings) Console.WriteLine($"FINDING [{f.Rule}] {f.Subject}: {f.Message}");
+    if (findings.Count == 0) Console.WriteLine($"residency audit clean: stack '{policy.StackRegion}', {policy.Regions.Count} regions, {policy.TenantRegions.Count} pinned tenants");
+    return findings.Count == 0 ? 0 : 1;
+}
+
 var builder = WebApplication.CreateBuilder(args);
 // REOS-70: preserveStaticLogger gives each host its own logger (disposed with the host) and leaves the static Log.Logger alone, so hosts in one process
 // (the in-process test servers) never write to each other's file. One production host behaves as before: same configuration, enrichers and file sink.
@@ -55,6 +67,7 @@ builder.Host.UseSerilog((ctx, cfg) => cfg
 
 var config = builder.Configuration;
 TenantScope.Strict = config.GetValue<bool>("Tenancy:RequireTenantContext");   // REOS-199: on for the multi-tenant SaaS edition (a context with no tenant, workspace or host-wide declaration is refused); off for a self-hosted install, which has one tenant
+ReleaseMgmt.Infrastructure.Residency.ResidencyPolicy.Enforce(config);   // REOS-204: with Residency:Enabled a host that keeps data, keys, backups or logs outside its own region does not start (fail fast)
 AllowedHostsGuard.Enforce(builder.Environment, config);   // REOS-68: outside Development, AllowedHosts must name the host (fail fast)
 builder.Services.AddSingleton(ReleaseMgmt.Infrastructure.Services.PublicLinks.From(config));   // REOS-139 / D52: App:PublicBaseUrl; a bad value stops the host here, an unset one means no links
 var dbPath = config["Db:Path"] ?? "data/releasemgmt.db";

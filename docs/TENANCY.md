@@ -73,3 +73,7 @@ A tenant's identity-provider connection, its SAML certificates, its group-to-rol
 ## Not done
 
 See `docs/QUESTIONS.md`, Q-199.
+
+## Regions and data residency (REOS-204)
+
+A tenant is pinned to a region (`us` or `eu`) by configuration, and a stack only writes the tenants of its own region; every data, backup, log and support location is resolved through `ResidencyPolicy` and refused outside the region. No schema change: `docs/RESIDENCY.md` (policy, scope, sub-processors, the per-region restore drill) and Q-204.

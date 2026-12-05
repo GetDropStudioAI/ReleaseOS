@@ -145,6 +145,7 @@ test('switching on, approving and announcing each ask first, say who gets it and
   // announcing: asks first and names the channel
   await page.getByRole('textbox', { name: 'Title' }).fill('Code freeze starts Friday')
   await page.getByRole('textbox', { name: /^Text/ }).fill('Please merge before Thursday evening.')
+  await expect(page.getByRole('button', { name: 'Post an announcement' })).toBeEnabled()   // the approval above has finished reloading
   await page.getByRole('button', { name: 'Post an announcement' }).click()
   await expect(dialog(page)).toContainText('“Code freeze starts Friday” will be posted for everyone in the Teams channel “Release management / General”')
   await expect(dialog(page)).toContainText('It waits for a person to approve before anything is posted')

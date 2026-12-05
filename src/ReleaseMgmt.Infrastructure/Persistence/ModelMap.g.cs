@@ -140,6 +140,9 @@ public static class ModelMap
         b.Entity<SlackUserLinks>(e => { e.ToTable("SlackUserLinks"); e.HasKey(e => e.Id);  });
         b.Entity<SlackMessages>(e => { e.ToTable("SlackMessages"); e.HasKey(e => e.Id);  });
         b.Entity<SlackEvents>(e => { e.ToTable("SlackEvents"); e.HasKey(e => e.Id);  });
+        b.Entity<GitHubProtectionApps>(e => { e.ToTable("GitHubProtectionApps"); e.HasKey(e => e.Id);  });
+        b.Entity<GitHubProtectionRules>(e => { e.ToTable("GitHubProtectionRules"); e.HasKey(e => e.Id);  });
+        b.Entity<GitHubProtectionDecisions>(e => { e.ToTable("GitHubProtectionDecisions"); e.HasKey(e => e.Id);  });
 
         // Foreign keys (from REFERENCES): let EF order dependent inserts and deletes
         b.Entity<Users>().HasOne<Tenants>().WithMany().HasForeignKey(e => e.TenantId).HasPrincipalKey(p => p.Id).OnDelete(DeleteBehavior.NoAction);
@@ -574,5 +577,19 @@ public static class ModelMap
         b.Entity<SlackEvents>().HasOne<SlackConnections>().WithMany().HasForeignKey(e => e.ConnectionId).HasPrincipalKey(p => p.Id).OnDelete(DeleteBehavior.NoAction);
         b.Entity<SlackEvents>().HasOne<Users>().WithMany().HasForeignKey(e => e.RunAsUserId).HasPrincipalKey(p => p.Id).OnDelete(DeleteBehavior.NoAction);
         b.Entity<SlackEvents>().HasOne<Tenants>().WithMany().HasForeignKey(e => e.TenantId).HasPrincipalKey(p => p.Id).OnDelete(DeleteBehavior.NoAction);
+        b.Entity<GitHubProtectionApps>().HasOne<Workspaces>().WithMany().HasForeignKey(e => e.WorkspaceId).HasPrincipalKey(p => p.Id).OnDelete(DeleteBehavior.NoAction);
+        b.Entity<GitHubProtectionApps>().HasOne<Users>().WithMany().HasForeignKey(e => e.CreatedByUserId).HasPrincipalKey(p => p.Id).OnDelete(DeleteBehavior.NoAction);
+        b.Entity<GitHubProtectionApps>().HasOne<Users>().WithMany().HasForeignKey(e => e.LastChangedByUserId).HasPrincipalKey(p => p.Id).OnDelete(DeleteBehavior.NoAction);
+        b.Entity<GitHubProtectionApps>().HasOne<Tenants>().WithMany().HasForeignKey(e => e.TenantId).HasPrincipalKey(p => p.Id).OnDelete(DeleteBehavior.NoAction);
+        b.Entity<GitHubProtectionRules>().HasOne<Workspaces>().WithMany().HasForeignKey(e => e.WorkspaceId).HasPrincipalKey(p => p.Id).OnDelete(DeleteBehavior.NoAction);
+        b.Entity<GitHubProtectionRules>().HasOne<GitHubProtectionApps>().WithMany().HasForeignKey(e => e.AppRowId).HasPrincipalKey(p => p.Id).OnDelete(DeleteBehavior.NoAction);
+        b.Entity<GitHubProtectionRules>().HasOne<GitHubRepositories>().WithMany().HasForeignKey(e => e.RepositoryId).HasPrincipalKey(p => p.Id).OnDelete(DeleteBehavior.NoAction);
+        b.Entity<GitHubProtectionRules>().HasOne<Users>().WithMany().HasForeignKey(e => e.CreatedByUserId).HasPrincipalKey(p => p.Id).OnDelete(DeleteBehavior.NoAction);
+        b.Entity<GitHubProtectionRules>().HasOne<Users>().WithMany().HasForeignKey(e => e.LastChangedByUserId).HasPrincipalKey(p => p.Id).OnDelete(DeleteBehavior.NoAction);
+        b.Entity<GitHubProtectionRules>().HasOne<Tenants>().WithMany().HasForeignKey(e => e.TenantId).HasPrincipalKey(p => p.Id).OnDelete(DeleteBehavior.NoAction);
+        b.Entity<GitHubProtectionDecisions>().HasOne<Workspaces>().WithMany().HasForeignKey(e => e.WorkspaceId).HasPrincipalKey(p => p.Id).OnDelete(DeleteBehavior.NoAction);
+        b.Entity<GitHubProtectionDecisions>().HasOne<GitHubProtectionApps>().WithMany().HasForeignKey(e => e.AppRowId).HasPrincipalKey(p => p.Id).OnDelete(DeleteBehavior.NoAction);
+        b.Entity<GitHubProtectionDecisions>().HasOne<GitHubProtectionRules>().WithMany().HasForeignKey(e => e.RuleId).HasPrincipalKey(p => p.Id).OnDelete(DeleteBehavior.NoAction);
+        b.Entity<GitHubProtectionDecisions>().HasOne<Tenants>().WithMany().HasForeignKey(e => e.TenantId).HasPrincipalKey(p => p.Id).OnDelete(DeleteBehavior.NoAction);
     }
 }

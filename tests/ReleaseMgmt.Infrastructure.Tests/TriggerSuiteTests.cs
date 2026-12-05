@@ -355,7 +355,7 @@ public class TriggerSuiteTests(TriggerSuiteFixture fx) : IClassFixture<TriggerSu
             "Notifications", "ImportJobs", "ExportJobs", "IcsTokens", "ConnectorState", "AuditEvents",
             "ReleaseTypes", "ReleaseVersions", "Environments", "Clients", "ReleaseClientDates", "CatalogServices", "IngestKeys", "Deployments", "MetricSamples", "MetricRollups", "ThresholdBreaches", "DeploymentControlActions",
             "ApprovalPolicies", "Approvals", "ApiTokens", "IdempotencyKeys", "WebhookSubscriptions", "WebhookDeliveries", "WebhookDeliveryAttempts", "ChangeRequests", "CabMeetings", "CabMeetingSeries", "AiActions", "EmailOutbox", "EmailSuppressions", "NotificationPreferences", "AiAllowancePeriods", "AiUsageLedger", "AiCreditPacks", "InboundWebhookEndpoints", "InboundWebhookDeliveries", "JiraWritebackSettings", "JiraWritebacks", "ExecDigestSettings", "ExecDigestRecipients", "ExecDigestSends", "ScheduledReports", "ScheduledReportRecipients", "ScheduledReportSends", "ServiceNowWritebackSettings", "ServiceNowChanges", "ServiceNowCabObservations",
-            "GitHubInstallations", "GitHubRepositories", "GitHubPullRequests", "GitHubTags", "GitHubManifests", "GitHubManifestItems", "Microsoft365Settings", "Microsoft365Items", "SecretAccessLog", "SlackConnections", "SlackUserLinks", "SlackMessages", "SlackEvents"];
+            "GitHubInstallations", "GitHubRepositories", "GitHubPullRequests", "GitHubTags", "GitHubManifests", "GitHubManifestItems", "Microsoft365Settings", "Microsoft365Items", "SecretAccessLog", "SlackConnections", "SlackUserLinks", "SlackMessages", "SlackEvents", "GitHubProtectionApps", "GitHubProtectionRules", "GitHubProtectionDecisions"];
         AssertTrue(roots.SequenceEqual(expectedRoots.Order()), "WorkspaceId on every root table, and only there", string.Join(",", roots));
         var moving = roots.Where(t => t is not ("AuditEvents" or "SecretAccessLog") && Count(db6, "SELECT count(*) FROM sqlite_master WHERE type='trigger' AND name=?", $"trg_Ws_{t}_Update") == 0).ToList();
         AssertTrue(moving.Count == 0, "every root table but the append-only audit log and secret access log refuses a change of workspace", string.Join(",", moving));
@@ -1279,7 +1279,7 @@ INSERT INTO TemplateTasks(Id,TemplateId,TemplateGateId,TaskDescription,SequenceO
         var roots = Rows(db, "SELECT m.name FROM sqlite_master m WHERE m.type='table' AND m.name NOT IN ('Users','Workspaces','Tenants') AND m.name NOT LIKE '__EF%' AND m.name NOT LIKE 'sqlite_%' AND EXISTS (SELECT 1 FROM pragma_table_info(m.name) WHERE name='TenantId') AND EXISTS (SELECT 1 FROM pragma_table_info(m.name) WHERE name='WorkspaceId')")   // REOS-200's tables are the tenant's own: TenantId, no WorkspaceId
             .Select(r => (string)r[0]!).Order().ToList();
         string[] appendOnly = ["AiCreditPacks", "GitHubManifestItems", "GitHubManifests", "SecretAccessLog", "ServiceNowCabObservations"];
-        AssertTrue(roots.Count == 72, "TenantId on every table that has WorkspaceId (72), on Users and on Workspaces, and on TenantKeys (REOS-202, no workspace)", roots.Count.ToString());
+        AssertTrue(roots.Count == 75, "TenantId on every table that has WorkspaceId (75), on Users and on Workspaces, and on TenantKeys (REOS-202, no workspace)", roots.Count.ToString());
         AssertTrue(Rows(db, "SELECT m.name FROM sqlite_master m WHERE m.type='table' AND m.name NOT LIKE '__EF%' AND m.name NOT LIKE 'sqlite_%' AND EXISTS (SELECT 1 FROM pragma_table_info(m.name) WHERE name='WorkspaceId') AND NOT EXISTS (SELECT 1 FROM pragma_table_info(m.name) WHERE name='TenantId')").Count == 0,
             "no table with WorkspaceId lacks TenantId");
         var noMoveRule = roots.Where(t => Count(db, "SELECT count(*) FROM sqlite_master WHERE type='trigger' AND name=?", $"trg_Tn_{t}_Update") == 0).ToList();
@@ -1628,4 +1628,69 @@ INSERT INTO TemplateTasks(Id,TemplateId,TemplateGateId,TaskDescription,SequenceO
         AssertTrue(Count(db, "SELECT count(*) FROM sqlite_master WHERE type='trigger' AND (name LIKE 'trg_Slack_%' OR name LIKE 'trg_Ws_Slack%' OR name LIKE 'trg_Tn_Slack%')") == 25, "the Slack tables carry 25 triggers");
     }
     // <<< UPGRADE 033 <<<
+
+    // >>> UPGRADE 034 (REOS-171): GitHub deployment protection rule, ported from tests/reference/test_schema.py. >>>
+    [Fact]
+    public void GitHub_protection_rule_is_read_only_on_gates_approval_needs_a_certified_gate_and_decisions_are_kept()
+    {
+        const string TnMove = "cannot move to another tenant", WsMove = "cannot move to another workspace", Approved = "approved only while its gate is Certified or Waived";
+        using var db = fx.Fresh();
+        Exec(db, "INSERT INTO Workspaces(Id,Name,Slug,CreatedAt) VALUES('w2','EU','eu',?)", Now);
+        Exec(db, "INSERT INTO GitHubInstallations(Id,WorkspaceId,InstallationId,AppId,AccountLogin,Status,GrantedPermissions,CreatedByUserId,CreatedAt) VALUES('gi1','default',1001,55,'acme','Active','{\"metadata\":\"read\"}','rte',?),('gi2','w2',1002,55,'acme','Active','{\"metadata\":\"read\"}','rte',?)", Now, Now);
+        Exec(db, "INSERT INTO GitHubRepositories(Id,WorkspaceId,InstallationRowId,FullName,CreatedByUserId,CreatedAt) VALUES('gr1','default','gi1','acme/shop','rte',?),('gr2','w2','gi2','acme/eu','rte',?),('gr3','default','gi1','acme/old','rte',?)", Now, Now, Now);
+        Exec(db, "UPDATE GitHubRepositories SET Status='Unlinked' WHERE Id='gr3'");
+        const string Pa = "INSERT INTO GitHubProtectionApps(Id,WorkspaceId,AppId,Status,CredentialsSetAt,CreatedByUserId,CreatedAt) VALUES(?,?,?,?,?,'rte',?)";
+        Check(db, Pa, true, "a protection App starts Disabled with no credentials", ["pa1", "default", 777, "Disabled", null, Now]);
+        AssertTrue(Rows(db, "SELECT Status, CredentialVersion, Version FROM GitHubProtectionApps WHERE Id='pa1'").Single().SequenceEqual(new object?[] { "Disabled", 1L, 1L }), "a new App is Disabled (opt-in) at credential version 1");
+        Check(db, Pa, false, "a second live App for the same workspace", ["pa2", "default", 778, "Disabled", null, Now], "UNIQUE");
+        Check(db, Pa, false, "an Active App with no credentials stored", ["pa2", "w2", 778, "Active", null, Now], "CHECK");
+        Check(db, Pa, true, "another workspace with its own App", ["pa2", "w2", 778, "Active", Now, Now]);
+        Check(db, "UPDATE GitHubProtectionApps SET WorkspaceId='w2' WHERE Id='pa1'", false, "an App moved to another workspace", null, WsMove);
+        Check(db, "UPDATE GitHubProtectionApps SET TenantId='globex' WHERE Id='pa1'", false, "an App moved to another tenant", null, TnMove);
+        Check(db, "UPDATE GitHubProtectionApps SET AppId=999 WHERE Id='pa1'", false, "an App connection pointed at another GitHub App", null, "keeps its GitHub App");
+        Check(db, "UPDATE GitHubProtectionApps SET Status='Active', CredentialsSetAt=?, CredentialVersion=2, Version=2 WHERE Id='pa1'", true, "an App enabled once its credentials are stored", [Now]);
+
+        const string Pr = "INSERT INTO GitHubProtectionRules(Id,WorkspaceId,AppRowId,RepositoryId,EnvironmentName,GateName,Status,CreatedByUserId,CreatedAt) VALUES(?,?,?,?,?,?,?,'rte',?)";
+        Check(db, Pr, true, "a rule for the production environment", ["pr1", "default", "pa1", "gr1", "production", "Code Freeze", "Active", Now]);
+        Check(db, Pr, false, "the same environment spelled in another case", ["pr2", "default", "pa1", "gr1", "PRODUCTION", "Code Freeze", "Active", Now], "UNIQUE");
+        Check(db, Pr, false, "an environment name with a leading space", ["pr3", "default", "pa1", "gr1", " qa", "Code Freeze", "Active", Now], "CHECK");
+        Check(db, Pr, false, "a rule of another workspace's App", ["pr3", "w2", "pa1", "gr2", "qa", "Code Freeze", "Active", Now], "App belongs to another workspace");
+        Check(db, Pr, false, "a rule for another workspace's repository", ["pr3", "default", "pa1", "gr2", "qa", "Code Freeze", "Active", Now], "repository belongs to another workspace");
+        Check(db, Pr, false, "a rule for an unlinked repository", ["pr3", "default", "pa1", "gr3", "qa", "Code Freeze", "Active", Now], "repository that is linked");
+        Check(db, "UPDATE GitHubProtectionRules SET EnvironmentName='qa' WHERE Id='pr1'", false, "a rule pointed at another environment", null, "keeps its environment");
+        Check(db, "UPDATE GitHubProtectionRules SET RepositoryId='gr2' WHERE Id='pr1'", false, "a rule moved to another repository", null, WsMove);
+        Check(db, "UPDATE GitHubProtectionRules SET Status='Removed', Version=2 WHERE Id='pr1'", true, "a rule removed");
+        Check(db, "UPDATE GitHubProtectionRules SET Status='Active' WHERE Id='pr1'", false, "a removed rule brought back", null, "removed protection rule is final");
+        Check(db, Pr, true, "the environment added again as a new rule", ["pr4", "default", "pa1", "gr1", "production", "Code Freeze", "Active", Now]);
+
+        const string Pd = "INSERT INTO GitHubProtectionDecisions(Id,WorkspaceId,AppRowId,RuleId,DeliveryId,DeploymentId,RunId,InstallationId,Repository,EnvironmentName,Ref,Sha,ReleaseTrainId,GateId,GateName,GateStatusSeen,State,Reason,Comment,CallbackStatus,LastError,ReceivedAt,DecidedAt,CallbackAt) VALUES(?,?,?,?,?,?,?,1001,'acme/shop','production','v4.5.0',?,?,?,?,?,?,?,?,?,?,?,?,?)";
+        var sha = new string('a', 40);
+        object?[] Held(string id, string delivery, string? gateStatus = "Pending") => [id, "default", "pa1", "pr4", delivery, 501, 9001, sha, "t1", "g1", "Code Freeze", gateStatus, "Held", "Waiting for the Code Freeze gate", null, "None", null, Now, null, null];
+        Check(db, Pd, true, "a deployment held while its gate is Pending", Held("d1", "del-1"));
+        Check(db, Pd, false, "the same GitHub delivery twice", Held("d2", "del-1"), "UNIQUE");
+        Check(db, Pd, false, "a held deployment whose gate is already Certified", Held("d2", "del-2", "Certified"), "CHECK");
+        Check(db, Pd, false, "a rejection with no comment for GitHub", [ "d2", "default", "pa1", "pr4", "del-2", 502, 9002, sha, "t1", "g1", "Code Freeze", "Failed", "Rejected", "The gate failed", null, "Pending", null, Now, Now, null ], "CHECK");
+        Check(db, Pd, true, "a deployment rejected because its gate Failed", [ "d2", "default", "pa1", "pr4", "del-2", 502, 9002, sha, "t1", "g1", "Code Freeze", "Failed", "Rejected", "The gate failed", "ReleaseOS rejected this deployment", "Pending", null, Now, Now, null ]);
+        Check(db, Pd, false, "an approval while the gate is still Pending", [ "d3", "default", "pa1", "pr4", "del-3", 503, 9003, sha, "t1", "g1", "Code Freeze", "Certified", "Approved", "ok", "ok", "Pending", null, Now, Now, null ], Approved);
+        Check(db, "UPDATE GitHubProtectionDecisions SET DeliveryId='del-9' WHERE Id='d1'", false, "a decision given another delivery id", null, "never changes what GitHub asked");
+        Check(db, "UPDATE GitHubProtectionDecisions SET WorkspaceId='w2' WHERE Id='d1'", false, "a decision moved to another workspace", null, WsMove);
+        Check(db, "UPDATE GitHubProtectionDecisions SET TenantId='globex' WHERE Id='d1'", false, "a decision moved to another tenant", null, TnMove);
+        Check(db, "UPDATE GitHubProtectionDecisions SET GateId='g2' WHERE Id='d1'", false, "a held deployment pointed at another gate", null, "keeps the release and gate it waits for");
+        Check(db, "UPDATE GitHubProtectionDecisions SET State='Approved', Comment='ok', DecidedAt=?, GateStatusSeen='Certified', CallbackStatus='Pending', Version=2 WHERE Id='d1'", false, "a held deployment approved while the gate is not Certified", [Now], Approved);
+        DoneTask(db, "k1", "rte");
+        Check(db, "UPDATE StageGates SET Status='InProgress' WHERE Id='g1'", true, "the gate is started by a person");
+        Check(db, Certify("g1", "rte", "2026-10-22T17:05:00Z"), true, "the gate is certified by a person through the lifecycle rules (the protection rule never does this)");
+        Check(db, "UPDATE GitHubProtectionDecisions SET State='Approved', Comment='ReleaseOS approved. https://reos.example/releases/t1', DecidedAt=?, GateStatusSeen='Certified', Reason='The gate is Certified', CallbackStatus='Pending', Version=2 WHERE Id='d1'", true, "the held deployment approved once its gate is Certified", [Now]);
+        Check(db, "UPDATE GitHubProtectionDecisions SET State='Rejected' WHERE Id='d1'", false, "an approved deployment turned into a rejection", null, "decision that was made is final");
+        Check(db, "UPDATE GitHubProtectionDecisions SET Reason='other' WHERE Id='d2'", false, "the reason of a rejection rewritten", null, "decision that was made is final");
+        Check(db, "UPDATE GitHubProtectionDecisions SET CallbackStatus='Sent', CallbackAttempts=1, CallbackAt=?, Version=3 WHERE Id='d1'", true, "the answer to GitHub recorded as sent", [Now]);
+        Check(db, "DELETE FROM GitHubProtectionDecisions WHERE Id='d1'", false, "a decision deleted", null, "never deleted");
+        Check(db, "UPDATE GitHubProtectionApps SET Status='Disabled', Version=3 WHERE Id='pa1'", true, "an App disabled");
+        Check(db, Pd, false, "a decision recorded for a disabled App", [ "d6", "default", "pa1", "pr4", "del-6", 506, 9006, sha, null, null, null, null, "Rejected", "x", "x", "Pending", null, Now, Now, null ], "decides nothing");
+        Check(db, "UPDATE GitHubProtectionApps SET Status='Revoked', Version=4 WHERE Id='pa1'", true, "an App revoked");
+        Check(db, "UPDATE GitHubProtectionApps SET Status='Active' WHERE Id='pa1'", false, "a revoked App brought back", null, "revoked protection App is final");
+        Check(db, Pr, false, "a rule added for a revoked App", ["pr5", "default", "pa1", "gr1", "qa", "Code Freeze", "Active", Now], "not revoked");
+        AssertTrue(Count(db, "SELECT count(*) FROM sqlite_master WHERE type='trigger' AND (name LIKE 'trg_GitHubProtection_%' OR name LIKE 'trg_Ws_GitHubProtection%' OR name LIKE 'trg_Tn_GitHubProtection%')") == 23, "the protection tables carry 23 triggers");
+    }
+    // <<< UPGRADE 034 <<<
 }

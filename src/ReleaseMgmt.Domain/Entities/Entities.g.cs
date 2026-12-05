@@ -2113,3 +2113,71 @@ public class SlackEvents
     public int Version { get; set; } = 1;
     public string TenantId { get; set; } = "default";
 }
+
+public class GitHubProtectionApps
+{
+    public string Id { get; set; } = Ids.New();
+    public string WorkspaceId { get; set; } = "default";
+    public long AppId { get; set; }
+    public string Status { get; set; } = "Disabled";
+    public int CredentialVersion { get; set; } = 1;
+    public DateTime? CredentialsSetAt { get; set; }
+    public DateTime? LastReceivedAt { get; set; }
+    public DateTime? LastDecidedAt { get; set; }
+    public string CreatedByUserId { get; set; } = "";
+    public DateTime CreatedAt { get; set; }
+    public string? LastChangedByUserId { get; set; }
+    public DateTime? LastChangedAt { get; set; }
+    public int Version { get; set; } = 1;
+    public string TenantId { get; set; } = "default";
+}
+
+public class GitHubProtectionRules
+{
+    public string Id { get; set; } = Ids.New();
+    public string WorkspaceId { get; set; } = "default";
+    public string AppRowId { get; set; } = "";
+    public string RepositoryId { get; set; } = "";
+    public string EnvironmentName { get; set; } = "";
+    public string GateName { get; set; } = "";
+    public string Status { get; set; } = "Active";
+    public string CreatedByUserId { get; set; } = "";
+    public DateTime CreatedAt { get; set; }
+    public string? LastChangedByUserId { get; set; }
+    public DateTime? LastChangedAt { get; set; }
+    public int Version { get; set; } = 1;
+    public string TenantId { get; set; } = "default";
+}
+
+public class GitHubProtectionDecisions
+{
+    public string Id { get; set; } = Ids.New();
+    public string WorkspaceId { get; set; } = "default";
+    public string AppRowId { get; set; } = "";
+    public string? RuleId { get; set; }
+    public string DeliveryId { get; set; } = "";
+    public int DeploymentId { get; set; }
+    public int RunId { get; set; }
+    public long InstallationId { get; set; }
+    public string Repository { get; set; } = "";
+    public string EnvironmentName { get; set; } = "";
+    public string? Ref { get; set; }
+    public string? Sha { get; set; }
+    public string? ReleaseTrainId { get; set; }
+    public string? GateId { get; set; }
+    public string? GateName { get; set; }
+    public string? GateStatusSeen { get; set; }
+    public string State { get; set; } = "";
+    public string Reason { get; set; } = "";
+    public string? Comment { get; set; }
+    public string CallbackStatus { get; set; } = "None";
+    public int CallbackAttempts { get; set; } = 0;
+    public string? LastError { get; set; }
+    public int DuplicateCount { get; set; } = 0;
+    public DateTime ReceivedAt { get; set; }
+    public DateTime? LastCheckedAt { get; set; }
+    public DateTime? DecidedAt { get; set; }
+    public DateTime? CallbackAt { get; set; }
+    public int Version { get; set; } = 1;
+    public string TenantId { get; set; } = "default";
+}

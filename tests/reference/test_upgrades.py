@@ -1049,6 +1049,34 @@ for sql, want, label in [
     except sqlite3.DatabaseError as e:
         check(want is not None and want in str(e), label + f" ({e})")
 # <<< UPGRADE 033 <<<
+# >>> UPGRADE 034 (REOS-171): the three protection tables are new and EMPTY (an App starts Disabled), 23 triggers and 5 indexes are added, and nothing existing changes >>>
+t34 = baseline_db()
+for s_ in SCRIPTS:
+    if s_.name[:3] >= "034":
+        break
+    t34.executescript(s_.read_text())
+before34 = shape(t34)
+rows34 = {t: t34.execute(f"SELECT COUNT(*) FROM {t}").fetchone()[0] for t in ("Users", "ReleaseTrains", "AuditEvents", "Tenants", "Workspaces", "Jobs", "SecretAccessLog", "GitHubInstallations")}
+for s_ in SCRIPTS:
+    if s_.name.startswith("034_"):
+        t34.executescript(s_.read_text())
+check(all(t34.execute(f"SELECT COUNT(*) FROM {t}").fetchone() == (0,) for t in ("GitHubProtectionApps", "GitHubProtectionRules", "GitHubProtectionDecisions")), "034: the protection tables start empty (nothing is decided for GitHub after the upgrade)")
+check({t: t34.execute(f"SELECT COUNT(*) FROM {t}").fetchone()[0] for t in rows34} == rows34, "034: existing rows are untouched")
+check(t34.execute("SELECT COUNT(*) FROM sqlite_master WHERE type='trigger' AND (name LIKE 'trg_GitHubProtection_%' OR name LIKE 'trg_Ws_GitHubProtection%' OR name LIKE 'trg_Tn_GitHubProtection%')").fetchone() == (23,), "034: the 23 protection triggers exist")
+check(t34.execute("SELECT COUNT(*) FROM sqlite_master WHERE type='index' AND (name LIKE 'UX_GitHubProtection%' OR name LIKE 'IX_GitHubProtection%')").fetchone() == (5,), "034: and its five indexes")
+check({k: v for k, v in shape(t34).items() if k in before34} == before34, "034: no existing table, index or trigger changes")
+t34.execute("PRAGMA foreign_keys=ON")
+for sql, want, label in [
+    ("INSERT INTO GitHubProtectionApps (Id, AppId, CreatedByUserId, CreatedAt) VALUES ('a1', 777, 'u1', '2026-12-05T00:00:00Z')", None, "034: an App can be made, and starts Disabled in the default tenant"),
+    ("INSERT INTO GitHubProtectionDecisions (Id, AppRowId, DeliveryId, DeploymentId, RunId, InstallationId, Repository, EnvironmentName, State, Reason, Comment, CallbackStatus, ReceivedAt, DecidedAt) VALUES ('d1', 'a1', 'del-1', 1, 2, 3, 'acme/shop', 'production', 'Rejected', 'no release', 'no release', 'Pending', '2026-12-05T00:00:00Z', '2026-12-05T00:00:00Z')", "decides nothing", "034: a Disabled App decides nothing"),
+    ("UPDATE GitHubProtectionApps SET AppId = 999 WHERE Id = 'a1'", "keeps its GitHub App", "034: an App connection keeps its GitHub App"),
+]:
+    try:
+        t34.execute(sql)
+        check(want is None, label)
+    except sqlite3.DatabaseError as e:
+        check(want is not None and want in str(e), label + f" ({e})")
+# <<< UPGRADE 034 <<<
 again = baseline_db()
 for s in SCRIPTS:
     again.executescript(s.read_text())

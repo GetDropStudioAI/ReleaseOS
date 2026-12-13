@@ -364,6 +364,7 @@ If a credential leaks: revoke it at the source first, then replace it as above. 
 ## 10. Monitoring and alerts
 
 - `/healthz` (process, database, last backup, sync poller and watchdog loops; 503 when one has stalled).
+- **Per tenant (REOS-206, `docs/OBSERVABILITY.md`):** every log line ends with `[tenant=<id>]` (filter on it: `grep "tenant=tn-acme]"`); an SLO burn, a noisy neighbour or an integration quota raises a `Telemetry` alert in that tenant's own workspace; the Observability screen (module) and `GET /api/v1/observability/slo-report?scope=all` (operator) show every tenant; the public status page is `/status` (data: `/status.json`). Targets are provisional keys under `Observability:`.
 - **Sync health** screen and the banner shown on every screen when a connector is failing or the sync engine has stalled; alerts also arrive in the inbox of RTEs and Release Managers.
 - Notification failures, webhook failures (`Webhook/DeliveryFailed`), export failures (`Export/ExportFailed`, also when a file past its retention cannot be deleted) and backup failures are all alerts, never silent.
 - At every start the log names the key-ring protection (`Data Protection key ring protection: ...`), or logs a **Warning** while `DataProtection:AllowUnprotectedKeys=true` is in use: fix that before the pilot ends.

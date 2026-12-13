@@ -17,7 +17,7 @@ namespace ReleaseMgmt.Api.Webhooks;
 /// (delivered, dead-lettered), the attempt rows are the log of the rest.
 /// </summary>
 public sealed class WebhookDeliveryProcessor(IDbContextFactory<ReleaseDbContext> dbf, TimeProvider time, WebhookOutOptions options, IWebhookSigningSecrets secrets, IWebhookSender sender,
-    SyncAlertWriter alerts, ILogger<WebhookDeliveryProcessor> log, IRealtimePublisher? realtime = null) : ServiceBase(dbf, time, realtime)
+    SyncAlertWriter alerts, ILogger<WebhookDeliveryProcessor> log, IRealtimePublisher? realtime = null, ReleaseMgmt.Infrastructure.Observability.TenantMetrics? usage = null) : ServiceBase(dbf, time, realtime)
 {
     private readonly TimeProvider _time = time;
 
@@ -57,6 +57,7 @@ public sealed class WebhookDeliveryProcessor(IDbContextFactory<ReleaseDbContext>
         {
             var ts = _time.GetUtcNow().ToUnixTimeSeconds();   // this attempt's time: a retry is signed afresh, so the receiver's replay window never refuses a late retry
             var request = new WebhookRequest(d.Id, ts, d.EventType, d.SecretVersion, d.Payload, WebhookSignature.Sign(secret, ts, d.Id, d.Payload));
+            ReleaseMgmt.Infrastructure.Observability.TenantMetrics.Used(usage, "webhook");
             result = await sender.SendAsync(new(d.SubscriptionId, d.Name, d.Host, d.ProtectedUrl), request, ct);
         }
         var ms = (int)Math.Min(int.MaxValue, _time.GetElapsedTime(started).TotalMilliseconds);

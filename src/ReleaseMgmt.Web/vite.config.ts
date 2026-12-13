@@ -22,6 +22,6 @@ export default defineConfig({
     // spec past its budget on cold CI runners (windows-latest; the module chunk of a screen visited for the first time). Tests are left out.
     warmup: { clientFiles: ['./src/main.tsx', './src/**/*.{ts,tsx}', '!./src/**/*.test.{ts,tsx}'] },
     // '^/api/' not '/api': a string key matches by prefix, so '/api' would also send the page /api-tokens (REOS-162) to the backend instead of the dev server.
-    proxy: { '^/api/': backend, '/hub': { target: api, ws: true }, '/auth': backend, '/healthz': backend, '/control': control },
+    proxy: { '^/api/': backend, '/hub': { target: api, ws: true }, '/auth': backend, '/healthz': backend, '^/status.json$': backend, '/control': control },
   },
 })

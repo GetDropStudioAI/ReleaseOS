@@ -27,7 +27,7 @@ public sealed record ControlActionView(string Id, string DeploymentId, string Ac
 /// not changed here: the tool reports it back through the ingest API, which is the single source of rollout state.
 /// </summary>
 public sealed class DeploymentControlService(IDbContextFactory<ReleaseDbContext> dbf, TimeProvider time, IConfiguration config, IControlWebhookSender sender, IControlSigningSecrets secrets,
-    SyncAlertWriter? alerts = null, IRealtimePublisher? realtime = null)
+    SyncAlertWriter? alerts = null, IRealtimePublisher? realtime = null, Observability.TenantMetrics? usage = null)
     : ServiceBase(dbf, time, realtime)
 {
     private const string Entity = "DeploymentControl";
@@ -216,6 +216,7 @@ public sealed class DeploymentControlService(IDbContextFactory<ReleaseDbContext>
         if (p.PreError is not null || p.Target is null || p.Delivery is null) result = new(false, null, p.Target?.Host ?? "", p.PreError ?? "The call could not be prepared");
         else
         {
+            Observability.TenantMetrics.Used(usage, "deployment-control");
             try { result = await sender.SendAsync(p.Target, p.Delivery, ct); }
             catch (Exception ex) when (ex is not OperationCanceledException) { result = new(false, null, p.Target.Host, "failed: " + ex.GetType().Name); }   // the sender should not throw; if it does, it is a failed call, not a lost one
         }

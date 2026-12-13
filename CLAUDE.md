@@ -55,6 +55,7 @@ dotnet build
 dotnet test
 python3 tests/reference/test_schema.py          # 1628 cases, must stay green
 python3 tests/tools/test_workflows.py           # after editing .github/workflows: an invalid workflow never runs, so CI cannot report it
+python3 tools/infra_audit.py && python3 tests/tools/test_infra.py   # REOS-204: offline lint + residency rules over infra/ (not terraform validate; nothing is ever applied)
 python3 tests/reference/seed_and_query.py       # seeds history through the triggers, runs all 24 metrics and the executive cases
 python3 tests/reference/test_parity.py          # Postgres track (REOS-198; needs psycopg2 + REOS_PG_DSN): SQLite/Postgres rule parity, a proving case per trigger
 python3 tests/reference/test_migration.py       # Postgres track: SQLite -> Postgres data migration rehearsal (tools/migrate_sqlite_to_pg.py)

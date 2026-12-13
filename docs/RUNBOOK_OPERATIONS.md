@@ -468,3 +468,7 @@ Connector credentials, the AI provider key and the GitHub App key are files in *
 - **A stuck Running job:** a worker that dies leaves its job Running until its lease ends (`Jobs:LeaseSeconds`, 60 s), then the next worker takes it back and runs it again. Nothing to do.
 - **Two hosts:** run both with the same database and the same configuration; each takes its own jobs, a schedule's slot fires once, a type never runs more than `Jobs:Concurrency:<type>` at once across both.
 - **Housekeeping:** finished jobs are pruned after `Jobs:RetentionDays` (14); dead letters are never pruned.
+
+## 18. Regional stacks: configuration audit and restore (REOS-204)
+
+On a SaaS stack, set `Residency:Enabled=true`, `Residency:StackRegion` and the region table (`infra/stack-config/<zone>.json` is the example); the host then refuses to start with any data, key, secret, attachment, backup or log location outside its region. Run `dotnet ReleaseMgmt.Api.dll residency-audit` after every configuration change (exit 1 on any finding). Restore a region **only from that region's backup root** (section 7 above), never from the other region's. The measured restore per region and the recovery objectives are in `docs/RESIDENCY.md` section 8. `python3 tools/infra_audit.py` audits the infrastructure code under `infra/` offline.

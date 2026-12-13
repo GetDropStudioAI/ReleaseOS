@@ -5,6 +5,7 @@ import { useAction } from '../useAction.ts'
 import { errMsg } from '../format.ts'
 import { Button, ConfirmDialog, DataTable, DisabledAction, EmptyState, ErrorState, LoadingState, Panel, PropertyList, StatusChip, TwoLine, type Column } from '../ui'
 import { Problem, When } from './forms.tsx'
+import { BillingLink, usePlanLimit } from '../billing/PlanLimit.tsx'   // REOS-203: a module the plan does not include says why and links to Billing
 import { AiSettingsPanel } from './AiSettings.tsx'
 import { AiUsagePanel } from './AiUsage.tsx'
 import { disableModule, enableModule, listModules, notifyModulesChanged } from './modulesApi.ts'
@@ -21,6 +22,7 @@ export function ModulesTab() {
   const [selected, setSelected] = useState<string | null>(null)
   const [confirm, setConfirm] = useState<{ row: ModuleRow; enable: boolean } | null>(null)
   const [problem, setProblem] = useState<string | null>(null)
+  const limit = usePlanLimit()
   const [done, setDone] = useState<string | null>(null)
   const { run, pending } = useAction()
 
@@ -32,12 +34,13 @@ export function ModulesTab() {
   const pick = (r: ModuleRow) => { setSelected(r.key); setProblem(null); say(null) }
 
   const change = (r: ModuleRow, enable: boolean) => run(enable ? 'Enabling…' : 'Disabling…', async () => {
-    setProblem(null); say(null)
+    setProblem(null); limit.clear(); say(null)
     try {
       await (enable ? enableModule : disableModule)(r.key, r.version)
       say(enable ? `${r.name} enabled` : `${r.name} disabled`)
       notifyModulesChanged()
     } catch (e) {
+      if (limit.capture(e)) { setProblem(null); return }
       setProblem(e instanceof ApiError && e.status === 409 ? `Someone else changed the ${r.name}. Reloaded; check its state and try again.` : errMsg(e))
     } finally { setConfirm(null); reload() }
   })
@@ -69,11 +72,12 @@ export function ModulesTab() {
                 { label: 'Last changed', value: sel.lastChangedAt ? <When iso={sel.lastChangedAt} /> : 'Never' },
                 { label: 'Version', value: String(sel.version), mono: true },
               ]} />
+              {limit.node}
               <Problem message={problem} />
               <div className="mg-actions">
                 {sel.enabled
                   ? <Button disabled={!!pending} onClick={() => setConfirm({ row: sel, enable: false })}>{disableLabel(sel)}</Button>
-                  : blocker ? <DisabledAction variant="primary" reason={blocker}>{enableLabel(sel)}</DisabledAction>
+                  : blocker ? <><DisabledAction variant="primary" reason={blocker}>{enableLabel(sel)}</DisabledAction> <BillingLink /></>
                     : <Button variant="primary" disabled={!!pending} onClick={() => setConfirm({ row: sel, enable: true })}>{enableLabel(sel)}</Button>}
               </div>
               {done && <p className="mg-ok" role="status"><span aria-hidden="true">✓ </span>{done}</p>}

@@ -30,7 +30,7 @@ public sealed record CreatedScimToken(ScimTokenView Token, string Secret)
 /// Data Protection file, a SCIM token is shown once and only its SHA-256 is kept, certificates are public. Turning a connection on is checked first (an OIDC issuer must answer discovery and publish keys; a SAML connection needs a
 /// trusted certificate), and enforcing single sign-on is refused unless the administrator has themselves signed in through the connection, so enforcement cannot lock the tenant out.
 /// </summary>
-public sealed class TenantSsoService(IDbContextFactory<ReleaseDbContext> dbf, TimeProvider time, ITenantSsoCredentials credentials, OidcTenantFlow oidc, ISessionEvictor? evictor = null, IRealtimePublisher? realtime = null)
+public sealed class TenantSsoService(IDbContextFactory<ReleaseDbContext> dbf, TimeProvider time, ITenantSsoCredentials credentials, OidcTenantFlow oidc, ISessionEvictor? evictor = null, IRealtimePublisher? realtime = null, ReleaseMgmt.Infrastructure.Billing.IPlanLimits? limits = null)
     : ServiceBase(dbf, time, realtime)
 {
     public const string ProviderEntity = "TenantIdp", CertEntity = "TenantIdpCertificate", MappingEntity = "TenantGroupRole", TokenEntity = "ScimToken", SecretEntity = "TenantIdpSecret";
@@ -69,6 +69,7 @@ public sealed class TenantSsoService(IDbContextFactory<ReleaseDbContext> dbf, Ti
     public Task<ServiceResult<IdpView>> SaveProviderAsync(SaveProviderRequest r, Actor actor, int? expectedVersion, CancellationToken ct = default) =>
         RunAsync(async db =>
         {
+            if (limits is not null && await limits.CheckFeatureAsync(db, Tenant, ReleaseMgmt.Domain.Billing.PlanFeatures.Sso, "Single sign-on", ct) is { } noSso) return Bad<IdpView>(noSso.Guard, noSso.Message);   // REOS-203
             var protocol = r.Protocol?.Trim();
             if (protocol is not ("Oidc" or "Saml")) return Bad<IdpView>(SsoGuards.Invalid, "Choose OpenID Connect (Oidc) or SAML 2.0 (Saml)");
             var name = (r.DisplayName ?? "").Trim();
@@ -359,6 +360,7 @@ public sealed class TenantSsoService(IDbContextFactory<ReleaseDbContext> dbf, Ti
     public Task<ServiceResult<CreatedScimToken>> CreateScimTokenAsync(string? name, DateTime? expiresAt, Actor actor, CancellationToken ct = default) =>
         RunAsync(async db =>
         {
+            if (limits is not null && await limits.CheckFeatureAsync(db, Tenant, ReleaseMgmt.Domain.Billing.PlanFeatures.Scim, "SCIM provisioning", ct) is { } noScim) return Bad<CreatedScimToken>(noScim.Guard, noScim.Message);   // REOS-203
             name = (name ?? "").Trim();
             if (name.Length is 0 or > 100) return Bad<CreatedScimToken>(SsoGuards.Invalid, "Name the token (1 to 100 characters), such as \"Entra provisioning\"");
             if (expiresAt is { } e && e <= Now) return Bad<CreatedScimToken>(SsoGuards.Invalid, "The expiry must be in the future");

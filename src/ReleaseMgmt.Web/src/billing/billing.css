@@ -1,0 +1,34 @@
+/* Billing and the public price list (REOS-203). Layout from mgmt.css and ui.css; tokens only (docs/ui/tokens.css), no colour literal. */
+.bl-metrics { display: grid; grid-template-columns: repeat(auto-fit, minmax(14rem, 1fr)); gap: var(--gap-md); }
+.bl-metric { display: flex; flex-direction: column; gap: var(--gap-sm); min-width: 0; }
+.bl-actions { display: flex; flex-wrap: wrap; gap: var(--gap-md); align-items: flex-start; }
+.bl-seats { display: flex; flex-wrap: wrap; gap: var(--gap-md); align-items: flex-end; }
+.bl-seats .mg-field { width: 9rem; }
+.bl-plans { display: grid; grid-template-columns: repeat(auto-fit, minmax(16rem, 1fr)); gap: var(--gap-md); align-items: stretch; }
+.bl-plan { display: flex; flex-direction: column; gap: var(--gap-sm); min-width: 0; padding: var(--panel-pad); border: var(--border-width) solid var(--color-border-subtle); border-radius: var(--radius-lg); background: var(--color-bg-surface); }
+.bl-plan.current { border-color: var(--color-accent-fill); }
+.bl-plan-head { display: flex; flex-wrap: wrap; gap: var(--gap-sm); align-items: center; justify-content: space-between; }
+.bl-plan-name { margin: 0; font-size: var(--type-section); font-weight: 600; color: var(--color-text-primary); }
+.bl-price { margin: 0; font-size: var(--type-title); font-weight: 600; color: var(--color-text-primary); }
+.bl-list { margin: 0; padding-left: 1.2em; display: flex; flex-direction: column; gap: var(--gap-xs); font-size: var(--type-small); color: var(--color-text-primary); flex: 1; }
+.bl-plan-actions { display: flex; flex-direction: column; gap: var(--gap-sm); align-items: flex-start; }
+.bl-quote-title { margin: 0; font-weight: 600; color: var(--color-text-primary); }
+.bl-quote .mg-note { margin: var(--gap-xs) 0 0; }
+.bl-packs { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: var(--gap-sm); }
+.bl-pack { display: flex; flex-wrap: wrap; gap: var(--gap-md); align-items: center; justify-content: space-between; padding: var(--gap-md); border: var(--border-width) solid var(--color-border-subtle); border-radius: var(--radius-md); }
+
+/* The public price list: outside the signed-in shell, so it brings its own frame. */
+.pr-page { min-height: 100vh; box-sizing: border-box; background: var(--color-bg-canvas); color: var(--color-text-primary); font-family: var(--font-sans); font-size: var(--type-body); padding: var(--gap-xl) var(--page-gutter); }
+.pr-wrap { max-width: 72rem; margin: 0 auto; display: flex; flex-direction: column; gap: var(--gap-lg); }
+.pr-top { display: flex; flex-wrap: wrap; gap: var(--gap-md); align-items: center; justify-content: space-between; }
+.pr-brand { margin: 0; font-weight: 600; color: var(--color-text-secondary); }
+.pr-title { margin: 0; color: var(--color-text-primary); font-size: var(--type-headline); font-weight: 600; letter-spacing: var(--tracking-headline); }
+.pr-lead { margin: 0; color: var(--color-text-secondary); }
+.pr-table th, .pr-table td { vertical-align: top; }
+.pr-list { margin: 0; padding-left: 1.2em; display: flex; flex-direction: column; gap: var(--gap-xs); }
+.pr-notes { margin: 0; padding-left: 1.2em; display: flex; flex-direction: column; gap: var(--gap-xs); color: var(--color-text-secondary); }
+@media (max-width: 40rem) {
+  .pr-page { padding-top: var(--gap-lg); }
+  .bl-seats .mg-field { width: 100%; }
+}
+.pr-top .os-button { text-decoration: none; display: inline-flex; align-items: center; }

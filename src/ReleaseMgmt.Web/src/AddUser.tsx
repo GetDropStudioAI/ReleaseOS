@@ -4,6 +4,7 @@ import { errMsg } from './format'
 import { Button } from './ui'
 import { Field, Problem, SelectInput, TextInput } from './mgmt/forms'
 import { ROLE_OPTIONS } from './workspaceApi'
+import { usePlanLimit } from './billing/PlanLimit'   // REOS-203: a refused add (builder seat limit) names the limit and links to Billing
 
 /**
  * REOS-83: add a person before their first sign-in so they can be named as an owner straight away. Their first organisation sign-in finds this row by
@@ -17,6 +18,7 @@ export function AddUser({ onAdded }: { onAdded: () => void }) {
   const [handle, setHandle] = useState('')
   const [busy, setBusy] = useState(false)
   const [problem, setProblem] = useState<string | null>(null)
+  const limit = usePlanLimit()
   const [added, setAdded] = useState<string | null>(null)
   const first = useRef<HTMLInputElement>(null)
   const trigger = useRef<HTMLButtonElement>(null)
@@ -24,13 +26,13 @@ export function AddUser({ onAdded }: { onAdded: () => void }) {
   useEffect(() => { if (open) first.current?.focus() }, [open])
 
   const create = async () => {
-    setBusy(true); setProblem(null); setAdded(null)
+    setBusy(true); setProblem(null); limit.clear(); setAdded(null)
     try {
       const u = await createUser({ email, displayName: name, role, ...(handle.trim() ? { handle: handle.trim() } : {}) })
       setAdded(`${u.displayName} (${u.email}) added. They can be named as an owner now; their first sign-in uses this account.`)
       reset(); setOpen(false); onAdded()
       requestAnimationFrame(() => trigger.current?.focus())
-    } catch (e) { setProblem(errMsg(e, 'The user could not be added.')) }
+    } catch (e) { if (limit.capture(e)) setProblem(null); else setProblem(errMsg(e, 'The user could not be added.')) }
     finally { setBusy(false) }
   }
 
@@ -49,9 +51,10 @@ export function AddUser({ onAdded }: { onAdded: () => void }) {
       <Field label="Handle"><TextInput value={handle} onChange={e => setHandle(e.target.value)} autoComplete="off" spellCheck={false} placeholder="@rae (optional)" /></Field>
       {incomplete && <p className="mg-note">Enter the email they sign in with and their name.</p>}
       <p className="mg-note">The role is used until their first sign-in; from then on it comes from the identity provider.</p>
+      {limit.node}
       <Problem message={problem} />
       <div className="mg-actions">
-        <Button onClick={() => { setOpen(false); reset(); setProblem(null); requestAnimationFrame(() => trigger.current?.focus()) }}>Cancel</Button>
+        <Button onClick={() => { setOpen(false); reset(); setProblem(null); limit.clear(); requestAnimationFrame(() => trigger.current?.focus()) }}>Cancel</Button>
         <Button variant="primary" disabled={busy || incomplete} onClick={create}>Add user</Button>
       </div>
     </div>

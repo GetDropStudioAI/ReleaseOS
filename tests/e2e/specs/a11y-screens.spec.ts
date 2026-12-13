@@ -44,6 +44,7 @@ const VIEWS: { link: RegExp; ready: (p: Page) => Promise<void>; name: string }[]
   { name: 'templates', link: /^Templates$/, ready: h1('Train templates') },
   { name: 'library', link: /^Comm library$/, ready: h1('Comm library') },
   { name: 'connectors', link: /^Connectors$/, ready: h1('Connectors') },
+  { name: 'billing', link: /^Billing$/, ready: h1('Billing') },   // REOS-203: plans, usage, add-ons, credit packs, invoices; Admin only (the host runs with billing off: the screen says so)
   { name: 'integrations', link: /^Integrations$/, ready: h1('Integrations') },   // REOS-165: API tokens and Webhooks are its tabs; /api-tokens and /webhooks have their own specs
   { name: 'ai-inventory', link: /^AI inventory$/, ready: h1('AI inventory') },
   { name: 'work', link: /^My work$/, ready: h1('My work') },

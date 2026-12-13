@@ -210,6 +210,8 @@ public static class FieldLimits
         [typeof(Microsoft365Endpoints.ExchangeBody)] = new() { ["Code"] = 4096, ["RedirectUri"] = 2048, ["State"] = 2048 },
         [typeof(Microsoft365Endpoints.AnnounceBody)] = new() { ["TrainId"] = Id, ["Title"] = 300, ["Text"] = 4000 },   // twice the limits the service enforces after trimming control characters
         [typeof(Microsoft365Endpoints.ApproveBody)] = new() { ["Ids"] = Id, ["Target"] = 20 },
+        [typeof(GitHubProtectionEndpoints.ConnectBody)] = new() { ["PrivateKey"] = 16_384, ["WebhookSecret"] = 256 },   // REOS-171: the bound GitHubProtectionService.ConnectAsync checks
+        [typeof(GitHubProtectionEndpoints.RuleBody)] = new() { ["RepositoryId"] = Id, ["EnvironmentName"] = 255, ["GateName"] = 100 },
         [typeof(SlackEndpoints.ConnectBody)] = new() { ["BotToken"] = 300, ["SigningSecret"] = 128 },   // REOS-173: the bound SlackConnectionService.ConnectAsync checks
         [typeof(SlackEndpoints.ChannelsBody)] = new() { ["AnnouncementChannelId"] = 32, ["AnnouncementChannelName"] = 101, ["StatusChannelId"] = 32, ["StatusChannelName"] = 101 },
         [typeof(SlackEndpoints.LinkBody)] = new() { ["SlackUserId"] = 32, ["UserId"] = Id },

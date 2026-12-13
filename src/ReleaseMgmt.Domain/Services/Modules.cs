@@ -12,11 +12,12 @@ public static class ModuleKeys
     public const string Ai = "ai";
     /// <summary>REOS-206: the tenant's own observability screen (SLOs, error budget, integration quota) and its API.</summary>
     public const string Observability = "observability";
+    public const string DeploymentGate = "deployment-gate";   // REOS-171: ReleaseOS as a GitHub deployment protection rule
 }
 
 public static class ModuleCatalog
 {
-    /// <summary>The modules, in the order the settings page lists them. Two for now (D57): CAB and AI. Neither has a feature behind it yet; REOS-158 and the AI stories add them.</summary>
+    /// <summary>The modules, in the order the settings page lists them. CAB and AI (D57), and the deployment gate (REOS-171).</summary>
     public static readonly IReadOnlyList<ModuleDefinition> All =
     [
         new(ModuleKeys.Cab, "CAB module", "A lightweight change advisory board: change requests (Standard, Normal, Emergency) linked to releases, Go/No-Go decisions and freeze windows.",
@@ -25,6 +26,8 @@ public static class ModuleCatalog
             ["An AI assistant entry appears in the navigation for everyone in this workspace", "The AI endpoints start answering (until then they answer 404)", "Each AI-assisted action is recorded in the audit history with the model, its inputs and the human decision"]),
         new(ModuleKeys.Observability, "Observability module", "Your tenant's own health: availability and latency against the service targets, the error budget left, integration quota used today and the alerts raised for it. Counts only; no customer content.",
             ["An Observability entry appears in the navigation for administrators of this workspace", "The observability endpoints start answering (until then they answer 404)", "Alerts are raised and kept whether or not the module is on"]),
+        new(ModuleKeys.DeploymentGate, "Deployment gate module", "ReleaseOS as an approval gate for GitHub environments: a deployment waits until the linked release's gate is Certified. It only reads gates; it never certifies one.",
+            ["A Deployment gate tab appears under Integrations for administrators of this workspace", "The deployment gate endpoints and the GitHub receiver start answering (until then they answer 404)", "Each approval or rejection sent to GitHub is recorded in the audit history with the release, the gate and the reason"]),
     ];
 
     public static ModuleDefinition? Find(string? key) => All.FirstOrDefault(m => string.Equals(m.Key, key, StringComparison.Ordinal));

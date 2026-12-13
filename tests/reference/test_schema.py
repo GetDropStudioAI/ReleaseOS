@@ -276,6 +276,7 @@ assert_true(sorted(roots) == sorted(['Teams','Holidays','TrainTemplates','CommTe
             'GitHubInstallations','GitHubRepositories','GitHubPullRequests','GitHubTags','GitHubManifests','GitHubManifestItems',
             'Microsoft365Settings','Microsoft365Items',   # UPGRADE 032 (REOS-172)
             'SlackConnections','SlackUserLinks','SlackMessages','SlackEvents',   # UPGRADE 033 (REOS-173)
+            'GitHubProtectionApps','GitHubProtectionRules','GitHubProtectionDecisions',   # UPGRADE 034 (REOS-171)
             'SecretAccessLog']), "WorkspaceId on every root table, and only there", str(sorted(roots)))
 moving = [t for t in roots if t not in ('AuditEvents', 'SecretAccessLog') and not db6.execute(f"SELECT 1 FROM sqlite_master WHERE type='trigger' AND name='trg_Ws_{t}_Update'").fetchone()]
 assert_true(moving == [], "every root table but the append-only audit log and secret access log refuses a change of workspace", str(moving))
@@ -1839,7 +1840,7 @@ def tn_roots(db):
     # UPGRADE 029's tables are the tenant's own (TenantId, no WorkspaceId): they are not roots of a workspace
     return sorted(t for t in names if t not in ('Users', 'Workspaces', 'Tenants') and {'TenantId', 'WorkspaceId'} <= {c[1] for c in db.execute(f"PRAGMA table_info({t})").fetchall()})
 ROOTS_028 = tn_roots(dn)
-assert_true(len(ROOTS_028) == 72 and 'AuditEvents' in ROOTS_028 and 'WorkspaceMembers' in ROOTS_028 and 'ReleaseTrains' in ROOTS_028 and 'SecretAccessLog' in ROOTS_028, "TenantId on every table that has WorkspaceId (72), on Users and on Workspaces, and on TenantKeys (REOS-202, no workspace), and nowhere else", str(len(ROOTS_028)))
+assert_true(len(ROOTS_028) == 75 and 'AuditEvents' in ROOTS_028 and 'WorkspaceMembers' in ROOTS_028 and 'ReleaseTrains' in ROOTS_028 and 'SecretAccessLog' in ROOTS_028, "TenantId on every table that has WorkspaceId (75), on Users and on Workspaces, and on TenantKeys (REOS-202, no workspace), and nowhere else", str(len(ROOTS_028)))
 APPEND_ONLY_028 = ['AiCreditPacks', 'GitHubManifestItems', 'GitHubManifests', 'SecretAccessLog', 'ServiceNowCabObservations']
 no_update_rule = [t for t in ROOTS_028 if not dn.execute(f"SELECT 1 FROM sqlite_master WHERE type='trigger' AND name='trg_Tn_{t}_Update'").fetchone()]
 assert_true(no_update_rule == APPEND_ONLY_028, "every root table but the five whose own rule refuses every update has the tenant move rule", str(no_update_rule))
@@ -1905,6 +1906,9 @@ check(dn, "INSERT INTO SlackConnections(WorkspaceId,TenantId) VALUES('wt','defau
 check(dn, "INSERT INTO SlackEvents(WorkspaceId,TenantId) VALUES('wt','default')", False, "SlackEvents: a row of Acme's workspace stamped with the default tenant", expect=TN_INSERT)
 check(dn, "INSERT INTO SlackMessages(WorkspaceId,TenantId) VALUES('wt','default')", False, "SlackMessages: a row of Acme's workspace stamped with the default tenant", expect=TN_INSERT)
 check(dn, "INSERT INTO SlackUserLinks(WorkspaceId,TenantId) VALUES('wt','default')", False, "SlackUserLinks: a row of Acme's workspace stamped with the default tenant", expect=TN_INSERT)
+check(dn, "INSERT INTO GitHubProtectionApps(WorkspaceId,TenantId) VALUES('wt','default')", False, "GitHubProtectionApps: a row of Acme's workspace stamped with the default tenant", expect=TN_INSERT)
+check(dn, "INSERT INTO GitHubProtectionRules(WorkspaceId,TenantId) VALUES('wt','default')", False, "GitHubProtectionRules: a row of Acme's workspace stamped with the default tenant", expect=TN_INSERT)
+check(dn, "INSERT INTO GitHubProtectionDecisions(WorkspaceId,TenantId) VALUES('wt','default')", False, "GitHubProtectionDecisions: a row of Acme's workspace stamped with the default tenant", expect=TN_INSERT)
 check(dn, "INSERT INTO SyncAlerts(WorkspaceId,TenantId) VALUES('wt','default')", False, "SyncAlerts: a row of Acme's workspace stamped with the default tenant", expect=TN_INSERT)
 check(dn, "INSERT INTO Teams(WorkspaceId,TenantId) VALUES('wt','default')", False, "Teams: a row of Acme's workspace stamped with the default tenant", expect=TN_INSERT)
 check(dn, "INSERT INTO ThresholdBreaches(WorkspaceId,TenantId) VALUES('wt','default')", False, "ThresholdBreaches: a row of Acme's workspace stamped with the default tenant", expect=TN_INSERT)
@@ -2009,6 +2013,9 @@ check(ds, "UPDATE SlackConnections SET TenantId='default' WHERE WorkspaceId='wt'
 check(ds, "UPDATE SlackEvents SET TenantId='default' WHERE WorkspaceId='wt'", False, "SlackEvents: a row moved to another tenant", expect=TN_MOVE)
 check(ds, "UPDATE SlackMessages SET TenantId='default' WHERE WorkspaceId='wt'", False, "SlackMessages: a row moved to another tenant", expect=TN_MOVE)
 check(ds, "UPDATE SlackUserLinks SET TenantId='default' WHERE WorkspaceId='wt'", False, "SlackUserLinks: a row moved to another tenant", expect=TN_MOVE)
+check(ds, "UPDATE GitHubProtectionApps SET TenantId='default' WHERE WorkspaceId='wt'", False, "GitHubProtectionApps: a row moved to another tenant", expect=TN_MOVE)
+check(ds, "UPDATE GitHubProtectionRules SET TenantId='default' WHERE WorkspaceId='wt'", False, "GitHubProtectionRules: a row moved to another tenant", expect=TN_MOVE)
+check(ds, "UPDATE GitHubProtectionDecisions SET TenantId='default' WHERE WorkspaceId='wt'", False, "GitHubProtectionDecisions: a row moved to another tenant", expect=TN_MOVE)
 check(ds, "UPDATE SyncAlerts SET TenantId='default' WHERE WorkspaceId='wt'", False, "SyncAlerts: a row moved to another tenant", expect=TN_MOVE)
 check(ds, "UPDATE Teams SET TenantId='default' WHERE WorkspaceId='wt'", False, "Teams: a row moved to another tenant", expect=TN_MOVE)
 check(ds, "UPDATE ThresholdBreaches SET TenantId='default' WHERE WorkspaceId='wt'", False, "ThresholdBreaches: a row moved to another tenant", expect=TN_MOVE)
@@ -2424,6 +2431,92 @@ check(d33, "UPDATE SlackEvents SET Status='Refused', RefusalGuard='X' WHERE Id='
 check(d33, "UPDATE SlackEvents SET RunAsUserId=NULL WHERE Id='e1'", False, "an event stripped of the person it ran as", expect="recorded once")
 assert_true(d33.execute("SELECT COUNT(*) FROM sqlite_master WHERE type='trigger' AND (name LIKE 'trg_Slack_%' OR name LIKE 'trg_Ws_Slack%' OR name LIKE 'trg_Tn_Slack%')").fetchone() == (25,), "the Slack tables carry 25 triggers")
 # <<< UPGRADE 033 <<<
+
+# >>> UPGRADE 034 (REOS-171): GitHub deployment protection rule. The rule is read-only on gates: an approval is refused unless the gate is Certified (or Waived) right now; decisions are kept; nothing moves workspace or tenant >>>
+SECTION = "GitHub deployment protection rule: the App, its rules and the decision record (REOS-171)"
+print(SECTION)
+d34 = db_fresh()
+d34.executescript(f"""
+INSERT INTO Workspaces(Id,Name,Slug,CreatedAt) VALUES('w2','EU','eu','{NOW}');
+INSERT INTO GitHubInstallations(Id,WorkspaceId,InstallationId,AppId,AccountLogin,Status,GrantedPermissions,CreatedByUserId,CreatedAt) VALUES('gi1','default',1001,55,'acme','Active','{{"metadata":"read"}}','rte','{NOW}'),('gi2','w2',1002,55,'acme','Active','{{"metadata":"read"}}','rte','{NOW}');
+INSERT INTO GitHubRepositories(Id,WorkspaceId,InstallationRowId,FullName,CreatedByUserId,CreatedAt) VALUES('gr1','default','gi1','acme/shop','rte','{NOW}'),('gr2','w2','gi2','acme/eu','rte','{NOW}'),('gr3','default','gi1','acme/old','rte','{NOW}');
+UPDATE GitHubRepositories SET Status='Unlinked' WHERE Id='gr3';
+""")
+PA = "INSERT INTO GitHubProtectionApps(Id,WorkspaceId,AppId,Status,CredentialsSetAt,CreatedByUserId,CreatedAt) VALUES(?,?,?,?,?,'rte','" + NOW + "')"
+check(d34, PA, True, "a protection App starts Disabled with no credentials", ('pa1', 'default', 777, 'Disabled', None))
+assert_true(d34.execute("SELECT Status, CredentialVersion, Version FROM GitHubProtectionApps WHERE Id='pa1'").fetchone() == ('Disabled', 1, 1), "a new App is Disabled (opt-in), at credential version 1")
+check(d34, PA, False, "a second live App for the same workspace", ('pa2', 'default', 778, 'Disabled', None), expect="UNIQUE")
+check(d34, PA, False, "an Active App with no credentials stored", ('pa2', 'w2', 778, 'Active', None), expect="CHECK")
+check(d34, PA, False, "an App id that is not positive", ('pa2', 'w2', 0, 'Disabled', None), expect="CHECK")
+check(d34, PA, True, "another workspace with its own App", ('pa2', 'w2', 778, 'Active', NOW))
+check(d34, "UPDATE GitHubProtectionApps SET WorkspaceId='w2' WHERE Id='pa1'", False, "an App moved to another workspace", expect="cannot move to another workspace")
+check(d34, "UPDATE GitHubProtectionApps SET AppId=999 WHERE Id='pa1'", False, "an App connection pointed at another GitHub App", expect="keeps its GitHub App")
+check(d34, "UPDATE GitHubProtectionApps SET Status='Active', CredentialsSetAt='" + NOW + "', CredentialVersion=2, Version=2 WHERE Id='pa1'", True, "an App enabled once its credentials are stored")
+
+PR = "INSERT INTO GitHubProtectionRules(Id,WorkspaceId,AppRowId,RepositoryId,EnvironmentName,GateName,Status,CreatedByUserId,CreatedAt) VALUES(?,?,?,?,?,?,?,'rte','" + NOW + "')"
+check(d34, PR, True, "a rule: the production environment of a linked repository waits for the Code Freeze gate", ('pr1', 'default', 'pa1', 'gr1', 'production', 'Code Freeze', 'Active'))
+check(d34, PR, False, "the same environment twice, spelled in another case", ('pr2', 'default', 'pa1', 'gr1', 'PRODUCTION', 'Code Freeze', 'Active'), expect="UNIQUE")
+check(d34, PR, True, "another environment of the same repository", ('pr2', 'default', 'pa1', 'gr1', 'staging', 'Code Freeze', 'Active'))
+check(d34, PR, False, "an environment name with a leading space", ('pr3', 'default', 'pa1', 'gr1', ' qa', 'Code Freeze', 'Active'), expect="CHECK")
+check(d34, PR, False, "a blank gate name", ('pr3', 'default', 'pa1', 'gr1', 'qa', '  ', 'Active'), expect="CHECK")
+check(d34, PR, False, "a rule of another workspace's App", ('pr3', 'w2', 'pa1', 'gr2', 'qa', 'Code Freeze', 'Active'), expect="App belongs to another workspace")
+check(d34, PR, False, "a rule for another workspace's repository", ('pr3', 'default', 'pa1', 'gr2', 'qa', 'Code Freeze', 'Active'), expect="repository belongs to another workspace")
+check(d34, PR, False, "a rule for a repository that was unlinked", ('pr3', 'default', 'pa1', 'gr3', 'qa', 'Code Freeze', 'Active'), expect="repository that is linked")
+check(d34, "UPDATE GitHubProtectionRules SET EnvironmentName='qa' WHERE Id='pr1'", False, "a rule pointed at another environment", expect="keeps its environment")
+check(d34, "UPDATE GitHubProtectionRules SET RepositoryId='gr2' WHERE Id='pr1'", False, "a rule moved to another repository", expect="cannot move to another workspace")
+check(d34, "UPDATE GitHubProtectionRules SET WorkspaceId='w2' WHERE Id='pr1'", False, "a rule moved to another workspace", expect="cannot move to another workspace")
+check(d34, "UPDATE GitHubProtectionRules SET GateName='Compliance Sign-off', Version=2 WHERE Id='pr2'", True, "a rule given another gate to wait for")
+check(d34, "UPDATE GitHubProtectionRules SET Status='Removed', Version=3 WHERE Id='pr2'", True, "a rule removed")
+check(d34, "UPDATE GitHubProtectionRules SET Status='Active' WHERE Id='pr2'", False, "a removed rule brought back", expect="removed protection rule is final")
+check(d34, PR, True, "the removed environment added again as a new rule", ('pr4', 'default', 'pa1', 'gr1', 'staging', 'Code Freeze', 'Active'))
+
+PD = ("INSERT INTO GitHubProtectionDecisions(Id,WorkspaceId,AppRowId,RuleId,DeliveryId,DeploymentId,RunId,InstallationId,Repository,EnvironmentName,Ref,Sha,ReleaseTrainId,GateId,GateName,GateStatusSeen,State,Reason,Comment,CallbackStatus,CallbackAttempts,LastError,ReceivedAt,DecidedAt,CallbackAt) "
+      "VALUES(?,?,?,?,?,?,?,1001,'acme/shop','production','v4.5.0',?,?,?,?,?,?,?,?,?,0,?,'" + NOW + "',?,?)")
+SHA = 'a' * 40
+HELD = ('d1', 'default', 'pa1', 'pr1', 'del-1', 501, 9001, SHA, 't1', 'g1', 'Code Freeze', 'Pending', 'Held', 'Waiting for the Code Freeze gate (Pending)', None, 'None', None, None, None)
+check(d34, PD, True, "a deployment held while its gate is Pending", HELD)
+check(d34, PD, False, "the same GitHub delivery twice", ('d2',) + HELD[1:4] + ('del-1', 502) + HELD[6:], expect="UNIQUE")
+check(d34, PD, False, "a held deployment with no release found", ('d2', 'default', 'pa1', 'pr1', 'del-2', 502, 9002, SHA, None, None, None, None, 'Held', 'Waiting', None, 'None', None, None, None), expect="CHECK")
+check(d34, PD, False, "a held deployment whose gate is already Certified (it would be approved)", ('d2', 'default', 'pa1', 'pr1', 'del-2', 502, 9002, SHA, 't1', 'g1', 'Code Freeze', 'Certified', 'Held', 'Waiting', None, 'None', None, None, None), expect="CHECK")
+check(d34, PD, False, "a held deployment that already has a decision time", ('d2', 'default', 'pa1', 'pr1', 'del-2', 502, 9002, SHA, 't1', 'g1', 'Code Freeze', 'Pending', 'Held', 'Waiting', None, 'None', None, NOW, None), expect="CHECK")
+check(d34, PD, False, "a rejected deployment with no comment for GitHub", ('d2', 'default', 'pa1', 'pr1', 'del-2', 502, 9002, SHA, 't1', 'g1', 'Code Freeze', 'Failed', 'Rejected', 'The Code Freeze gate failed', None, 'Pending', None, None, NOW), expect="CHECK")
+check(d34, PD, True, "a deployment rejected because its gate Failed, answer still to be sent", ('d2', 'default', 'pa1', 'pr1', 'del-2', 502, 9002, SHA, 't1', 'g1', 'Code Freeze', 'Failed', 'Rejected', 'The Code Freeze gate of release R26.10 failed', 'ReleaseOS rejected this deployment: the gate failed. https://reos.example/releases/t1', 'Pending', None, NOW, None))
+check(d34, PD, True, "a deployment rejected because no release was found (no gate)", ('d3', 'default', 'pa1', None, 'del-3', 503, 9003, SHA, None, None, None, None, 'Rejected', 'No release lists this ref', 'ReleaseOS rejected this deployment: no release is linked to v9.9.9', 'Pending', None, NOW, None))
+check(d34, PD, False, "a rejected answer marked sent with no send time", ('d4', 'default', 'pa1', 'pr1', 'del-4', 504, 9004, SHA, None, None, None, None, 'Rejected', 'No release', 'No release', 'Sent', None, NOW, None), expect="CHECK")
+check(d34, PD, False, "a failed answer with no error recorded", ('d4', 'default', 'pa1', 'pr1', 'del-4', 504, 9004, SHA, None, None, None, None, 'Rejected', 'No release', 'No release', 'Failed', None, NOW, None), expect="CHECK")
+check(d34, PD, False, "an approval while the gate is still Pending (the rule never certifies and never approves early)", ('d4', 'default', 'pa1', 'pr1', 'del-4', 504, 9004, SHA, 't1', 'g1', 'Code Freeze', 'Certified', 'Approved', 'Certified', 'ok', 'Pending', None, NOW, None), expect="approved only while its gate is Certified or Waived")
+check(d34, PD, False, "an approval that claims a gate that is not Certified or Waived", ('d4', 'default', 'pa1', 'pr1', 'del-4', 504, 9004, SHA, 't1', 'g1', 'Code Freeze', 'Pending', 'Approved', 'Certified', 'ok', 'Pending', None, NOW, None), expect="approved only while its gate is Certified or Waived")
+check(d34, PD, False, "a decision for a deployment of another workspace's release", ('d4', 'w2', 'pa2', None, 'del-4', 504, 9004, SHA, 't1', 'g1', 'Code Freeze', 'Pending', 'Held', 'Waiting', None, 'None', None, None, None), expect="release belongs to another workspace")
+check(d34, PD, False, "a decision of another workspace's App", ('d4', 'w2', 'pa1', None, 'del-4', 504, 9004, SHA, None, None, None, None, 'Rejected', 'No release', 'No release', 'Pending', None, NOW, None), expect="App belongs to another workspace")
+check(d34, "UPDATE GitHubProtectionDecisions SET DeliveryId='del-9' WHERE Id='d1'", False, "a decision given another delivery id", expect="never changes what GitHub asked")
+check(d34, "UPDATE GitHubProtectionDecisions SET Ref='v9.9.9' WHERE Id='d1'", False, "a decision given another ref", expect="never changes what GitHub asked")
+check(d34, "UPDATE GitHubProtectionDecisions SET Sha=NULL WHERE Id='d1'", False, "a decision stripped of its sha", expect="never changes what GitHub asked")
+check(d34, "UPDATE GitHubProtectionDecisions SET WorkspaceId='w2' WHERE Id='d1'", False, "a decision moved to another workspace", expect="cannot move to another workspace")
+check(d34, "UPDATE GitHubProtectionDecisions SET GateId='g2' WHERE Id='d1'", False, "a held deployment pointed at another gate", expect="keeps the release and gate it waits for")
+check(d34, "UPDATE GitHubProtectionDecisions SET Reason='Waiting for the Code Freeze gate (InProgress)', GateStatusSeen='InProgress', LastCheckedAt='" + NOW + "', Version=2 WHERE Id='d1'", True, "a held deployment re-judged: the gate moved to InProgress")
+check(d34, "UPDATE GitHubProtectionDecisions SET State='Approved', Comment='ok', DecidedAt='" + NOW + "', GateStatusSeen='Certified', CallbackStatus='Pending', Version=3 WHERE Id='d1'", False, "a held deployment approved while the gate is not Certified", expect="approved only while its gate is Certified or Waived")
+d34.execute("UPDATE ChecklistTasks SET IsCompleted=1,CompletedAt=?,CompletedByUserId='rte',LastChangedByUserId='rte' WHERE Id='k1'", (NOW,))
+start(d34, 'g1', 'rte')
+d34.execute(certify('g1', 'rte'))
+assert_true(d34.execute("SELECT Status FROM StageGates WHERE Id='g1'").fetchone() == ('Certified',), "the gate was certified by a person through the lifecycle rules (the protection rule never does this)")
+check(d34, "UPDATE GitHubProtectionDecisions SET State='Approved', Comment='ReleaseOS approved: gate Code Freeze is Certified. https://reos.example/releases/t1', DecidedAt='" + NOW + "', GateStatusSeen='Certified', Reason='The Code Freeze gate is Certified', CallbackStatus='Pending', Version=3 WHERE Id='d1'", True, "a held deployment approved once its gate is Certified")
+check(d34, "UPDATE GitHubProtectionDecisions SET State='Rejected' WHERE Id='d1'", False, "an approved deployment turned into a rejection", expect="decision that was made is final")
+check(d34, "UPDATE GitHubProtectionDecisions SET State='Held', DecidedAt=NULL WHERE Id='d1'", False, "an approved deployment held again", expect="decision that was made is final")
+check(d34, "UPDATE GitHubProtectionDecisions SET Reason='something else' WHERE Id='d2'", False, "the reason of a rejection rewritten", expect="decision that was made is final")
+check(d34, "UPDATE GitHubProtectionDecisions SET CallbackStatus='Sent', CallbackAttempts=1, CallbackAt='" + NOW + "', Version=4 WHERE Id='d1'", True, "the answer to GitHub recorded as sent")
+check(d34, "UPDATE GitHubProtectionDecisions SET CallbackStatus='Failed', CallbackAttempts=1, LastError='GitHub answered 422' WHERE Id='d2'", True, "an answer GitHub did not accept recorded")
+check(d34, "DELETE FROM GitHubProtectionDecisions WHERE Id='d1'", False, "a decision deleted", expect="never deleted")
+check(d34, PD, True, "a held deployment that GitHub stopped waiting for is Expired (no answer to send)", ('d5', 'default', 'pa1', 'pr1', 'del-5', 505, 9005, SHA, 't1', 'g2', 'Compliance Sign-off', 'InProgress', 'Held', 'Waiting for the gate', None, 'None', None, None, None))
+check(d34, "UPDATE GitHubProtectionDecisions SET State='Expired', DecidedAt='" + NOW + "', Reason='GitHub stopped waiting after 30 days', Version=2 WHERE Id='d5'", True, "a held deployment expired")
+check(d34, "UPDATE GitHubProtectionDecisions SET State='Held', DecidedAt=NULL WHERE Id='d5'", False, "an expired deployment held again", expect="decision that was made is final")
+check(d34, "UPDATE GitHubProtectionApps SET Status='Disabled', Version=3 WHERE Id='pa1'", True, "an App disabled")
+check(d34, PD, False, "a decision recorded for a disabled App", ('d6', 'default', 'pa1', 'pr1', 'del-6', 506, 9006, SHA, None, None, None, None, 'Rejected', 'x', 'x', 'Pending', None, NOW, None), expect="decides nothing")
+check(d34, "UPDATE GitHubProtectionApps SET Status='Revoked', Version=4 WHERE Id='pa1'", True, "an App revoked")
+check(d34, "UPDATE GitHubProtectionApps SET Status='Active' WHERE Id='pa1'", False, "a revoked App brought back", expect="revoked protection App is final")
+check(d34, PA, True, "the GitHub App of a revoked connection can be connected again as a new connection", ('pa3', 'default', 777, 'Disabled', None))
+check(d34, PR, False, "a rule added for an App that was revoked", ('pr5', 'default', 'pa1', 'gr1', 'qa', 'Code Freeze', 'Active'), expect="not revoked")
+assert_true(d34.execute("SELECT COUNT(*) FROM sqlite_master WHERE type='trigger' AND (name LIKE 'trg_GitHubProtection_%' OR name LIKE 'trg_Ws_GitHubProtection%' OR name LIKE 'trg_Tn_GitHubProtection%')").fetchone() == (23,), "the protection tables carry 23 triggers")
+# <<< UPGRADE 034 <<<
 
 print(f"\n{passed} passed, {failed} failed")
 sys.exit(1 if failed else 0)

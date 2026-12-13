@@ -18,7 +18,7 @@ DATE_EXACT = {"Day", "TargetReleaseDate", "CabDate", "ReviewDueOn", "DueOn", "Pl
 TIMESTAMP_EXACT = set()
 # INTEGER columns that need 64 bits: request counts of a sample, and the audit chain's row ids and counters.
 # Money (REOS-185) is whole micro-US-dollars in 64 bits: every column ending MicroUsd.
-LONG_EXACT = {"InstallationId", "AppId", "AuditEventId", "RequestCount", "LastId", "FirstBadId", "VerifiedRows", "SealedCount"}
+LONG_EXACT = {"InstallationId", "AppId", "DeploymentId", "RunId", "AuditEventId", "RequestCount", "LastId", "FirstBadId", "VerifiedRows", "SealedCount"}
 
 def strip_comments(s):
     return re.sub(r"--[^\n]*", "", s)

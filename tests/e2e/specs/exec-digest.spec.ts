@@ -169,6 +169,8 @@ test('the preview renders what would be sent: the headline, a word and a shape f
 
 // A click can land on a button that a live re-render is about to replace (seen once on WebKit/macOS CI: no dialog ever opened). Click again until the dialog is there.
 async function clickOpensDialog(page: Page, name: string) {
+  // The previous dialog closes after its own request settles: on a slow runner it can still be open here, and it would be taken for the one this click opens (seen on macOS CI).
+  await expect(page.getByRole('dialog')).toHaveCount(0, { timeout: 20000 })
   await expect(async () => {
     if (await page.getByRole('dialog').count() === 0) await page.getByRole('button', { name, exact: true }).click({ timeout: 5000 })
     await expect(page.getByRole('dialog')).toBeVisible({ timeout: 3000 })

@@ -2254,3 +2254,114 @@ public class BillingEvents
     public DateTime ReceivedAt { get; set; }
     public string TenantId { get; set; } = "";
 }
+
+public class TenantOffboardings
+{
+    public string Id { get; set; } = Ids.New();
+    public string Status { get; set; } = "Open";
+    public string? Reason { get; set; }
+    public string Region { get; set; } = "";
+    public int RetentionDays { get; set; }
+    public int BackupWindowDays { get; set; }
+    public int AuditRetentionYears { get; set; }
+    public bool ExportWaived { get; set; } = false;
+    public string RequestedByUserId { get; set; } = "";
+    public DateTime RequestedAt { get; set; }
+    public string? DeletionRequestedByUserId { get; set; }
+    public DateTime? DeletionRequestedAt { get; set; }
+    public string? DeletionConfirmation { get; set; }
+    public string? DeleteNotBefore { get; set; }
+    public DateTime? DeletedAt { get; set; }
+    public DateTime? BackupsExpireAt { get; set; }
+    public string? AuditRetainUntil { get; set; }
+    public DateTime? AuditPurgedAt { get; set; }
+    public DateTime? CanceledAt { get; set; }
+    public string? CanceledByUserId { get; set; }
+    public string? LastChangedByUserId { get; set; }
+    public DateTime? LastChangedAt { get; set; }
+    public int Version { get; set; } = 1;
+    public string TenantId { get; set; } = "";
+}
+
+public class OffboardingChecklistItems
+{
+    public string Id { get; set; } = Ids.New();
+    public string OffboardingId { get; set; } = "";
+    public string ItemKey { get; set; } = "";
+    public string Status { get; set; } = "Pending";
+    public string? Note { get; set; }
+    public string? CompletedByUserId { get; set; }
+    public DateTime? CompletedAt { get; set; }
+    public int Version { get; set; } = 1;
+    public string TenantId { get; set; } = "";
+}
+
+public class TenantExports
+{
+    public string Id { get; set; } = Ids.New();
+    public string? OffboardingId { get; set; }
+    public string Status { get; set; } = "Queued";
+    public string Region { get; set; } = "";
+    public string? FileName { get; set; }
+    public string? StoragePath { get; set; }
+    public string? ArchiveSha256 { get; set; }
+    public long? ArchiveBytes { get; set; }
+    public string? ManifestSha256 { get; set; }
+    public string? DataSha256 { get; set; }
+    public int? TableCount { get; set; }
+    public int? RowCount { get; set; }
+    public int? FileCount { get; set; }
+    public string? Error { get; set; }
+    public DateTime? VerifiedAt { get; set; }
+    public string? VerifiedByUserId { get; set; }
+    public string? VerifyOutcome { get; set; }
+    public string RequestedByUserId { get; set; } = "";
+    public DateTime RequestedAt { get; set; }
+    public DateTime? StartedAt { get; set; }
+    public DateTime? CompletedAt { get; set; }
+    public DateTime? ExpiresAt { get; set; }
+    public DateTime? ExpiredAt { get; set; }
+    public int Version { get; set; } = 1;
+    public string TenantId { get; set; } = "";
+}
+
+public class TenantLegalHolds
+{
+    public string Id { get; set; } = Ids.New();
+    public string Scope { get; set; } = "";
+    public string Reference { get; set; } = "";
+    public string Reason { get; set; } = "";
+    public string Status { get; set; } = "Active";
+    public string PlacedByUserId { get; set; } = "";
+    public DateTime PlacedAt { get; set; }
+    public string? ReleasedByUserId { get; set; }
+    public DateTime? ReleasedAt { get; set; }
+    public string? ReleaseNote { get; set; }
+    public int Version { get; set; } = 1;
+    public string TenantId { get; set; } = "";
+}
+
+public class TenantDeletionCertificates
+{
+    public string Id { get; set; } = Ids.New();
+    public string OffboardingId { get; set; } = "";
+    public string TenantSlug { get; set; } = "";
+    public string TenantName { get; set; } = "";
+    public string Region { get; set; } = "";
+    public DateTime DeletionRequestedAt { get; set; }
+    public string DeletionRequestedByUserId { get; set; } = "";
+    public string DeleteNotBefore { get; set; } = "";
+    public DateTime DeletedAt { get; set; }
+    public int TablesPurged { get; set; }
+    public int RowsPurged { get; set; }
+    public int FilesPurged { get; set; }
+    public int RowsRetained { get; set; }
+    public string RetainedSummary { get; set; } = "";
+    public string? ExportId { get; set; }
+    public string? ExportManifestSha256 { get; set; }
+    public DateTime BackupsExpireAt { get; set; }
+    public string AuditRetainUntil { get; set; } = "";
+    public string ContentSha256 { get; set; } = "";
+    public DateTime IssuedAt { get; set; }
+    public string TenantId { get; set; } = "";
+}

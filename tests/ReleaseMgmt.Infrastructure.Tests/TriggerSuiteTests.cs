@@ -1755,4 +1755,90 @@ INSERT INTO TemplateTasks(Id,TemplateId,TemplateGateId,TaskDescription,SequenceO
         AssertTrue(Count(db, "SELECT count(*) FROM sqlite_master WHERE type='trigger' AND (name LIKE 'trg_Bill_%' OR name LIKE 'trg_Tn_TenantSubscriptions%' OR name LIKE 'trg_Tn_TenantAddOns%' OR name LIKE 'trg_Tn_BillingInvoices%' OR name LIKE 'trg_Tn_BillingEvents%')") == 21, "the billing tables carry 21 triggers");
     }
     // <<< UPGRADE 035 <<<
+
+    // >>> UPGRADE 036 (REOS-205): tenant export, deletion and offboarding, ported from tests/reference/test_schema.py. >>>
+    [Fact]
+    public void Offboarding_a_deletion_needs_a_recorded_request_the_retention_period_and_no_hold_audit_is_kept_finished_things_are_final_a_certificate_only_for_a_deleted_offboarding_and_nothing_is_deleted()
+    {
+        const string TnMove = "cannot move to another tenant";
+        var h = new string('a', 64);
+        using var db = fx.Fresh();
+        Exec(db, "INSERT INTO Tenants(Id,Name,Slug,CreatedAt) VALUES('acme','Acme','acme',?),('globex','Globex','globex',?)", Now, Now);
+        const string Ob = "INSERT INTO TenantOffboardings(Id,Status,Region,RetentionDays,BackupWindowDays,AuditRetentionYears,RequestedByUserId,RequestedAt,TenantId) VALUES(?,?,?,?,?,?,?,?,?)";
+        Check(db, Ob, true, "an offboarding opened for Acme", ["o1", "Open", "eu", 30, 35, 7, "u1", Now, "acme"]);
+        Check(db, Ob, false, "a second live offboarding for Acme", ["o2", "Open", "eu", 30, 35, 7, "u1", Now, "acme"], "UNIQUE");
+        Check(db, Ob, false, "the default tenant offboarded", ["o2", "Open", "us", 30, 35, 7, "u1", Now, "default"], "default tenant cannot be offboarded");
+        Check(db, Ob, false, "an offboarding of a tenant that does not exist", ["o2", "Open", "us", 30, 35, 7, "u1", Now, "initech"], "existing tenant");
+        Check(db, Ob, false, "a negative retention period", ["o2", "Open", "eu", -1, 35, 7, "u1", Now, "globex"], "CHECK");
+        Check(db, Ob, false, "a recorded request that names no one", ["o2", "DeletionRequested", "eu", 30, 35, 7, "u1", Now, "globex"], "CHECK");
+        Check(db, "UPDATE TenantOffboardings SET TenantId='globex' WHERE Id='o1'", false, "an offboarding moved to another tenant", null, TnMove);
+        Check(db, "UPDATE TenantOffboardings SET Status='Deleted', DeletedAt='2026-10-21T00:00:00Z', BackupsExpireAt='2026-11-25T00:00:00Z', AuditRetainUntil='2033-10-21T00:00:00Z' WHERE Id='o1'", false, "a deletion with no recorded request", null, "needs a recorded request");
+        Check(db, "UPDATE TenantOffboardings SET RetentionDays=0 WHERE Id='o1'", false, "the retention period shortened afterwards", null, "never change");
+        Check(db, "UPDATE TenantOffboardings SET Status='DeletionRequested', DeletionRequestedAt=?, DeletionRequestedByUserId='u1', DeletionConfirmation='acme', DeleteNotBefore=?, Version=2 WHERE Id='o1'", true, "a deletion request recorded", ["2026-10-20T14:00:00Z", "2026-11-19T14:00:00Z"]);
+        Check(db, "UPDATE TenantOffboardings SET DeleteNotBefore='2026-10-21T00:00:00Z' WHERE Id='o1'", false, "the earliest date of a recorded request moved earlier", null, "never change");
+        const string Del = "UPDATE TenantOffboardings SET Status='Deleted', DeletedAt=?, BackupsExpireAt='2026-12-30T00:00:00Z', AuditRetainUntil='2033-11-19T00:00:00Z', Version=3 WHERE Id='o1'";
+        Check(db, Del, false, "a deletion before the retention period has passed", ["2026-11-19T13:59:59Z"], "before its retention period");
+        Exec(db, "INSERT INTO TenantLegalHolds(Id,Scope,Reference,Reason,PlacedByUserId,PlacedAt,TenantId) VALUES('h1','All','CASE-1','Litigation hold','op',?,'acme')", Now);
+        Check(db, Del, false, "a deletion under a legal hold on everything", ["2026-11-19T14:00:00Z"], "legal hold applies");
+        Exec(db, "UPDATE TenantLegalHolds SET Status='Released', ReleasedAt=?, ReleasedByUserId='op' WHERE Id='h1'", Now);
+        Exec(db, "INSERT INTO TenantLegalHolds(Id,Scope,Reference,Reason,PlacedByUserId,PlacedAt,TenantId) VALUES('h2','Audit','CASE-2','Audit rows are evidence','op',?,'acme')", Now);
+        Check(db, Del, true, "a deletion on the earliest date with only an audit hold in place", ["2026-11-19T14:00:00Z"]);
+        Check(db, "UPDATE TenantOffboardings SET Status='Open' WHERE Id='o1'", false, "a deleted offboarding reopened", null, "deleted or canceled offboarding is final");
+        Check(db, "UPDATE TenantOffboardings SET AuditPurgedAt='2033-11-19T00:00:00Z' WHERE Id='o1'", false, "audit data purged while a legal hold applies", null, "under a legal hold is kept");
+        Exec(db, "UPDATE TenantLegalHolds SET Status='Released', ReleasedAt=?, ReleasedByUserId='op' WHERE Id='h2'", Now);
+        Check(db, "UPDATE TenantOffboardings SET AuditPurgedAt='2033-11-18T23:59:59Z' WHERE Id='o1'", false, "audit data purged before its retention ends", null, "kept until its retention period ends");
+        Check(db, "UPDATE TenantOffboardings SET AuditPurgedAt='2033-11-19T00:00:00Z' WHERE Id='o1'", true, "audit data purged once its retention has ended and no hold applies");
+        Check(db, "UPDATE TenantOffboardings SET AuditPurgedAt='2034-01-01T00:00:00Z' WHERE Id='o1'", false, "the audit purge time changed afterwards", null, "recorded once");
+        Check(db, "DELETE FROM TenantOffboardings WHERE Id='o1'", false, "an offboarding deleted", null, "kept for the record");
+
+        const string Ck = "INSERT INTO OffboardingChecklistItems(Id,OffboardingId,ItemKey,TenantId) VALUES(?,?,?,?)";
+        Check(db, Ck, true, "a checklist step", ["c1", "o1", "export-complete", "acme"]);
+        Check(db, Ck, false, "the same step twice", ["c2", "o1", "export-complete", "acme"], "UNIQUE");
+        Check(db, Ck, false, "a step with a key that is not on the checklist", ["c2", "o1", "wipe-disks", "acme"], "CHECK");
+        Check(db, Ck, false, "a step stamped with another tenant than its offboarding", ["c2", "o1", "billing-settled", "globex"], "offboarding belongs to another tenant");
+        Check(db, "UPDATE OffboardingChecklistItems SET TenantId='globex' WHERE Id='c1'", false, "a step moved to another tenant", null, TnMove);
+        Check(db, "UPDATE OffboardingChecklistItems SET Status='Done', CompletedAt=?, Version=2 WHERE Id='c1'", true, "a step completed", [Now]);
+        Check(db, "UPDATE OffboardingChecklistItems SET Status='Pending', CompletedAt=NULL WHERE Id='c1'", false, "a completed step taken back", null, "stays completed");
+        Check(db, "UPDATE OffboardingChecklistItems SET ItemKey='billing-settled' WHERE Id='c1'", false, "a step turned into another step", null, "keeps its offboarding and its key");
+        Check(db, "DELETE FROM OffboardingChecklistItems WHERE Id='c1'", false, "a step deleted", null, "kept for the record");
+
+        const string Ex = "INSERT INTO TenantExports(Id,OffboardingId,Status,Region,RequestedByUserId,RequestedAt,TenantId) VALUES(?,?,?,?,?,?,?)";
+        Check(db, Ex, true, "an export queued for the offboarding", ["x1", "o1", "Queued", "eu", "u1", Now, "acme"]);
+        Check(db, Ex, true, "a standalone export", ["x2", null, "Queued", "eu", "u1", Now, "acme"]);
+        Check(db, Ex, false, "an export stamped with another tenant than its offboarding", ["x3", "o1", "Queued", "eu", "u1", Now, "globex"], "offboarding belongs to another tenant");
+        Check(db, "UPDATE TenantExports SET TenantId='globex' WHERE Id='x1'", false, "an export moved to another tenant", null, TnMove);
+        Check(db, "UPDATE TenantExports SET Status='Done', CompletedAt=? WHERE Id='x1'", false, "an export done with no checksums", [Now], "CHECK");
+        Check(db, $"UPDATE TenantExports SET Status='Done', ArchiveSha256='{h}', ManifestSha256='{h}', DataSha256='{h}', CompletedAt=?, ExpiresAt=? WHERE Id='x1'", true, "an export done with its checksums", [Now, "2026-11-20T14:00:00Z"]);
+        Check(db, "UPDATE TenantExports SET DataSha256=? WHERE Id='x1'", false, "a completed export's data checksum changed", [new string('b', 64)], "keeps its checksums");
+        Check(db, "UPDATE TenantExports SET VerifiedAt=?, VerifyOutcome='Import reproduced 4821 rows; data checksum matches', VerifiedByUserId='u1' WHERE Id='x1'", true, "a verification recorded", [Now]);
+        Check(db, "UPDATE TenantExports SET VerifyOutcome='fine' WHERE Id='x1'", false, "a recorded verification edited", null, "recorded once");
+        Check(db, "UPDATE TenantExports SET Status='Running' WHERE Id='x1'", false, "a completed export run again", null, "finished export is final");
+        Check(db, "UPDATE TenantExports SET Status='Expired', ExpiredAt=?, StoragePath=NULL WHERE Id='x1'", true, "a completed export expires", [Now]);
+        Check(db, "UPDATE TenantExports SET Status='Failed', Error='disk full' WHERE Id='x2'", true, "a queued export fails");
+        Check(db, "UPDATE TenantExports SET Status='Queued' WHERE Id='x2'", false, "a failed export queued again", null, "finished export is final");
+        Check(db, "UPDATE TenantExports SET Region='us' WHERE Id='x1'", false, "an export moved to another region", null, "keeps its offboarding, its requester and its region");
+        Check(db, "DELETE FROM TenantExports WHERE Id='x1'", false, "an export deleted", null, "kept for the record");
+
+        const string Lh = "INSERT INTO TenantLegalHolds(Id,Scope,Reference,Reason,PlacedByUserId,PlacedAt,TenantId) VALUES(?,?,?,?,?,?,?)";
+        Check(db, Lh, true, "a legal hold on the audit data", ["h3", "Audit", "CASE-3", "Regulator inquiry", "op", Now, "acme"]);
+        Check(db, Lh, false, "a hold with a scope that does not exist", ["h4", "Some", "CASE-4", "x", "op", Now, "acme"], "CHECK");
+        Check(db, Lh, false, "a hold of a tenant that does not exist", ["h4", "All", "CASE-4", "x", "op", Now, "initech"], "existing tenant");
+        Check(db, "UPDATE TenantLegalHolds SET TenantId='globex' WHERE Id='h3'", false, "a hold moved to another tenant", null, TnMove);
+        Check(db, "UPDATE TenantLegalHolds SET Scope='All' WHERE Id='h3'", false, "a hold widened afterwards", null, "never change");
+        Check(db, "UPDATE TenantLegalHolds SET Status='Released', ReleasedAt=?, ReleasedByUserId='op', Version=2 WHERE Id='h3'", true, "a hold released", [Now]);
+        Check(db, "UPDATE TenantLegalHolds SET Status='Active', ReleasedAt=NULL WHERE Id='h3'", false, "a released hold brought back", null, "released legal hold is final");
+        Check(db, "DELETE FROM TenantLegalHolds WHERE Id='h3'", false, "a hold deleted", null, "kept for the record");
+
+        const string Cert = "INSERT INTO TenantDeletionCertificates(Id,OffboardingId,TenantSlug,TenantName,Region,DeletionRequestedAt,DeletionRequestedByUserId,DeleteNotBefore,DeletedAt,TablesPurged,RowsPurged,FilesPurged,RowsRetained,RetainedSummary,BackupsExpireAt,AuditRetainUntil,ContentSha256,IssuedAt,TenantId) "
+            + "VALUES(?,?,'acme','Acme','eu','2026-10-20T14:00:00Z','u1','2026-11-19T14:00:00Z','2026-11-19T14:00:00Z',120,4821,12,310,'[]','2026-12-30T00:00:00Z','2033-11-19T00:00:00Z',?,?,?)";
+        Check(db, Cert, true, "a certificate for the deleted offboarding", ["k1", "o1", h, "2026-11-19T14:05:00Z", "acme"]);
+        Check(db, Cert, false, "a second certificate for the same offboarding", ["k2", "o1", h, "2026-11-19T14:05:00Z", "acme"], "UNIQUE");
+        Check(db, Cert, false, "a certificate stamped with another tenant", ["k2", "o1", h, "2026-11-19T14:05:00Z", "globex"], "only for a deleted offboarding");
+        Check(db, Cert, false, "a certificate dated before the retention period ended", ["k2", "o1", h, "2026-11-19T13:59:59Z", "acme"], "before the retention period ended");
+        Check(db, "UPDATE TenantDeletionCertificates SET RowsPurged=1 WHERE Id='k1'", false, "a certificate edited", null, "never changes");
+        Check(db, "UPDATE TenantDeletionCertificates SET TenantId='globex' WHERE Id='k1'", false, "a certificate moved to another tenant", null, TnMove);
+        Check(db, "DELETE FROM TenantDeletionCertificates WHERE Id='k1'", false, "a certificate deleted", null, "kept for the record");
+        AssertTrue(Count(db, "SELECT count(*) FROM sqlite_master WHERE type='trigger' AND (name LIKE 'trg_Off_%' OR name LIKE 'trg_Tn_TenantOffboardings%' OR name LIKE 'trg_Tn_OffboardingChecklistItems%' OR name LIKE 'trg_Tn_TenantExports%' OR name LIKE 'trg_Tn_TenantLegalHolds%' OR name LIKE 'trg_Tn_TenantDeletionCertificates%')") == 34, "the offboarding tables carry 34 triggers");
+    }
+    // <<< UPGRADE 036 <<<
 }

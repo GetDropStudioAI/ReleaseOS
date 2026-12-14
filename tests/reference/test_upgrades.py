@@ -1106,6 +1106,39 @@ for sql, want, label in [
     except sqlite3.DatabaseError as e:
         check(want is not None and want in str(e), label + f" ({e})")
 # <<< UPGRADE 035 <<<
+
+# >>> UPGRADE 036 (REOS-205): the five offboarding tables are new and EMPTY (no tenant is offboarding), 34 triggers and 5 indexes are added, and nothing existing changes >>>
+t36 = baseline_db()
+for s in SCRIPTS:
+    if s.name[:3] >= "036":
+        break
+    t36.executescript(s.read_text())
+before36 = shape(t36)
+rows36 = {t: t36.execute(f"SELECT COUNT(*) FROM {t}").fetchone()[0] for t in ("Users", "ReleaseTrains", "AuditEvents", "Tenants", "Workspaces", "TenantSubscriptions")}
+for s in SCRIPTS:
+    if s.name.startswith("036_"):
+        t36.executescript(s.read_text())
+check(all(t36.execute(f"SELECT COUNT(*) FROM {t}").fetchone() == (0,) for t in ("TenantOffboardings", "OffboardingChecklistItems", "TenantExports", "TenantLegalHolds", "TenantDeletionCertificates")), "036: the offboarding tables start empty (no tenant is offboarding after the upgrade)")
+check({t: t36.execute(f"SELECT COUNT(*) FROM {t}").fetchone()[0] for t in rows36} == rows36, "036: existing rows are untouched")
+check(t36.execute("SELECT COUNT(*) FROM sqlite_master WHERE type='trigger' AND (name LIKE 'trg_Off_%' OR name LIKE 'trg_Tn_TenantOffboardings%' OR name LIKE 'trg_Tn_OffboardingChecklistItems%' OR name LIKE 'trg_Tn_TenantExports%' OR name LIKE 'trg_Tn_TenantLegalHolds%' OR name LIKE 'trg_Tn_TenantDeletionCertificates%')").fetchone() == (34,), "036: the 34 offboarding triggers exist")
+check(t36.execute("SELECT COUNT(*) FROM sqlite_master WHERE type='index' AND (name LIKE 'UX_TenantOffboardings%' OR name LIKE 'IX_TenantOffboardings%' OR name LIKE 'IX_TenantExports%' OR name LIKE 'IX_TenantLegalHolds%')").fetchone() == (5,), "036: and its five indexes")
+check({k: v for k, v in shape(t36).items() if k in before36} == before36, "036: no existing table, index or trigger changes")
+t36.execute("PRAGMA foreign_keys=ON")
+t36.execute("INSERT INTO Tenants (Id, Name, Slug, CreatedAt) VALUES ('acme', 'Acme', 'acme', '2026-12-05T00:00:00Z')")
+OFF36 = "INSERT INTO TenantOffboardings (Id, Region, RetentionDays, BackupWindowDays, AuditRetentionYears, RequestedByUserId, RequestedAt, TenantId) VALUES ('{}', 'us', 30, 35, 7, 'u1', '2026-12-05T00:00:00Z', '{}')"
+for sql, want, label in [
+    (OFF36.format('o1', 'acme'), None, "036: an offboarding can be opened for a tenant"),
+    (OFF36.format('o2', 'acme'), "UNIQUE", "036: one live offboarding per tenant"),
+    (OFF36.format('o3', 'default'), "default tenant cannot be offboarded", "036: the default tenant is never offboarded"),
+    ("UPDATE TenantOffboardings SET Status='Deleted', DeletedAt='2026-12-06T00:00:00Z', BackupsExpireAt='2027-01-10T00:00:00Z', AuditRetainUntil='2033-12-06T00:00:00Z' WHERE Id='o1'", "recorded request first", "036: a deletion needs a recorded request"),
+    ("DELETE FROM TenantOffboardings WHERE Id='o1'", "kept for the record", "036: an offboarding is never deleted"),
+]:
+    try:
+        t36.execute(sql)
+        check(want is None, label)
+    except sqlite3.DatabaseError as e:
+        check(want is not None and want in str(e), label + f" ({e})")
+# <<< UPGRADE 036 <<<
 again = baseline_db()
 for s in SCRIPTS:
     again.executescript(s.read_text())

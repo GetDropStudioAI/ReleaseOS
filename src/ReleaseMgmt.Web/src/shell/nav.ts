@@ -40,6 +40,7 @@ export const NAV: NavGroup[] = [
       { view: 'ai', label: 'AI assistant', placeholder: 'ai', module: 'ai' },
       { view: 'drafts', label: 'Drafted notes and messages', module: 'ai' },   // REOS-188: release notes and stakeholder messages drafted by AI for a person to review; behind the AI module
       { view: 'billing', label: 'Billing', icon: 'credit-card', need: 'admin' },   // REOS-203 (D57): plans, usage against the limits, seats, add-ons, credit packs, invoices; Admin only. /pricing is the public price list
+      { view: 'offboarding', label: 'Offboarding', need: 'admin' },   // REOS-205: export the organisation's data, work the checklist, record a deletion request, read the deletion certificate; Admin only, and the page says so when the host has it off
       { view: 'integrations', label: 'Integrations', need: 'admin' },   // REOS-165: API tokens (REOS-162) and webhooks (REOS-164) in one page; /api-tokens and /webhooks still open on their own
       { view: 'ai-inventory', label: 'AI inventory', need: 'audit' },   // REOS-184 (D58): core, not behind the AI module: a reviewer reads what AI did even after it is switched off
     ],

@@ -218,7 +218,7 @@ public class WorkspaceIsolationTests
     // Route values that never name a row of A's: the member's own session, catalog names, the SPA's own path.
     private static readonly Dictionary<string, string> Own = new()
     {
-        ["source"] = "Jira", ["metric"] = "m1", ["grid"] = "gates", ["file"] = "gates.csv",   /* REOS-213: a report file name names a report, not a row */ ["kind"] = "gates", ["clientId"] = "tab-12345678", ["path"] = "some/spa/route", ["token"] = "x-1", ["key"] = "cab",   // REOS-174: a module key names a module, not a row of another workspace
+        ["exportId"] = "x-1", ["tenantId"] = "tn-x", ["holdId"] = "h-x",   /* REOS-205: the tenant's own offboarding records and the operator's holds are tenant rows, not rows of a workspace */ ["source"] = "Jira", ["metric"] = "m1", ["grid"] = "gates", ["file"] = "gates.csv",   /* REOS-213: a report file name names a report, not a row */ ["kind"] = "gates", ["clientId"] = "tab-12345678", ["path"] = "some/spa/route", ["token"] = "x-1", ["key"] = "cab",   // REOS-174: a module key names a module, not a row of another workspace
     };
 
     private static (string Method, string Url, bool NamesAlpha) Request(RouteEndpoint e, Dictionary<string, string> alpha)

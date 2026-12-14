@@ -343,7 +343,7 @@ public class EndpointRoleMatrixTests
         POST /api/v1/offboarding:cancel                          Admin
         POST /api/v1/offboarding/deletion-request                Admin
         POST /api/v1/offboarding/exports                         Admin
-        GET /api/v1/offboarding/exports/{id}/file                Admin
+        GET /api/v1/offboarding/exports/{exportId}/file         Admin
         GET /api/v1/operator/tenants/{tenantId}/legal-holds      Admin
         POST /api/v1/operator/tenants/{tenantId}/legal-holds     Admin
         POST /api/v1/operator/tenants/{tenantId}/legal-holds/{holdId}:release   Admin

@@ -39,9 +39,9 @@ public static class OffboardingEndpoints
             var r = await s.RequestExportAsync(Who(u), ct);
             return r.IsOk ? Results.Json(r.Value, statusCode: StatusCodes.Status202Accepted) : r.ToHttp();
         }).RequireAuthorization(Policies.Admin);
-        api.MapGet("/offboarding/exports/{id}/file", async (string id, ClaimsPrincipal u, HttpContext http, OffboardingService s, CancellationToken ct) =>
+        api.MapGet("/offboarding/exports/{exportId}/file", async (string exportId, ClaimsPrincipal u, HttpContext http, OffboardingService s, CancellationToken ct) =>
         {
-            var r = await s.OpenDownloadAsync(id, Who(u), ct);
+            var r = await s.OpenDownloadAsync(exportId, Who(u), ct);
             if (!r.IsOk) return r.ToHttp();
             http.Response.Headers["X-Content-SHA256"] = r.Value.Sha256; http.Response.Headers.CacheControl = "private, no-store";
             return Results.File(r.Value.Path, "application/zip", r.Value.FileName);

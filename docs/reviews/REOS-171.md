@@ -31,3 +31,7 @@ Reviewed at `4815887` on branch `reos-review-171`. No schema change; no Jira sta
 ## Verified locally
 
 `dotnet build` (0 errors, 14 NU1903 warnings above); Domain/Infrastructure/Api tests filtered to `GitHubProtection` (20 + 5 + 17 pass); `npx tsc -b`; `npm test` (448 pass); Playwright `deployment-gate.spec.ts` (10 pass). Not run: the full regression and the real-GitHub human check from the Jira comment (needs a GitHub plan with custom protection rules).
+
+## CI follow-up (Windows)
+
+`build-test (windows-latest)` failed `Only_administrators_connect_...` with an `IOException`: the test read `app.db` with `File.ReadAllBytes` while SQLite held it open, which Windows refuses (Linux and macOS allow it). Fixed in the test only: the file is opened with `FileShare.ReadWrite`, and the `-wal` file is now scanned too. The same job also failed `ResidencyPolicyTests` and two `DrDrill` tests, which this story does not touch; they are not changed here.

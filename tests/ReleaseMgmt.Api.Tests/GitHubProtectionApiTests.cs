@@ -170,7 +170,14 @@ public class GitHubProtectionApiTests
         var files = Directory.GetFiles(w.SecretsDir, "*", SearchOption.AllDirectories).Where(p => p.Contains("github-protection")).ToList();
         Assert.Single(files);
         Assert.DoesNotContain("CANARY", File.ReadAllText(files[0]));   // sealed with the tenant's key, never plain
-        Assert.False(File.ReadAllBytes(w.F.DbPath).AsSpan().IndexOf(Encoding.UTF8.GetBytes("CANARYwebhooksecret")) >= 0, "the secret is not in the database file");
+        // the database is open (SQLite holds it on Windows), so read it shared; the WAL file is where a recent write would be
+        foreach (var path in new[] { w.F.DbPath, w.F.DbPath + "-wal" })
+        {
+            if (!File.Exists(path)) continue;
+            using var fs = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
+            using var ms = new MemoryStream(); fs.CopyTo(ms);
+            Assert.False(ms.ToArray().AsSpan().IndexOf(Encoding.UTF8.GetBytes("CANARYwebhooksecret")) >= 0, $"the secret is not in {Path.GetFileName(path)}");
+        }
     }
 
     [Fact]

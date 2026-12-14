@@ -103,6 +103,7 @@ Evidence: `infra/` (Terraform modules and two environments), `tools/infra_audit.
 - **Tenant creation in a region is not testable end to end**: nothing creates a tenant (Q-204f). Residency is proved at policy level only, and the region is a configuration pin, not a column (Q-204a).
 - **The infrastructure has never been type-checked or planned**: Terraform could not be installed, so `terraform validate`/`plan` never ran; the only check is the repo's own structural lint. Never applied: no account, credentials or spend.
 - **The restore drill measured SQLite on local disk, a 2 MB database, both "regions" on one machine.** RPO 1 200 s / RTO 1 800 s are provisional numbers chosen by the story (Q-204c), not a customer promise.
+- **CI finding (Windows, red on `main` at `123c4d4` and on this PR):** `ResidencyPolicyTests.The_audit_finds_nested_regions_shared_provider_regions_wrong_zone_and_bad_pins` fails on `windows-latest` (`Assert.Superset`: an expected audit finding is missing). The residency policy and its audit were developed on Linux and are not proven on Windows, the platform CI treats as primary (D31). A second Windows failure on `main` is outside this epic (`GitHubProtectionApiTests...no_answer_carries_the_key_or_the_secret`, REOS-171). I read the test names and messages only, not the cause.
 - Not done: blue/green and online expand/contract migrations (`migrate --expand-only` does not exist), support-access controls (no tool), sub-processor paths for EU (SendGrid, AI providers, CloudFront), DPAs, mount-level audit, and any Postgres restore/PITR/failover.
 Q-s13-merge-2 itself says the story "stays In Review, not Done".
 
@@ -120,7 +121,7 @@ Evidence: `docs/OBSERVABILITY.md`, `tests/ReleaseMgmt.Api.Tests/ObservabilityTes
 4. **A billing provider sandbox** and its credentials for REOS-203; the owner's choice of provider, tax and invoice handling.
 5. **Terraform:** `terraform fmt -check` and `terraform validate` in each `infra/envs/<zone>`, then a plan against a real account (REOS-204); expect first-plan fixes.
 6. **Owner decisions:** RPO/RTO the customer is promised (Q-204c), the cloud (AWS assumed, Q-204b), SLO targets and status-page domain (REOS-206), support-access policy and sub-processor DPAs for EU (Q-204d, e), amendment of CLAUDE.md for a real Postgres in CI (PG-6, D31).
-7. **CI on `main` is red** for `build-test (windows-latest)` and `cross-browser (webkit on macos-latest)` at `123c4d4`; read those failures before treating the Sprint 13 merge as green. (The Postgres workflows are green.)
+7. **CI on `main` is red** for `build-test (windows-latest)` and `cross-browser (webkit on macos-latest)` at `123c4d4`; read those failures before treating the Sprint 13 merge as green. (The Postgres workflows are green.) One of the two Windows failures is REOS-204's `ResidencyPolicyTests` audit test (see REOS-204 above); the Sprint 13 note that the merge regression was green did not include Windows CI.
 8. **A .NET machine:** `dotnet build`/`dotnet test` for the last merge commit (the merge note says the .NET steps were not re-run), the REOS-198 migration of the real load-test database, and review/regression of the REOS-205 branch.
 9. **Real mail clients and other trials** listed in the roadmap belong to sibling epics, not this one.
 

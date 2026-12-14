@@ -219,7 +219,7 @@ public sealed class GitHubAppService(IDbContextFactory<ReleaseDbContext> dbf, Ti
         if (c is null) return fail!;
         IReadOnlyList<GitHubTagInfo> tags; IReadOnlyList<GitHubReleaseInfo> releases;
         try { tags = await api.ListTagsAsync(c.InstallationId, c.FullName, ct); releases = await api.ListReleasesAsync(c.InstallationId, c.FullName, ct); }
-        catch (ConnectorException ex) { await FailAsync(ex, $"installation:{c.InstallationId}", $"{c.Account}/{c.FullName}", ct); return Bad<GitHubSyncResult>("GitHub" + ConnectorErrorClassifier.AlertKind(ex.Kind), ex.Message); }
+        catch (ConnectorException ex) { await FailAsync(ex, $"installation:{c.InstallationId}", c.FullName, ct); return Bad<GitHubSyncResult>("GitHub" + ConnectorErrorClassifier.AlertKind(ex.Kind), ex.Message); }
         await ResolveAsync($"installation:{c.InstallationId}", ct);
         return await RunAsync<GitHubSyncResult>(async db =>
         {
@@ -305,7 +305,7 @@ public sealed class GitHubAppService(IDbContextFactory<ReleaseDbContext> dbf, Ti
             shas = await api.CompareAsync(c.InstallationId, c.FullName, tags[from], tags[to], ct);
             pulls = await api.ListMergedPullsAsync(c.InstallationId, c.FullName, fromDate ?? DateTime.UnixEpoch, ct);
         }
-        catch (ConnectorException ex) { await FailAsync(ex, $"installation:{c.InstallationId}", $"{c.Account}/{c.FullName}", ct); return Bad<GitHubManifestView>("GitHub" + ConnectorErrorClassifier.AlertKind(ex.Kind), ex.Message); }
+        catch (ConnectorException ex) { await FailAsync(ex, $"installation:{c.InstallationId}", c.FullName, ct); return Bad<GitHubManifestView>("GitHub" + ConnectorErrorClassifier.AlertKind(ex.Kind), ex.Message); }
         await ResolveAsync($"installation:{c.InstallationId}", ct);
 
         var chosen = GitHubManifestRules.Select(pulls, shas.ToHashSet());

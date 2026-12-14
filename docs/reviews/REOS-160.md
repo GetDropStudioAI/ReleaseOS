@@ -13,7 +13,7 @@
 | Code and test files named below exist on `main` | listed per story |
 | Unmerged work | branch `origin/reos-tenant-offboarding` (REOS-205) inspected by `git diff --stat` only |
 
-**Not run, so everything below about them is the stories' own claim (from `docs/QUESTIONS.md`), not my evidence:** the Postgres oracle, parity, RLS and migration rehearsal (this session has a `psql` client but no Postgres server), `dotnet build` and `dotnet test` (no .NET SDK), Playwright, any GitHub Actions run. The stories themselves say the Postgres workflows have **not run on GitHub** (Q-196a, Q-198: Actions blocked by billing), so no CI result for the Postgres track exists anywhere; the numbers come from local sandbox runs on PostgreSQL 16.
+**Not run by me, so everything below about them is the stories' own claim (from `docs/QUESTIONS.md`), not my evidence:** the Postgres oracle, parity, RLS and migration rehearsal (this session has a `psql` client but no Postgres server), `dotnet build` and `dotnet test` (no .NET SDK), Playwright. **Correction (2026-12-14, from the GitHub check runs on `main` at `123c4d4`):** the QUESTIONS write-ups say Actions was blocked by billing and the Postgres workflows had not run; that is out of date. `schema-oracle-postgres` (push, and the nightly schedule run) and `ef-postgres-spike` are **success** on `main`, so the Postgres oracle, parity, RLS and migration rehearsal do have a green CI result. I read the conclusions only, not the logs. The same commit's `build-test (windows-latest)` and `cross-browser (webkit on macos-latest)` are **failure** on `main`, so the whole-repo regression is not green there either.
 
 ## 2. The epic's own acceptance
 
@@ -52,8 +52,8 @@ Jira status read 2026-12-14. Points and acceptance text from Jira.
 |---|---|---|
 | REOS-193 edition decision | Done | Met |
 | REOS-194 Postgres port plan | Done | Met; record gap (E1) |
-| REOS-195 dual-dialect oracle | Done | Met on paper; never run in GitHub CI |
-| REOS-196 EF Core Postgres spike | Done | Met (slice green on both, per story); workflow non-gating and unrun |
+| REOS-195 dual-dialect oracle | Done | Met; the Postgres oracle workflow is green on `main` (see section 1) |
+| REOS-196 EF Core Postgres spike | Done | Met (slice green on both, per story); workflow non-gating, green on `main` |
 | REOS-197 trigger batch 1 | Done | **Acceptance partly unmet**: oracle half met; "API tests pass on Postgres" explicitly not done |
 | REOS-198 trigger batch 2 + migration | In Review | **Key acceptance unmet** (full regression on Postgres) |
 | REOS-199 tenant model and RLS | In Review | RLS half met in SQL; "existing API tests pass in single-tenant context" met on SQLite |
@@ -72,10 +72,10 @@ Evidence: D66 in `docs/DECISIONS.md`. Nothing outstanding except D66's own "revi
 Evidence: `docs/proposals/postgres-port-plan.md`, `tools/schema_inventory.py`. Acceptance: "committed and reviewed by the owner; every trigger classified; sprint 9 to 12 stories updated with real estimates." Classification and estimates are in the file (and refreshed by the spike). Owner review: Jira Done is the only trace; header says draft (see E1). The plan's story count assumed 152 triggers; the schema now has 542, which the plan did not anticipate (the generator absorbed it).
 
 ### REOS-195 Dual-dialect oracle (Done)
-Evidence: `tests/reference/{dialect.py,pg_oracle.py,test_schema.py --dialect postgres}`, `tools/gen_pg_schema.py`, `.github/workflows/schema-oracle-postgres.yml`. Acceptance: the Postgres run "runs in CI; SQLite unchanged; drift fails CI". SQLite unchanged: re-run here, 1756 of 1756. "Runs in CI": the workflow exists and `tests/tools/test_workflows.py` validates it, but per Q-196a/Q-198 it has never executed on GitHub. Unmet until one run is seen.
+Evidence: `tests/reference/{dialect.py,pg_oracle.py,test_schema.py --dialect postgres}`, `tools/gen_pg_schema.py`, `.github/workflows/schema-oracle-postgres.yml`. Acceptance: the Postgres run "runs in CI; SQLite unchanged; drift fails CI". SQLite unchanged: re-run here, 1756 of 1756. "Runs in CI": the workflow exists and `tests/tools/test_workflows.py` validates it, and the workflow is green on `main` (push and nightly runs). Met.
 
 ### REOS-196 EF Core Postgres spike (Done)
-Evidence: `tests/ReleaseMgmt.PostgresSpike.Tests`, `docs/proposals/postgres-ef-spike-findings.md`, `.github/workflows/ef-postgres-spike.yml` (non-gating, `continue-on-error`, unrun). Acceptance met as a spike. The findings' four conditions (sealer, child-side locks, `Version` token, `DbRules` mapper) are the real remaining work and none is applied to `src/`. The recommended Jira changes (split REOS-197, add app-layer and analytics stories, a 3-point RLS probe) were "not applied in Jira" (Q-196a) and are still not there.
+Evidence: `tests/ReleaseMgmt.PostgresSpike.Tests`, `docs/proposals/postgres-ef-spike-findings.md`, `.github/workflows/ef-postgres-spike.yml` (non-gating, `continue-on-error`; green on `main`). Acceptance met as a spike. The findings' four conditions (sealer, child-side locks, `Version` token, `DbRules` mapper) are the real remaining work and none is applied to `src/`. The recommended Jira changes (split REOS-197, add app-layer and analytics stories, a 3-point RLS probe) were "not applied in Jira" (Q-196a) and are still not there.
 
 ### REOS-197 Trigger batch 1 (Done)
 Evidence: generated PL/pgSQL (no hand-written port, Q-197), `tests/reference/test_trigger_order.py` (all 28 multi-trigger groups; nine curated multi-violation statements). Acceptance has two halves: oracle with identical messages (met locally); "API tests for these areas pass on Postgres" is **explicitly not done** (Q-197 (a)). The story is Done in Jira with half its acceptance outstanding. Cascade audit rows (decertify, baseline capture, PIR) on Postgres are proved by oracle cases, not by the app.
@@ -120,7 +120,7 @@ Evidence: `docs/OBSERVABILITY.md`, `tests/ReleaseMgmt.Api.Tests/ObservabilityTes
 4. **A billing provider sandbox** and its credentials for REOS-203; the owner's choice of provider, tax and invoice handling.
 5. **Terraform:** `terraform fmt -check` and `terraform validate` in each `infra/envs/<zone>`, then a plan against a real account (REOS-204); expect first-plan fixes.
 6. **Owner decisions:** RPO/RTO the customer is promised (Q-204c), the cloud (AWS assumed, Q-204b), SLO targets and status-page domain (REOS-206), support-access policy and sub-processor DPAs for EU (Q-204d, e), amendment of CLAUDE.md for a real Postgres in CI (PG-6, D31).
-7. **GitHub Actions** is blocked by billing (Q-196a, Q-198): `schema-oracle-postgres.yml` and `ef-postgres-spike.yml` have never run there. One green run of each is needed before they count as CI evidence.
+7. **CI on `main` is red** for `build-test (windows-latest)` and `cross-browser (webkit on macos-latest)` at `123c4d4`; read those failures before treating the Sprint 13 merge as green. (The Postgres workflows are green.)
 8. **A .NET machine:** `dotnet build`/`dotnet test` for the last merge commit (the merge note says the .NET steps were not re-run), the REOS-198 migration of the real load-test database, and review/regression of the REOS-205 branch.
 9. **Real mail clients and other trials** listed in the roadmap belong to sibling epics, not this one.
 

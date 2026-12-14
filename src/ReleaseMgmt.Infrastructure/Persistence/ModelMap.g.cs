@@ -147,6 +147,11 @@ public static class ModelMap
         b.Entity<TenantAddOns>(e => { e.ToTable("TenantAddOns"); e.HasKey(e => e.Id);  });
         b.Entity<BillingInvoices>(e => { e.ToTable("BillingInvoices"); e.HasKey(e => e.Id);  });
         b.Entity<BillingEvents>(e => { e.ToTable("BillingEvents"); e.HasKey(e => e.Id);  });
+        b.Entity<TenantOffboardings>(e => { e.ToTable("TenantOffboardings"); e.HasKey(e => e.Id);  });
+        b.Entity<OffboardingChecklistItems>(e => { e.ToTable("OffboardingChecklistItems"); e.HasKey(e => e.Id);  });
+        b.Entity<TenantExports>(e => { e.ToTable("TenantExports"); e.HasKey(e => e.Id);  });
+        b.Entity<TenantLegalHolds>(e => { e.ToTable("TenantLegalHolds"); e.HasKey(e => e.Id);  });
+        b.Entity<TenantDeletionCertificates>(e => { e.ToTable("TenantDeletionCertificates"); e.HasKey(e => e.Id);  });
 
         // Foreign keys (from REFERENCES): let EF order dependent inserts and deletes
         b.Entity<Users>().HasOne<Tenants>().WithMany().HasForeignKey(e => e.TenantId).HasPrincipalKey(p => p.Id).OnDelete(DeleteBehavior.NoAction);
@@ -607,5 +612,13 @@ public static class ModelMap
         b.Entity<BillingInvoices>().HasOne<Tenants>().WithMany().HasForeignKey(e => e.TenantId).HasPrincipalKey(p => p.Id).OnDelete(DeleteBehavior.NoAction);
         b.Entity<BillingEvents>().HasOne<TenantSubscriptions>().WithMany().HasForeignKey(e => e.SubscriptionId).HasPrincipalKey(p => p.Id).OnDelete(DeleteBehavior.NoAction);
         b.Entity<BillingEvents>().HasOne<Tenants>().WithMany().HasForeignKey(e => e.TenantId).HasPrincipalKey(p => p.Id).OnDelete(DeleteBehavior.NoAction);
+        b.Entity<TenantOffboardings>().HasOne<Tenants>().WithMany().HasForeignKey(e => e.TenantId).HasPrincipalKey(p => p.Id).OnDelete(DeleteBehavior.NoAction);
+        b.Entity<OffboardingChecklistItems>().HasOne<TenantOffboardings>().WithMany().HasForeignKey(e => e.OffboardingId).HasPrincipalKey(p => p.Id).OnDelete(DeleteBehavior.NoAction);
+        b.Entity<OffboardingChecklistItems>().HasOne<Tenants>().WithMany().HasForeignKey(e => e.TenantId).HasPrincipalKey(p => p.Id).OnDelete(DeleteBehavior.NoAction);
+        b.Entity<TenantExports>().HasOne<TenantOffboardings>().WithMany().HasForeignKey(e => e.OffboardingId).HasPrincipalKey(p => p.Id).OnDelete(DeleteBehavior.NoAction);
+        b.Entity<TenantExports>().HasOne<Tenants>().WithMany().HasForeignKey(e => e.TenantId).HasPrincipalKey(p => p.Id).OnDelete(DeleteBehavior.NoAction);
+        b.Entity<TenantLegalHolds>().HasOne<Tenants>().WithMany().HasForeignKey(e => e.TenantId).HasPrincipalKey(p => p.Id).OnDelete(DeleteBehavior.NoAction);
+        b.Entity<TenantDeletionCertificates>().HasOne<TenantOffboardings>().WithMany().HasForeignKey(e => e.OffboardingId).HasPrincipalKey(p => p.Id).OnDelete(DeleteBehavior.NoAction);
+        b.Entity<TenantDeletionCertificates>().HasOne<Tenants>().WithMany().HasForeignKey(e => e.TenantId).HasPrincipalKey(p => p.Id).OnDelete(DeleteBehavior.NoAction);
     }
 }

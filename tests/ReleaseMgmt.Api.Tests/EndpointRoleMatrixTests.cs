@@ -337,6 +337,16 @@ public class EndpointRoleMatrixTests
         POST /api/v1/billing/add-ons/{key}:cancel          Admin
         POST /api/v1/billing/credit-packs                        Admin
         POST /api/v1/billing:reconcile                           Admin
+        GET /api/v1/offboarding                                  Admin
+        POST /api/v1/offboarding                                 Admin
+        POST /api/v1/offboarding/steps/{key}:complete            Admin
+        POST /api/v1/offboarding:cancel                          Admin
+        POST /api/v1/offboarding/deletion-request                Admin
+        POST /api/v1/offboarding/exports                         Admin
+        GET /api/v1/offboarding/exports/{exportId}/file         Admin
+        GET /api/v1/operator/tenants/{tenantId}/legal-holds      Admin
+        POST /api/v1/operator/tenants/{tenantId}/legal-holds     Admin
+        POST /api/v1/operator/tenants/{tenantId}/legal-holds/{holdId}:release   Admin
         POST /api/billing/v1/events                              ProviderSignature
         GET /api/v1/ai/status                                    Admin
         GET /api/v1/ai/usage                                     Admin

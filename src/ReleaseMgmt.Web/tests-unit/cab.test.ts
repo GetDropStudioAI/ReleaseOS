@@ -108,3 +108,14 @@ test('the risk sentence names every rule that applied and its points, so the lis
   assert.equal(riskSentence({ level: 'Critical', score: 5, levelRule: '', factors }), 'Critical risk: Emergency change (+3), No rollback note (+2). Score 5.')
   assert.equal(riskSentence({ level: 'Low', score: 0, levelRule: '', factors: factors.map(f => ({ ...f, applied: false, points: 0 })) }), 'Low risk: no rule applied (score 0).')
 })
+
+// REOS-211: the list shows only the answer to the newest request (cab.spec.ts:311 on WebKit: the Status-only answer arrived after the Status+Type one).
+test('latestOnly: an older request that finishes last is not the newest', async () => {
+  const { latestOnly } = await import('../src/cab/cabLogic.ts')
+  const l = latestOnly()
+  const shown: string[] = []
+  const answer = (name: string, ms: number) => { const current = l.begin(); return new Promise<void>(r => setTimeout(() => { if (current()) shown.push(name); r() }, ms)) }
+  await Promise.all([answer('status', 30), answer('status+type', 5)])   // the first request answers last
+  assert.deepEqual(shown, ['status+type'])
+  const a = l.begin(); assert.equal(a(), true); const b = l.begin(); assert.equal(a(), false); assert.equal(b(), true)
+})

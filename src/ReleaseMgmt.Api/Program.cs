@@ -87,6 +87,7 @@ builder.Services.AddHostedService<ReleaseMgmt.Api.Observability.ObservabilityWor
 builder.Services.AddSignalR();
 builder.Services.AddSingleton<Microsoft.AspNetCore.SignalR.IUserIdProvider, ReleaseMgmt.Api.Realtime.UidUserIdProvider>();
 builder.Services.AddSingleton<IRealtimePublisher, ReleaseMgmt.Api.Realtime.SignalRPublisher>();   // services take it as an optional ctor argument
+builder.Services.AddSingleton<ReleaseMgmt.Api.Realtime.IRealtimeBackplane>(ReleaseMgmt.Api.Realtime.InProcessRealtimeBackplane.From(builder.Configuration));   // REOS-201: the backplane seam (Realtime:Backplane, only InProcess is built; a bad value stops the start)
 builder.Services.AddHostedService<ReleaseMgmt.Api.Realtime.ServerTimeBroadcaster>();
 builder.Services.AddSingleton<ReleaseMgmt.Api.Realtime.HubConnections>();   // REOS-63: live connections by user and session
 builder.Services.AddHostedService<ReleaseMgmt.Api.Realtime.HubSessionMonitor>();   // REOS-63: Realtime:SessionRecheckSeconds (default 30)

@@ -243,6 +243,31 @@ public class GitHubProtectionApiTests
     }
 
     [Fact]
+    public async Task A_signature_is_for_one_body_only_so_a_captured_signature_cannot_carry_another_request_and_a_replay_cannot_change_a_rejection()
+    {
+        using var w = await Make();
+        // REOS-171 review: a signature taken from one body, sent with another (a different deployment), is refused and decides nothing
+        var signedBody = Body(deployment: 501);
+        using var req = new HttpRequestMessage(HttpMethod.Post, w.HookUrl) { Content = new StringContent(Body(deployment: 502), Encoding.UTF8, "application/json") };
+        req.Headers.TryAddWithoutValidation("X-GitHub-Event", "deployment_protection_rule");
+        req.Headers.TryAddWithoutValidation("X-GitHub-Delivery", "d-tamper");
+        req.Headers.TryAddWithoutValidation("X-Hub-Signature-256", GitHubWebhookSignature.Compute(Secret, Encoding.UTF8.GetBytes(signedBody)));
+        Assert.Equal(HttpStatusCode.Unauthorized, (await Anonymous(w).SendAsync(req)).StatusCode);
+        Assert.Equal(0, Count(w.F, "SELECT COUNT(*) FROM GitHubProtectionDecisions"));
+        Assert.Empty(w.Gh.Reviews);
+        // a rejection stays a rejection when the same delivery is replayed after the gate was later certified: the repeat answers with the recorded state and sends nothing
+        StartGate(w);
+        Sql(w.F, "UPDATE StageGates SET Status='Failed',LastChangedAt='2026-10-22T11:00:00Z' WHERE Id='g1'");
+        var first = await Ok(await Deliver(w, Body(), delivery: "d-fail"));
+        Assert.Equal("rejected", first.GetProperty("status").GetString());
+        Assert.Single(w.Gh.Reviews);
+        var replay = await Ok(await Deliver(w, Body(), delivery: "d-fail"));
+        Assert.Equal("duplicate", replay.GetProperty("status").GetString());
+        Assert.Single(w.Gh.Reviews);
+        Assert.Equal("Rejected", StateOf(w, "d-fail"));
+    }
+
+    [Fact]
     public async Task A_body_that_is_not_a_request_for_a_decision_is_400_and_other_events_and_actions_are_ignored()
     {
         using var w = await Make();

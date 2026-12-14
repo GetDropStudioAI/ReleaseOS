@@ -243,6 +243,7 @@ public class GitHubApiTests
         var text = await r.Content.ReadAsStringAsync();
         Assert.Equal("GitHubAuthFailed", JsonDocument.Parse(text).RootElement.GetProperty("guard").GetString());
         Assert.DoesNotContain("ghs_", text); Assert.DoesNotContain("api.github.com", text);
+        Assert.DoesNotContain("acme/acme", Scalar(w.E.F, "SELECT ErrorMessage FROM SyncAlerts WHERE SourceSystem='SyncEngine' AND Kind='AuthFailed'"));   // review REOS-170: the owner was named twice
         await w.E.Rte.PostAsync($"/api/v1/github/repositories/{repo}:sync", null);   // again: the same alert counts up, it is not a second row
         Assert.Equal(1, long.Parse(Scalar(w.E.F, "SELECT COUNT(*) FROM SyncAlerts WHERE SourceSystem='SyncEngine' AND Kind='AuthFailed' AND IsResolved=0")));
         Assert.True(long.Parse(Scalar(w.E.F, "SELECT OccurrenceCount FROM SyncAlerts WHERE SourceSystem='SyncEngine' AND Kind='AuthFailed'")) >= 2);
@@ -288,5 +289,48 @@ public class GitHubApiTests
         var pack = await Pack(w.E);
         Assert.NotNull(pack.Zip.GetEntry("github/acme-shop.csv"));
         Assert.Equal(HttpStatusCode.UnprocessableEntity, (await w.E.Rte.PostAsync($"/api/v1/github/repositories/{repo}:sync", null)).StatusCode);
+    }
+
+    // ---- review additions (REOS-170) ----------------------------------------------------------------------------------------------------
+
+    [Fact]
+    public async Task A_forged_or_unsigned_app_event_is_refused_and_stores_nothing()
+    {
+        using var w = await Make();
+        await Connect(w);
+        var ep = await Ok(await w.E.Rte.PostAsJsonAsync("/api/v1/inbound-webhooks", new { name = "GitHub App", source = "GitHub" }));
+        var secret = ep.GetProperty("secret").GetString()!; var path = ep.GetProperty("endpoint").GetProperty("path").GetString()!;
+        var body = JsonSerializer.Serialize(new { action = "closed", number = 31, repository = new { full_name = "acme/shop" },
+            pull_request = new { number = 31, title = "Forged", merged = true, merged_at = "2026-11-16T09:00:00Z", merge_commit_sha = RecordedGitHub.Sha(8) } });
+        var anon = w.E.F.CreateClient();
+        foreach (var sig in new string?[] { InboundSignature.SignGitHub("not-the-secret", Encoding.UTF8.GetBytes(body)), null })
+        {
+            var r = new HttpRequestMessage(HttpMethod.Post, path) { Content = new StringContent(body, Encoding.UTF8, "application/json") };
+            r.Headers.Add(InboundSignature.GitHubDeliveryHeader, "forged-" + (sig is null ? "n" : "w")); r.Headers.Add(InboundSignature.GitHubEventHeader, "pull_request");
+            if (sig is not null) r.Headers.Add(InboundSignature.GitHubSignatureHeader, sig);
+            Assert.Equal(HttpStatusCode.Unauthorized, (await anon.SendAsync(r)).StatusCode);
+        }
+        Assert.Equal(0, long.Parse(Scalar(w.E.F, "SELECT COUNT(*) FROM GitHubPullRequests")));
+        Assert.NotEmpty(secret);
+    }
+
+    [Fact]
+    public async Task A_stale_if_match_on_removing_an_installation_or_unlinking_a_repository_is_409_and_changes_nothing()
+    {
+        using var w = await Make();
+        var (iid, repo) = await Connect(w);
+        async Task<HttpResponseMessage> Delete(string url, string version)
+        {
+            var req = new HttpRequestMessage(HttpMethod.Delete, url);
+            req.Headers.TryAddWithoutValidation("If-Match", $"\"{version}\"");
+            return await w.E.Rte.SendAsync(req);
+        }
+        Assert.Equal(HttpStatusCode.Conflict, (await Delete($"/api/v1/github/repositories/{repo}", "99")).StatusCode);
+        Assert.Equal(HttpStatusCode.Conflict, (await Delete($"/api/v1/github/installations/{iid}", "99")).StatusCode);
+        Assert.Equal("Active", Scalar(w.E.F, "SELECT Status FROM GitHubRepositories"));
+        Assert.Equal("Active", Scalar(w.E.F, "SELECT Status FROM GitHubInstallations"));
+        var current = Scalar(w.E.F, "SELECT Version FROM GitHubRepositories");
+        Assert.True((await Delete($"/api/v1/github/repositories/{repo}", current)).IsSuccessStatusCode);
+        Assert.Equal(1, long.Parse(Scalar(w.E.F, "SELECT COUNT(*) FROM AuditEvents WHERE EntityType='GitHubRepository' AND Action='Unlink'")));
     }
 }

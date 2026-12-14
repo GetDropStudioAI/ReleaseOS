@@ -125,3 +125,9 @@ export function riskSentence(r: NonNullable<ChangeRow['risk']>): string {
   if (on.length === 0) return `${r.level} risk: no rule applied (score 0).`
   return `${r.level} risk: ${on.map(f => `${f.label} (+${f.points})`).join(', ')}. Score ${r.score}.`
 }
+
+/** Only the answer to the newest request may be used (REOS-211): choosing Status then Type sends two requests and the older answer can arrive last. `begin()` starts a request and returns a test that is true only while it is still the newest. */
+export function latestOnly(): { begin: () => () => boolean } {
+  let n = 0
+  return { begin: () => { const mine = ++n; return () => mine === n } }
+}

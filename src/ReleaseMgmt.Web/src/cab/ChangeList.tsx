@@ -4,7 +4,7 @@ import type { Me } from '../api.ts'
 import { Button, DataTable, EmptyState, ErrorState, ExportMenu, FilterSelect, LoadingState, PageHeading, Panel, ReadOnlyNotice, StatusChip, TimeRange, TwoLine, type Column } from '../ui'
 import { onCabChanged } from '../live.ts'
 import { listChanges, type ChangeRow } from './cabApi.ts'
-import { STATUSES, TYPES, canDecide, canPlan, riskTone, riskWord, statusTone, summary } from './cabLogic.ts'
+import { STATUSES, TYPES, canDecide, canPlan, latestOnly, riskTone, riskWord, statusTone, summary } from './cabLogic.ts'
 import { RiskRulesPanel } from './RiskPanels.tsx'
 import './cab.css'
 
@@ -16,12 +16,12 @@ export function ChangeList({ me, onOpen, onNew, onMeetings }: { me: Me; onOpen: 
   const [error, setError] = useState<string | null>(null)
   const [status, setStatus] = useState(ALL)
   const [type, setType] = useState(ALL)
-  const latest = useRef(0)   // only the newest request may set the rows: choosing Status then Type sends two, and the first answer can arrive last (REOS-152 round 3, cab.spec.ts:311 on WebKit)
+  const latest = useRef(latestOnly()).current   // only the newest request may set the rows: choosing Status then Type sends two, and the first answer can arrive last (REOS-152 round 3, cab.spec.ts:311 on WebKit)
   const reload = useCallback(() => {
-    const mine = ++latest.current
+    const current = latest.begin()
     listChanges({ status: status || undefined, type: type || undefined })
-      .then(r => { if (mine === latest.current) { setRows(r); setError(null) } })
-      .catch(e => { if (mine === latest.current) setError(errMsg(e)) })
+      .then(r => { if (current()) { setRows(r); setError(null) } })
+      .catch(e => { if (current()) setError(errMsg(e)) })
   }, [status, type])
   useEffect(() => { reload() }, [reload])
   useEffect(() => onCabChanged(reload), [reload])

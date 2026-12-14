@@ -45,7 +45,12 @@ public static class DeploymentControlRegistration
         services.AddSingleton<ExceptionService>();
         services.AddSingleton<AuditChainService>();
         services.AddHostedService<AuditChainWorker>();
+        services.AddSingleton<TelemetryMaintenancePass>();
         services.AddHostedService<TelemetryMaintenanceWorker>();
+        // REOS-201: on the durable queue with Jobs:Queue:Telemetry (default off: the loop above runs and the schedules list nothing)
+        services.AddSingleton<ReleaseMgmt.Infrastructure.JobQueue.IJobHandler, TelemetrySweepHandler>();
+        services.AddSingleton<ReleaseMgmt.Infrastructure.JobQueue.IJobHandler, TelemetryRetentionHandler>();
+        services.AddSingleton<ReleaseMgmt.Infrastructure.JobQueue.IJobScheduleSource, TelemetryJobSchedules>();
         return services;
     }
 }

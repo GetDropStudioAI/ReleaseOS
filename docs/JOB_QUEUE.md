@@ -31,6 +31,8 @@ The stated fairness bound (tested in `JobQueueTests.A_flood_from_one_tenant_does
 | `Jobs:Queue:Email` | `false` | The email sender runs as `email.pass` jobs (one per `Notifications:Email:PollSeconds` slot); the in-process loop does not start. |
 | `Jobs:Queue:Exports` | `false` | A new export also queues an `export.render` job in the same transaction; the queue renders it and runs the retention purge hourly (`export.maintenance`); the in-process loop does not start. |
 | `Jobs:Queue:Microsoft365` | `false` | The Microsoft 365 write-back pass (Outlook calendar events and Teams posts, REOS-172) runs as `m365.pass` jobs (one per `Connectors:Microsoft365:Writeback:IntervalSeconds` slot, default tenant, ceiling one); the in-process loop does not start. The pass is idempotent (the ledger, the UID, a post marked Sending first), so at-least-once is harmless. |
+| `Jobs:Queue:Telemetry` | `false` | Telemetry housekeeping runs as `telemetry.sweep` jobs (stale Pending control calls closed as Failed, every `Control:SweepSeconds`, 60) and `telemetry.retention` jobs (samples past `Telemetry:RetentionDays` summarised, every `Telemetry:MaintenanceMinutes`, 60), default tenant, ceiling one each; the in-process loop does not start. Both are idempotent. A failing pass raises the same alert as the loop and is also retried by the queue. |
+| `Realtime:Backplane` | `InProcess` | The SignalR backplane seam (below). Only `InProcess` is built; any other value stops the start naming the key. |
 | `Slack:Enabled` | `false` | REOS-173: turns the worker on by default, because `slack.send` is new with the queue and has no in-process loop. One job per Slack message (idempotent on the message id): posts it once, waits at least Slack's `Retry-After` on a rate limit, treats a bad token or an unreachable channel as permanent, and marks the message Failed on a dead letter (`docs/SLACK.md`). |
 | `Jobs:Worker:Enabled` | on only when a `Jobs:Queue:*` key is on | Whether this host runs the worker. A host that serves the API only can set it `false`. |
 | `Jobs:PollSeconds` / `LeaseSeconds` / `MaxAttempts` / `BackoffSeconds` / `BackoffMaxSeconds` | 2 / 60 / 5 / 10 / 3600 | Poll, lease length (the heartbeat is a third of it), attempts, backoff. |
@@ -51,6 +53,15 @@ Switching a service on: set its key, restart. Switching it off: unset it and res
 2. Add an `IJobHandler` (and an `IJobScheduleSource` if it repeats); register both as singletons under the interfaces.
 3. Add a `Jobs:Queue:<Service>` key, default off; with it on the legacy loop returns at once and the handler's schedule exists.
 4. Prove it: the same scenario through the queue ends in the same state (see `ExportOnQueueTests`, `EmailOnQueueTests`), and a crash costs nothing.
+
+## SignalR backplane (seam only)
+
+With one host a push reaches every connected client. With several, a push made on host A reaches only A's connections. `IRealtimeBackplane` (`src/ReleaseMgmt.Api/Realtime/RealtimeBackplane.cs`) is the seam: a host that has delivered a push locally publishes a `RealtimeEnvelope` (origin, SignalR group, method, JSON args) and every *other* host's subscription delivers it to the same group. The group is the existing workspace or member group, so a tenant's hint never reaches another tenant's connections.
+
+- **Default, `InProcess`:** publish does nothing, subscribe never fires: single-process mode, exactly today's behaviour. `InProcessRealtimeBackplane.Linked()` is a shared bus for tests (and two hosts in one process).
+- **Redis (documented, not built):** publish to one channel (`releaseos:realtime`), each host subscribes and drops envelopes whose `Origin` is its own. Fits any deployment that already runs Redis; adds a hosted dependency.
+- **Postgres (documented, not built):** `NOTIFY releaseos_realtime, '<envelope json>'` and `LISTEN` on a dedicated connection; the payload limit is 8000 bytes, which an envelope (ids only) stays under. Fits the Postgres edition (Q-199f) with no new dependency.
+- **Not wired:** `SignalRPublisher` does not call the backplane yet. Wiring changes every push, so it waits for a real second implementation to prove against.
 
 ## Not done
 

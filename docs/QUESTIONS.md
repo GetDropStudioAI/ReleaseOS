@@ -2926,3 +2926,13 @@ Built to: once per tenant for ever, a self-service plan only (not Enterprise), `
 - **The AI allowance included with the AI add-on** is the existing allowance (`Ai:Allowance:*`); it is not tied to the plan or the number of builders.
 - **The Postgres claim of the maintenance worker and the webhook** (they use the same services on SQLite; the schema, the triggers, the RLS and the migration rehearsal were run against a local PostgreSQL 16).
 <!-- <<< REOS-203 <<< -->
+
+## Q-s13-merge-2: Sprint 13, second merge (REOS-204, 206, 171, 203)
+
+**Built to the following; say if any is wrong.**
+- Merged order: 204, 206 (no schema), then 171 (upgrade 034) and 203 (upgrade 035), regenerated once. Schema now 138 tables, 542 triggers, 115 indexes; oracle 1756 cases on SQLite and Postgres; the Postgres track (trigger order, parity, RLS, migration rehearsal) is green.
+- Merge fallout fixed on the way: the route/App unions dropped REOS-203's `billing` view (re-added); the module-list test expects four modules (the deployment gate is the fourth); diff3 markers left by the docs merge helper were removed.
+- Found by the regression on the merged tree: the Recent export jobs table was a scrollable region without keyboard access (axe failure in dark mode once the table was wide enough): now inside a ScrollRegion. The CAB calendar spec matched every Planned meeting in the period (date-dependent): now scoped to its own row. Two macOS CI races fixed in specs (exec digest stale dialog; Microsoft 365 announcement button). The Microsoft 365 failure's root cause is not proven (the saved trace has no page snapshot); the spec now waits for the approval to settle and retries the fill. If it recurs on macOS CI it is a real UI defect to chase, not a flake.
+- REOS-204 is built as infrastructure-as-code validated offline, a tested residency policy, the sub-processor list and a per-region restore drill. Real cloud stacks, managed Postgres and blue/green with online migrations are not done (no Postgres runtime provider yet): the story stays In Review, not Done.
+- REOS-205 (tenant export and offboarding) started as upgrade 036 once the two schema slots freed.
+- Regression evidence for 9e4c70e: the full 26-step run on the merge was green except the three items above; after the fixes the web build and all six browser shards were re-run on the exact commit and are green. The .NET steps were not re-run for the last commit (one .tsx file and one spec).

@@ -289,6 +289,22 @@ resource "aws_s3_bucket_lifecycle_configuration" "logs" {
   }
 }
 
+# Application backups (nightly copies are kept 30 days, docs/RESIDENCY.md section 4): the bucket is versioned, so without a rule nothing would ever expire.
+resource "aws_s3_bucket_lifecycle_configuration" "backups" {
+  bucket = aws_s3_bucket.this["backups"].id
+  rule {
+    id     = "expire-backups"
+    status = "Enabled"
+    filter {}
+    expiration {
+      days = 35
+    }
+    noncurrent_version_expiration {
+      noncurrent_days = 7
+    }
+  }
+}
+
 # ---------------------------------------------------------------------------------------------------------------------------- secrets and logs
 resource "aws_secretsmanager_secret" "app" {
   name                    = "${var.name}/app"

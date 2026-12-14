@@ -24,30 +24,75 @@ public sealed class ManualClock(DateTimeOffset start) : TimeProvider
     public void Advance(TimeSpan by) => _now += by;
 }
 
+/// <summary>How much the drill restored: the database file, and the key ring, secrets and attachments copied back beside it. The restore steps scale with this; starting the API does not.</summary>
+public sealed record DrillScale(long DatabaseBytes, long FilesBytes)
+{
+    public double Megabytes => (DatabaseBytes + FilesBytes) / 1048576.0;
+}
+
 public sealed record RegionalResult(string Region, double RtoSeconds, double RpoMeasuredSeconds, long RowsLost, double RpoWorstCaseSeconds, RecoveryObjectives Objectives,
-    List<StepTiming> Steps, List<Check> Checks)
+    List<StepTiming> Steps, List<Check> Checks, DrillScale? Scale = null)
 {
     public bool RtoMet => RtoSeconds <= Objectives.RtoSeconds;
     public bool RpoMet => RpoMeasuredSeconds <= Objectives.RpoSeconds && RpoWorstCaseSeconds <= Objectives.RpoSeconds;
     public bool Passed => RtoMet && RpoMet && Checks.All(c => c.Passed);
 
+    /// <summary>Seconds to spare against the objective (negative = missed). The RPO headroom is taken against the worse of the measured and the by-design figure.</summary>
+    public double RtoHeadroomSeconds => Objectives.RtoSeconds - RtoSeconds;
+    public double RpoHeadroomSeconds => Objectives.RpoSeconds - Math.Max(RpoMeasuredSeconds, RpoWorstCaseSeconds);
+
+    /// <summary>Steps whose time grows with the amount of data: the restore of the database and the copy-back of keys, secrets and attachments.</summary>
+    public double ScalingSeconds => Steps.Where(s => s.Name.StartsWith("1.", StringComparison.Ordinal) || s.Name.StartsWith("2.", StringComparison.Ordinal)).Sum(s => s.Seconds);
+    /// <summary>Everything else in the RTO (starting the API and waiting for it, the health call, the data check): independent of data size.</summary>
+    public double FixedSeconds => Math.Max(0, RtoSeconds - ScalingSeconds);
+
+    /// <summary>
+    /// A straight-line extrapolation of the RTO to <paramref name="megabytes"/> of data: the fixed part plus the scaling part at the rate this drill saw. It is NOT a measurement:
+    /// at a few MB the rate is dominated by process start and file-system caching and is optimistic, and a real network volume or a managed snapshot restore behaves differently.
+    /// Null when the drill did not record how much it restored.
+    /// </summary>
+    public double? ProjectedRtoSeconds(double megabytes) => Scale is { Megabytes: > 0 } sc ? FixedSeconds + ScalingSeconds / sc.Megabytes * megabytes : null;
+
+    public static readonly double[] ReferenceMegabytes = [100, 1024, 10240];
+
     public string ToMarkdown()
     {
         var sb = new StringBuilder();
         sb.AppendLine($"### Region `{Region}`: {(Passed ? "PASS" : "FAIL")}");
-        sb.AppendLine().AppendLine("| Step | Seconds | Detail |").AppendLine("|---|---:|---|");
-        foreach (var s in Steps) sb.AppendLine($"| {s.Name} | {s.Seconds:0.00} | {s.Detail} |");
-        sb.AppendLine().AppendLine("| Objective | Stated | Measured | Met |").AppendLine("|---|---:|---:|---|");
-        sb.AppendLine($"| RTO (loss to healthy) | {Objectives.RtoSeconds:0} s | {RtoSeconds:0.00} s | {(RtoMet ? "yes" : "NO")} |");
-        sb.AppendLine($"| RPO, loss one second before the next backup | {Objectives.RpoSeconds:0} s | {RpoMeasuredSeconds:0} s, {RowsLost} rows lost | {(RpoMeasuredSeconds <= Objectives.RpoSeconds ? "yes" : "NO")} |");
-        sb.AppendLine($"| RPO, by design (backup interval + longest backup) | {Objectives.RpoSeconds:0} s | {RpoWorstCaseSeconds:0} s | {(RpoWorstCaseSeconds <= Objectives.RpoSeconds ? "yes" : "NO")} |");
+        sb.AppendLine().AppendLine("| Step | Seconds | Share of RTO | Detail |").AppendLine("|---|---:|---:|---|");
+        foreach (var s in Steps) sb.AppendLine($"| {s.Name} | {s.Seconds:0.00} | {(s.Name.StartsWith("RPO drill", StringComparison.Ordinal) || RtoSeconds <= 0 ? "n/a" : $"{s.Seconds / RtoSeconds:P0}")} | {s.Detail} |");
+        sb.AppendLine().AppendLine("Objectives are provisional (docs/QUESTIONS.md Q-204c): they are what this drill is held to, not yet a promise to a customer.");
+        sb.AppendLine().AppendLine("| Objective | Stated | Measured | Headroom | Met |").AppendLine("|---|---:|---:|---:|---|");
+        sb.AppendLine($"| RTO (loss to healthy) | {Objectives.RtoSeconds:0} s | {RtoSeconds:0.00} s | {RtoHeadroomSeconds:0.0} s | {(RtoMet ? "yes" : "NO")} |");
+        sb.AppendLine($"| RPO, loss one second before the next backup | {Objectives.RpoSeconds:0} s | {RpoMeasuredSeconds:0} s, {RowsLost} rows lost | {Objectives.RpoSeconds - RpoMeasuredSeconds:0} s | {(RpoMeasuredSeconds <= Objectives.RpoSeconds ? "yes" : "NO")} |");
+        sb.AppendLine($"| RPO, by design (backup interval + longest backup) | {Objectives.RpoSeconds:0} s | {RpoWorstCaseSeconds:0.00} s | {Objectives.RpoSeconds - RpoWorstCaseSeconds:0.00} s | {(RpoWorstCaseSeconds <= Objectives.RpoSeconds ? "yes" : "NO")} |");
+        if (Scale is { } sc && sc.Megabytes > 0)
+        {
+            sb.AppendLine().AppendLine($"RTO split: {ScalingSeconds:0.00} s grows with data (restore and copy-back, {sc.Megabytes:0.0} MB here), {FixedSeconds:0.00} s does not (API start, health, data check).");
+            sb.AppendLine().AppendLine("| Data restored | RTO | Met | Basis |").AppendLine("|---:|---:|---|---|");
+            sb.AppendLine($"| {sc.Megabytes:0.0} MB | {RtoSeconds:0.00} s | {(RtoMet ? "yes" : "NO")} | measured |");
+            foreach (var mb in ReferenceMegabytes)
+            {
+                var p = ProjectedRtoSeconds(mb)!.Value;
+                sb.AppendLine($"| {(mb >= 1024 ? $"{mb / 1024:0} GB" : $"{mb:0} MB")} | {p:0.0} s | {(p <= Objectives.RtoSeconds ? "yes" : "NO")} | straight-line extrapolation, not measured |");
+            }
+        }
+        sb.AppendLine().AppendLine("Not measured here (needs real infrastructure): a second machine, a network volume between data and backup root, Postgres point-in-time restore, Multi-AZ failover, a managed snapshot restore, production-size data.");
         sb.AppendLine().AppendLine("| Check | Result | Detail |").AppendLine("|---|---|---|");
         foreach (var c in Checks) sb.AppendLine($"| {c.Name} | {(c.Passed ? "pass" : "**FAIL**")} | {c.Detail} |");
         return sb.ToString();
     }
 
-    public object ToJson() => new { region = Region, passed = Passed, rtoSeconds = RtoSeconds, rtoObjectiveSeconds = Objectives.RtoSeconds, rpoMeasuredSeconds = RpoMeasuredSeconds, rowsLost = RowsLost,
-        rpoByDesignSeconds = RpoWorstCaseSeconds, rpoObjectiveSeconds = Objectives.RpoSeconds, steps = Steps, checks = Checks };
+    public object ToJson() => new
+    {
+        region = Region, passed = Passed, objectivesProvisional = true,
+        rtoSeconds = RtoSeconds, rtoObjectiveSeconds = Objectives.RtoSeconds, rtoHeadroomSeconds = RtoHeadroomSeconds, rtoScalingSeconds = ScalingSeconds, rtoFixedSeconds = FixedSeconds,
+        rpoMeasuredSeconds = RpoMeasuredSeconds, rowsLost = RowsLost, rpoByDesignSeconds = RpoWorstCaseSeconds, rpoObjectiveSeconds = Objectives.RpoSeconds, rpoHeadroomSeconds = RpoHeadroomSeconds,
+        restoredMegabytes = Scale?.Megabytes, projectedRtoSeconds = Scale is null ? null : ReferenceMegabytes.ToDictionary(mb => $"{mb:0}MB", mb => ProjectedRtoSeconds(mb)),
+        projectionIsExtrapolation = true,
+        machine = new { os = System.Runtime.InteropServices.RuntimeInformation.OSDescription, processors = Environment.ProcessorCount },
+        steps = Steps, checks = Checks,
+    };
 }
 
 /// <summary>
@@ -154,7 +199,8 @@ public static class RegionalRecoveryDrill
             $"{atRestore.Counts.Count} tables, {atRestore.Counts.Values.Sum()} rows, {atRestore.Triggers.Count} triggers, audit digest {atRestore.AuditDigest[..12]}");
         sw.Restart();
         foreach (var d in new[] { "keys", "secrets", "attachments" }) if (Directory.Exists(Path.Combine(bk, d))) DisasterRecoveryDrill.CopyDirectory(Path.Combine(bk, d), Path.Combine(data, d));
-        Lap("2. Copy key ring, secrets and attachments back from the region's backup root", "", sw);
+        var filesBytes = Directory.Exists(bk) ? Directory.EnumerateFiles(bk, "*", SearchOption.AllDirectories).Sum(x => new FileInfo(x).Length) : 0;
+        Lap("2. Copy key ring, secrets and attachments back from the region's backup root", $"{filesBytes / 1048576.0:0.0} MB", sw);
         sw.Restart();
         AppProcess app = await AppProcess.StartAsync(run, env);
         Lap("3. Start the API (residency guard on) and wait for /healthz", "", sw);
@@ -176,6 +222,7 @@ public static class RegionalRecoveryDrill
 
         // ----------------------------------------------------------------------------------------------------------------------------- part 2: RPO with a manual clock
         var rpo = await MeasureRpoAsync(policy, objectives, steps, Check);
+        Check("The measured data loss does not exceed the by-design worst case (interval + longest backup)", rpo.LossSeconds <= rpo.WorstCaseSeconds, $"{rpo.LossSeconds:0.00} s measured, {rpo.WorstCaseSeconds:0.00} s by design");
 
         // ----------------------------------------------------------------------------------------------------------------------------- part 3: residency of what the drill did
         var created = Listing(policy.Region(region)).Count;
@@ -190,7 +237,7 @@ public static class RegionalRecoveryDrill
             var ok = policy.Region(region).Roots.Any(x => ResidencyPolicy.IsInside(x.Root, f));
             if (!ok) { Check("Every file is under a region root", false, f); break; }
         }
-        return new RegionalResult(region, rtoSeconds, rpo.LossSeconds, rpo.RowsLost, rpo.WorstCaseSeconds, objectives, steps, checks);
+        return new RegionalResult(region, rtoSeconds, rpo.LossSeconds, rpo.RowsLost, rpo.WorstCaseSeconds, objectives, steps, checks, new DrillScale(new FileInfo(db).Length, filesBytes));
     }
 
     private sealed class Alerts : IAlertSink

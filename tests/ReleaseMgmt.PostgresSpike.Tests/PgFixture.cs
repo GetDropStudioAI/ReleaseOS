@@ -1,5 +1,7 @@
 using System.Diagnostics;
+using System.Linq.Expressions;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Diagnostics;
 using Microsoft.EntityFrameworkCore.Storage.ValueConversion;
 using Microsoft.Extensions.Time.Testing;
 using Npgsql;
@@ -15,6 +17,12 @@ public sealed class PgFactAttribute : FactAttribute
     public PgFactAttribute() { if (PgFixture.Dsn is null) Skip = "REOS_PG_DSN is not set: this spike needs a Postgres 16 server (see docs/proposals/postgres-ef-spike-findings.md)"; }
 }
 
+/// <summary>[Theory] that skips itself when no Postgres server is configured.</summary>
+public sealed class PgTheoryAttribute : TheoryAttribute
+{
+    public PgTheoryAttribute() { if (PgFixture.Dsn is null) Skip = "REOS_PG_DSN is not set: this spike needs a Postgres 16 server (see docs/proposals/postgres-ef-spike-findings.md)"; }
+}
+
 /// <summary>The spike's Npgsql context. Everything the SQLite build gets for free from the provider is spelled out here, so the list of conventions IS the finding:
 /// <list type="bullet">
 /// <item><c>bool</c>: schema.sql (and the generated Postgres schema) keep booleans as 0/1 integers; Npgsql would send <c>boolean</c>.</item>
@@ -27,6 +35,41 @@ public sealed class PgReleaseDbContext(DbContextOptions options) : ReleaseDbCont
     {
         base.ConfigureConventions(b);
         b.Properties<bool>().HaveConversion<BoolToZeroOneConverter<long>>();
+    }
+
+    protected override void OnModelCreating(ModelBuilder mb)
+    {
+        base.OnModelCreating(mb);
+        mb.HasDbFunction(typeof(PgFunctions).GetMethod(nameof(PgFunctions.Glob))!).HasName(PgGlob.Name);
+    }
+}
+
+/// <summary>The name of the Postgres function that stands in for SQLite's <c>X GLOB P</c>: <c>app_glob(val, pat)</c>, which <c>tools/gen_pg_schema.py</c> already emits into the generated schema
+/// (the translated triggers use it). <c>PgGlobTests</c> compares it with SQLite's own <c>glob()</c>.</summary>
+public static class PgGlob
+{
+    public const string Name = "app_glob";
+}
+
+/// <summary>The Postgres twin of <c>EF.Functions.Glob</c> (a SQLite-only method with seven call sites in the shipped services): a plain static method mapped to the SQL function <c>app_glob</c>.</summary>
+public static class PgFunctions
+{
+    public static bool Glob(string? matchExpression, string? pattern) => throw new NotSupportedException("translated to app_glob(...) by EF; not callable client-side");
+}
+
+/// <summary>Rewrites every <c>EF.Functions.Glob(value, pattern)</c> in a query to <see cref="PgFunctions.Glob"/> before EF translates it. A <c>IQueryExpressionInterceptor</c> (public EF API):
+/// the shape the provider seam can take in the app, shown here without touching shipped code.</summary>
+public sealed class PgGlobRewriter : IQueryExpressionInterceptor
+{
+    private static readonly System.Reflection.MethodInfo Sqlite = typeof(SqliteDbFunctionsExtensions).GetMethod(nameof(SqliteDbFunctionsExtensions.Glob), [typeof(DbFunctions), typeof(string), typeof(string)])!;
+    private static readonly System.Reflection.MethodInfo Pg = typeof(PgFunctions).GetMethod(nameof(PgFunctions.Glob))!;
+
+    public Expression QueryCompilationStarting(Expression queryExpression, QueryExpressionEventData eventData) => new Visitor().Visit(queryExpression);
+
+    private sealed class Visitor : ExpressionVisitor
+    {
+        protected override Expression VisitMethodCall(MethodCallExpression node) =>
+            node.Method == Sqlite ? Expression.Call(Pg, Visit(node.Arguments[1]), Visit(node.Arguments[2])) : base.VisitMethodCall(node);
     }
 }
 
@@ -49,7 +92,8 @@ public sealed class PgFixture : IAsyncLifetime
     }
 
     public const string Now = "2026-10-20T14:00:00Z";
-    private readonly string _template = "reos_spike_tpl_" + Guid.NewGuid().ToString("N")[..8];
+    private readonly string _template, _schemaTemplate;
+    public PgFixture() { var tag = Guid.NewGuid().ToString("N")[..8]; _template = "reos_spike_tpl_" + tag; _schemaTemplate = "reos_spike_bare_" + tag; }
     private readonly List<string> _created = [];
     private int _n;
 
@@ -79,12 +123,19 @@ public sealed class PgFixture : IAsyncLifetime
         if (Dsn is null) return;
         await using var admin = new NpgsqlConnection(Dsn);
         await admin.OpenAsync();
-        await ExecAsync(admin, $"CREATE DATABASE \"{_template}\"");
+        // two templates: the bare schema (what the shipped migrations give an empty SQLite file: schema.sql's own seed rows only), and that plus the trigger suite's seed
+        await ExecAsync(admin, $"CREATE DATABASE \"{_schemaTemplate}\"");
+        _created.Add(_schemaTemplate);
+        await using (var c = new NpgsqlConnection(For(_schemaTemplate).ConnectionString))
+        {
+            await c.OpenAsync();
+            await ExecAsync(c, GenerateSchema());   // Npgsql runs the whole multi-statement script, $f$ / $fn$ bodies included (MigrationTests proves it)
+        }
+        await ExecAsync(admin, $"CREATE DATABASE \"{_template}\" TEMPLATE \"{_schemaTemplate}\"");
         _created.Add(_template);
-        await using var c = new NpgsqlConnection(For(_template).ConnectionString);
-        await c.OpenAsync();
-        await ExecAsync(c, GenerateSchema());   // Npgsql runs the whole multi-statement script, $f$ / $fn$ bodies included (MigrationTests proves it)
-        await ExecAsync(c, Seed);
+        await using var s = new NpgsqlConnection(For(_template).ConnectionString);
+        await s.OpenAsync();
+        await ExecAsync(s, Seed);
     }
 
     public async Task DisposeAsync()
@@ -118,14 +169,19 @@ public sealed class PgFixture : IAsyncLifetime
         INSERT INTO ""StepDependencies""(""StepId"",""DependsOnStepId"") VALUES('s2','s1');
         INSERT INTO ""WorkspaceMembers""(""WorkspaceId"",""UserId"",""Role"",""AddedAt"") SELECT 'default', ""Id"", ""Role"", '{Now}' FROM ""Users"";";
 
-    /// <summary>A fresh database cloned from the template (CREATE DATABASE … TEMPLATE: milliseconds, and every test is isolated).</summary>
-    public async Task<PgEnv> NewEnvAsync(string? connectionOptions = null)
+    /// <summary>A fresh database cloned from the seeded template (CREATE DATABASE … TEMPLATE: milliseconds, and every test is isolated).</summary>
+    public Task<PgEnv> NewEnvAsync(string? connectionOptions = null) => CloneAsync(_template, connectionOptions);
+
+    /// <summary>A fresh database with the schema and nothing else: the Postgres twin of "a migrated empty database" for scenarios that insert their own users and trains.</summary>
+    public Task<PgEnv> NewEmptyEnvAsync(string? connectionOptions = null) => CloneAsync(_schemaTemplate, connectionOptions);
+
+    private async Task<PgEnv> CloneAsync(string template, string? connectionOptions)
     {
         var name = $"{_template}_{Interlocked.Increment(ref _n)}";
         await using (var admin = new NpgsqlConnection(Dsn))
         {
             await admin.OpenAsync();
-            await ExecAsync(admin, $"CREATE DATABASE \"{name}\" TEMPLATE \"{_template}\"");
+            await ExecAsync(admin, $"CREATE DATABASE \"{name}\" TEMPLATE \"{template}\"");
         }
         lock (_created) _created.Add(name);
         return new PgEnv(For(name).ConnectionString + (connectionOptions is null ? "" : ";" + connectionOptions));
@@ -134,8 +190,11 @@ public sealed class PgFixture : IAsyncLifetime
 
 public sealed class PgFactory<TContext>(string cs) : IDbContextFactory<ReleaseDbContext> where TContext : ReleaseDbContext
 {
+    private static readonly PgGlobRewriter GlobRewriter = new();
+    private static DbContextOptions<TContext> Options(string cs) => new DbContextOptionsBuilder<TContext>().UseNpgsql(cs).AddInterceptors(GlobRewriter).Options;
+
     public ReleaseDbContext CreateDbContext() =>
-        (ReleaseDbContext)Activator.CreateInstance(typeof(TContext), new DbContextOptionsBuilder<TContext>().UseNpgsql(cs).Options)!;
+        (ReleaseDbContext)Activator.CreateInstance(typeof(TContext), Options(cs))!;
 }
 
 public sealed class PgEnv(string cs)
@@ -147,6 +206,8 @@ public sealed class PgEnv(string cs)
     public GateService Gates => new(Db, Time);
     public WaiverService Waivers => new(Db, Time);
     public TaskService Tasks => new(Db, Time);
+    public BaselineService Baselines => new(Db, Time);
+    public ScheduleService Schedule => new(Db, Time);
 
     public NpgsqlConnection Open() { var c = new NpgsqlConnection(ConnectionString); c.Open(); return c; }
 

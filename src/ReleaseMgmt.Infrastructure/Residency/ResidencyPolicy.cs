@@ -227,8 +227,11 @@ public sealed partial class ResidencyPolicy
 
     public static bool IsInside(string root, string path)
     {
-        var r = root.TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
-        return string.Equals(path, r, Comparison) || path.StartsWith(r + Path.DirectorySeparatorChar, Comparison);
+        // Either separator spells the same place (the audit compares configured roots as written: on Windows '/r/us' must still contain '/r/us/inside').
+        var sep = Path.DirectorySeparatorChar;
+        var r = root.Replace(Path.AltDirectorySeparatorChar, sep).TrimEnd(sep);
+        path = path.Replace(Path.AltDirectorySeparatorChar, sep);
+        return string.Equals(path, r, Comparison) || path.StartsWith(r + sep, Comparison);
     }
 
     /// <summary>The path with every existing symbolic link on it resolved: the deepest existing ancestor is resolved, the rest (not yet created) is appended unchanged.</summary>

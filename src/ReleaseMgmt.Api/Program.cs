@@ -190,6 +190,7 @@ ReleaseMgmt.Api.Jobs.JobQueueRegistration.AddJobQueue(builder.Services, config);
 ReleaseMgmt.Api.GitHubProtection.GitHubProtectionRegistration.AddGitHubProtection(builder.Services, config);   // REOS-171: the deployment protection rule (behind the deployment-gate module)
 ReleaseMgmt.Api.Slack.SlackRegistration.AddSlackApp(builder.Services, config);   // REOS-173: Slack app (off until Slack:Enabled and a workspace connects and enables it)   // REOS-201: the durable job queue; the email sender and export renderer move onto it with Jobs:Queue:Email / Jobs:Queue:Exports (off by default)
 ReleaseMgmt.Api.Billing.BillingRegistration.AddBilling(builder.Services, config);   // REOS-203 (D57): plans, entitlements and billing: Billing:* (off by default), the sandbox provider, the plan limits, the maintenance worker
+ReleaseMgmt.Api.Offboarding.OffboardingRegistration.AddOffboarding(builder.Services, config);   // REOS-205: tenant export, deletion and offboarding: Offboarding:* (off by default), the export, deletion and maintenance jobs on the durable queue
 builder.Services.AddProxyHeaders(config);   // SEC-E5: X-Forwarded-For/Proto from trusted proxies only
 builder.Services.AddExceptionHandler<DbRuleExceptionHandler>();
 builder.Services.AddProblemDetails();
@@ -376,6 +377,7 @@ api.MapJobs();   // REOS-201: the durable job queue's operations screen (depth, 
 api.MapSlack();   // REOS-173: the Slack app (connection, channels, links, announcements and status posts)
 api.MapGitHubProtection();   // REOS-171: the deployment protection rule, behind RequireModule("deployment-gate")
 api.MapBilling();   // REOS-203: the price list (public), the tenant's plan, usage, trial, subscription, add-ons, credit packs
+api.MapOffboarding();   // REOS-205: the tenant's offboarding, its export, a recorded deletion request (never a delete), and the operator's legal holds
 api.MapGitHub();   // REOS-170: the read-only GitHub App (installations, linked repositories, release manifests)
 app.MapGitHubProtectionReceiver();   // REOS-171: anonymous on purpose, GitHub's signature is the credential
 app.MapSlackReceiver();   // REOS-173: anonymous on purpose, Slack's signature is the credential

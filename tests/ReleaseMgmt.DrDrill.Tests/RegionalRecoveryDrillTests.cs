@@ -46,5 +46,20 @@ public class RegionalRecoveryDrillTests
     }
 
     [Fact]
+    public void The_report_states_headroom_the_split_and_that_extrapolation_is_not_measurement()
+    {
+        List<StepTiming> steps = [new("1. restore", 2, ""), new("2. copy", 1, ""), new("3. start", 7, ""), new("RPO drill: restore", 0.5, "")];
+        var r = new RegionalResult("eu", 11, 899, 5, 900.05, Objectives, steps, [new("x", true, "")], new DrillScale(2 * 1048576L, 1 * 1048576L));
+        Assert.Equal(Objectives.RtoSeconds - 11, r.RtoHeadroomSeconds, 6);
+        Assert.Equal(Objectives.RpoSeconds - 900.05, r.RpoHeadroomSeconds, 6);          // taken against the worse of measured and by-design
+        Assert.Equal(3, r.ScalingSeconds, 6); Assert.Equal(8, r.FixedSeconds, 6);
+        Assert.Equal(8 + 3.0 / 3 * 1024, r.ProjectedRtoSeconds(1024)!.Value, 6);        // fixed part + scaling part at the seen rate
+        var md = r.ToMarkdown();
+        Assert.Contains("provisional", md); Assert.Contains("Headroom", md); Assert.Contains("straight-line extrapolation, not measured", md); Assert.Contains("Not measured here", md);
+        Assert.Contains("| 10 GB |", md); Assert.Contains("NO", md);                      // at the seen rate 10 GB does not fit 1 800 s, and the report says so
+        Assert.Null(new RegionalResult("eu", 11, 899, 5, 900, Objectives, steps, [new("x", true, "")]).ProjectedRtoSeconds(1024));   // no scale recorded: no projection, never a made-up one
+    }
+
+    [Fact]
     public void The_backup_interval_is_within_the_stated_RPO() => Assert.True(ReleaseMgmt.Infrastructure.Backup.BackupOptions.DefaultInterval.TotalSeconds <= Objectives.RpoSeconds);
 }

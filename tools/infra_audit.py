@@ -35,6 +35,15 @@ FORBIDDEN_TYPES = {
     "aws_ecr_replication_configuration": "copies images to another region",
     "aws_backup_region_settings": "cross-region backup settings",
     "aws_s3_bucket_replication": "bucket replication",
+    "aws_db_snapshot_copy": "copies a database snapshot, possibly into another region",
+    "aws_cloudwatch_log_destination": "a log destination ships log events to another account or region",
+    "aws_cloudwatch_log_destination_policy": "a log destination policy lets another account or region receive logs",
+    "aws_cloudwatch_log_subscription_filter": "a subscription filter streams logs out of the log group",
+    "aws_cloudwatch_metric_stream": "a metric stream sends metrics to a destination that may be elsewhere",
+    "aws_config_aggregate_authorization": "lets another account or region aggregate configuration data",
+    "aws_config_configuration_aggregator": "aggregates configuration data across regions",
+    "aws_securityhub_finding_aggregator": "aggregates findings across regions",
+    "aws_guardduty_organization_admin_account": "delegates security data to another account",
 }
 FORBIDDEN_TEXT = [
     (re.compile(r"\breplicate_source_db\b"), "a read replica is a copy of the data (in this module's design, none exists)"),
@@ -43,6 +52,8 @@ FORBIDDEN_TEXT = [
     (re.compile(r"^\s*copy_action\s*\{", re.M), "a backup copy action copies recovery points to another vault, usually in another region"),
     (re.compile(r'scope\s*=\s*"CLOUDFRONT"'), "a CloudFront-scope WAF ACL can only be created in us-east-1"),
     (re.compile(r"^\s*alias\s*=", re.M), "a provider alias is how a second region would enter a stack"),
+    (re.compile(r"\bis_multi_region_trail\s*=\s*true\b"), "a multi-region audit trail records and stores events of other regions"),
+    (re.compile(r"\binclude_global_service_events\s*=\s*true\b"), "global service events are logged in us-east-1, outside an EU stack"),
 ]
 
 
@@ -176,7 +187,8 @@ def zone_of(path: Path, root: Path) -> str | None:
     return parts[1] if len(parts) > 2 and parts[0] == "envs" and parts[1] in ZONES else None
 
 
-def audit(root: Path) -> list[Finding]:
+def audit(root: Path, repo: Path | None = None) -> list[Finding]:
+    """`repo` (the repository root) switches on the checks that read outside infra/: docs/RESIDENCY.md, docs/QUESTIONS.md and the source tree."""
     findings, texts, blocks = load(root)
     if any(f.rule == "files" for f in findings):
         return findings
@@ -273,12 +285,232 @@ def audit(root: Path) -> list[Finding]:
     for t in ("aws_db_instance", "aws_ecs_service", "aws_lb", "aws_wafv2_web_acl", "aws_s3_bucket", "aws_kms_key"):
         if not types.get(t):
             findings.append(Finding("complete", "modules/region", f"no {t}: the stack is incomplete"))
+    findings += scope_audit(root, blocks, texts, repo)
     return findings
+
+
+# ---------------------------------------------------------------------------------------------------------------------------- residency scope: logs, backups, support paths, configuration, sub-processors
+def num(text: str | None) -> float | None:
+    try:
+        return float((text or "").strip().strip('"'))
+    except ValueError:
+        return None
+
+
+def variable_default(blocks: list[Block], name: str) -> str | None:
+    b = next((b for b in blocks if b.kind == "variable" and b.type == name and b.file.startswith("modules")), None)
+    return attr(b.body, "default") if b else None
+
+
+def under(root: str, path: str) -> bool:
+    return path == root or path.startswith(root.rstrip("/") + "/")
+
+
+def scope_audit(root: Path, blocks: list[Block], texts: dict[Path, str], repo: Path | None) -> list[Finding]:
+    """The four things the story's goal names (primary data is covered above): logs, backups, support access, and the sub-processor list against the code."""
+    f: list[Finding] = []
+    res = [b for b in blocks if b.kind == "resource"]
+    module_text = "\n".join(t for p, t in texts.items() if "modules" in p.relative_to(root).parts)
+
+    # ---- logs: every log sink is in the region, encrypted, and expires
+    groups = [b for b in res if b.type == "aws_cloudwatch_log_group"]
+    if not groups:
+        f.append(Finding("logs", "modules/region", "no CloudWatch log group: the application's logs would have no regional home"))
+    for g in groups:
+        days = num(attr(g.body, "retention_in_days") or "")
+        var = re.fullmatch(r"var\.(\w+)", attr(g.body, "retention_in_days") or "")
+        if var:
+            days = num(variable_default(blocks, var.group(1)))
+        if not days or days <= 0:
+            f.append(Finding("logs", f"{g.file}:{g.name}", "retention_in_days must be a positive number (0 or unset keeps logs, and any personal data in them, forever)"))
+        elif days > 400:
+            f.append(Finding("logs", f"{g.file}:{g.name}", f"retention of {days:.0f} days is longer than the 400 days the policy allows for logs"))
+    for m in re.finditer(r'"awslogs-region"\s*=\s*([^\n]+)', module_text):
+        if m.group(1).strip() != "var.aws_region":
+            f.append(Finding("logs", "modules/region", f"a container logs to {m.group(1).strip()}, not the stack's own region (var.aws_region)"))
+    if "awslogs-region" not in module_text:
+        f.append(Finding("logs", "modules/region", "no container log configuration names its region"))
+    for b in (b for b in res if b.type == "aws_db_instance"):
+        if not re.search(r"enabled_cloudwatch_logs_exports\s*=\s*\[\s*\"", b.body):
+            f.append(Finding("logs", f"{b.file}:{b.name}", "the database exports no logs: its logs would stay on the instance and vanish with it, or be missing from the residency scope"))
+    lifecycle_for = " ".join(b.body for b in res if b.type == "aws_s3_bucket_lifecycle_configuration")
+    for purpose in ("logs", "backups"):
+        if f'aws_s3_bucket.this["{purpose}"]' not in lifecycle_for:
+            f.append(Finding("retention", "modules/region", f"the {purpose} bucket has no lifecycle rule: versioned objects would be kept forever"))
+
+    # ---- backups: automated, retained for a stated time, in the region only
+    days = num(variable_default(blocks, "db_backup_retention_days"))
+    if days is None or not 7 <= days <= 35:
+        f.append(Finding("backups", "modules/region", f"db_backup_retention_days default must be 7 to 35 (point-in-time restore window), is {days}"))
+    for b in (b for b in res if b.type == "aws_db_instance"):
+        if not attr(b.body, "backup_window"):
+            f.append(Finding("backups", f"{b.file}:{b.name}", "backup_window is not set"))
+        if not attr(b.body, "final_snapshot_identifier"):
+            f.append(Finding("backups", f"{b.file}:{b.name}", "final_snapshot_identifier is not set although skip_final_snapshot is false"))
+        if (attr(b.body, "copy_tags_to_snapshot") or "") == "false":
+            f.append(Finding("backups", f"{b.file}:{b.name}", "snapshots would lose their ResidencyZone tag"))
+    for b in (b for b in res if b.type == "aws_db_snapshot_copy"):
+        f.append(Finding("no-cross-region", f"{b.file}:{b.name}", "a snapshot copy can leave the region"))
+
+    # ---- support tooling: no way in except the load balancer, and the task role cannot act in any other region
+    for m in re.finditer(r"\bingress\s*\{([^{}]*)\}", module_text):
+        body = m.group(1)
+        lo, hi = num(attr(body, "from_port")), num(attr(body, "to_port"))
+        if lo is not None and hi is not None and any(lo <= port <= hi for port in (22, 3389)):
+            f.append(Finding("support-path", "modules/region", "an ingress rule opens SSH or RDP: support access must go through the region's own session manager, not an open port"))
+        if "0.0.0.0/0" in body and not (lo == 443 and hi == 443):
+            f.append(Finding("support-path", "modules/region", "an ingress rule open to the internet that is not HTTPS on the load balancer"))
+    for t in ("aws_instance", "aws_key_pair", "aws_eip", "aws_ec2_instance_connect_endpoint", "aws_ssm_default_patch_baseline"):
+        if any(b.type == t for b in res):
+            f.append(Finding("support-path", "modules/region", f"{t}: a support host or key would be a second way in that the residency policy does not cover"))
+    if not re.search(r'Effect\s*=\s*"Deny"[^}]*?aws:RequestedRegion', module_text, re.S) or "StringNotEquals" not in module_text:
+        f.append(Finding("support-path", "modules/region", "the task role has no explicit Deny for every region but its own (aws:RequestedRegion)"))
+
+    # ---- stack configuration files (what the host reads) and the two stacks against each other
+    f += config_findings(root)
+
+    # ---- the sub-processor list against the code, the stack and the open questions
+    if repo is not None:
+        f += subprocessor_findings(root, repo, blocks)
+    return f
+
+
+def leaves(node, prefix=""):
+    if isinstance(node, dict):
+        for k, v in node.items():
+            yield from leaves(v, f"{prefix}{k}.")
+    elif isinstance(node, str):
+        yield prefix.rstrip("."), node
+
+
+def config_findings(root: Path) -> list[Finding]:
+    import json
+    f: list[Finding] = []
+    cfg: dict[str, dict] = {}
+    for zone in ZONES:
+        p = root / "stack-config" / f"{zone}.json"
+        if not p.exists():
+            f.append(Finding("stack-config", f"stack-config/{zone}.json", "the stack's host configuration is missing")); continue
+        try:
+            cfg[zone] = json.loads(p.read_text(encoding="utf-8"))
+        except ValueError as e:
+            f.append(Finding("stack-config", p.name, f"not valid JSON: {e}")); continue
+    for zone, c in cfg.items():
+        w = f"stack-config/{zone}.json"
+        r = c.get("Residency", {})
+        if r.get("Enabled") is not True:
+            f.append(Finding("stack-config", w, "Residency:Enabled must be true on a regional stack"))
+        for k in ("StackRegion", "DefaultRegion"):
+            if r.get(k) != zone:
+                f.append(Finding("stack-config", w, f"Residency:{k} is '{r.get(k)}', not '{zone}'"))
+        regions = r.get("Regions", {})
+        own = regions.get(zone, {})
+        for need in ("DataRoot", "BackupRoot", "LogRoot", "SupportRoot"):
+            if not own.get(need):
+                f.append(Finding("stack-config", w, f"Residency:Regions:{zone}:{need} is missing"))
+        for rid, rd in regions.items():
+            for prov in str(rd.get("ProviderRegions", "")).split(","):
+                if prov and not prov.startswith(f"{rid}-"):
+                    f.append(Finding("stack-config", w, f"cloud region {prov} is listed under zone '{rid}'"))
+        for key, root_key in (("Db.Path", "DataRoot"), ("DataProtection.KeysDirectory", "DataRoot"), ("Sync.Credentials.Directory", "DataRoot"),
+                              ("Attachments.Directory", "DataRoot"), ("Backup.Directory", "BackupRoot"), ("Logging.File", "LogRoot")):
+            cur: object = c
+            for part in key.split("."):
+                cur = cur.get(part) if isinstance(cur, dict) else None
+            if not isinstance(cur, str):
+                f.append(Finding("stack-config", w, f"{key} is not set")); continue
+            if not under(own.get(root_key, "\0"), cur):
+                f.append(Finding("stack-config", w, f"{key} = {cur} is not under this region's {root_key} ({own.get(root_key)})"))
+        for key, value in leaves({k: v for k, v in c.items() if k != "Residency"}):
+            for other, rd in regions.items():
+                if other != zone and any(under(rd.get(x, "\0"), value) for x in ("DataRoot", "BackupRoot", "LogRoot", "SupportRoot")):
+                    f.append(Finding("stack-config", w, f"{key} = {value} points into the {other} region's roots"))
+    if len(cfg) == 2:
+        a, b = cfg["us"].get("Residency", {}), cfg["eu"].get("Residency", {})
+        if a.get("Regions") != b.get("Regions"):
+            f.append(Finding("stack-config", "stack-config", "the two stacks carry different region tables: a region would be defined differently on each side"))
+        if a.get("Objectives") != b.get("Objectives"):
+            f.append(Finding("stack-config", "stack-config", "the two stacks state different recovery objectives"))
+    return f
+
+
+SUBPROCESSOR_HOSTS = {   # a host literal in the source -> the word the sub-processor list must contain
+    "graph.microsoft.com": "Microsoft 365", "login.microsoftonline.com": "Microsoft 365", "api.github.com": "GitHub", "slack.com": "Slack",
+    "api.atlassian.com": "Jira", "auth.atlassian.com": "Jira", "api.sendgrid.com": "SendGrid", "api.anthropic.com": "AI features",
+}
+HOST_IGNORED = re.compile(r"(^|\.)(example\.com|example\.org|invalid|localhost|atlassian\.net|docs\.github\.com|ghe\.example\.com)$")
+
+
+def subprocessor_rows(doc: str) -> tuple[list[list[str]], list[Finding]]:
+    f: list[Finding] = []
+    m = re.search(r"^## 5\. Sub-processors\s*$(.*?)^## ", doc, re.M | re.S)
+    if not m:
+        return [], [Finding("subprocessors", "docs/RESIDENCY.md", "section '5. Sub-processors' is missing")]
+    rows = []
+    for line in m.group(1).splitlines():
+        if line.startswith("|") and not re.match(r"^\|\s*-", line) and not line.startswith("| Sub-processor"):
+            rows.append([c.strip() for c in line.strip().strip("|").split("|")])
+    for r in rows:
+        if len(r) != 5 or any(not c for c in r):
+            f.append(Finding("subprocessors", "docs/RESIDENCY.md", f"a row needs name, purpose, data, EU stack and notes, all filled: {r[0][:40] if r else '?'}"))
+    return [r for r in rows if len(r) == 5], f
+
+
+def subprocessor_findings(root: Path, repo: Path, blocks: list[Block]) -> list[Finding]:
+    f: list[Finding] = []
+    docp = repo / "docs" / "RESIDENCY.md"
+    if not docp.exists():
+        return [Finding("subprocessors", "docs/RESIDENCY.md", "the residency document is missing")]
+    doc = docp.read_text(encoding="utf-8")
+    rows, bad = subprocessor_rows(doc)
+    f += bad
+    text = "\n".join(" | ".join(r) for r in rows).lower()
+    by_name = {r[0].lower(): r for r in rows}
+    aws = next((r for k, r in by_name.items() if k.startswith("amazon web services")), None)
+    eu_main = (root / "envs" / "eu" / "main.tf")
+    eu_region = re.search(r'variable\s+"aws_region"\s*\{[^}]*default\s*=\s*"([^"]+)"', eu_main.read_text(encoding="utf-8")) if eu_main.exists() else None
+    if aws is None:
+        f.append(Finding("subprocessors", "docs/RESIDENCY.md", "the hosting provider (Amazon Web Services) is not on the list"))
+    elif eu_region and eu_region.group(1) not in aws[3]:
+        f.append(Finding("subprocessors", "docs/RESIDENCY.md", f"the hosting row does not name the EU stack's region {eu_region.group(1)} (infra/envs/eu)"))
+    cdn_row = next((r for k, r in by_name.items() if "cdn" in k), None)
+    mod_enable = re.search(r'enable_cdn\s*=\s*(true|false)', eu_main.read_text(encoding="utf-8")) if eu_main.exists() else None
+    if cdn_row is not None and mod_enable and mod_enable.group(1) == "false" and "off" not in cdn_row[3].lower():
+        f.append(Finding("subprocessors", "docs/RESIDENCY.md", "the EU stack has the CDN off but the list does not say so"))
+    if cdn_row is not None and mod_enable and mod_enable.group(1) == "true" and "off by default" in cdn_row[3].lower():
+        f.append(Finding("subprocessors", "docs/RESIDENCY.md", "the EU stack has the CDN on but the list says it is off"))
+    # every row that says the EU path is not settled must point at an open question that exists
+    q = repo / "docs" / "QUESTIONS.md"
+    qtext = q.read_text(encoding="utf-8") if q.exists() else ""
+    for r in rows:
+        for qid in re.findall(r"\bQ-204[a-z]\b", " ".join(r)):
+            if f"### {qid}" not in qtext:
+                f.append(Finding("subprocessors", "docs/RESIDENCY.md", f"{r[0]} cites {qid}, which docs/QUESTIONS.md does not contain"))
+        if re.search(r"not eu-resident|open\b", r[3] + " " + r[4], re.I) and not re.search(r"\bQ-204[a-z]\b", r[3] + " " + r[4]):
+            f.append(Finding("subprocessors", "docs/RESIDENCY.md", f"{r[0]} is marked open or not EU-resident without a question id"))
+    # every outbound host the code names belongs to a listed sub-processor (or is a customer-directed connector, which the list names too)
+    src = repo / "src"
+    hosts: dict[str, str] = {}
+    if src.is_dir():
+        for p in src.rglob("*.cs"):
+            if any(part in ("bin", "obj") for part in p.parts):
+                continue
+            for h in re.findall(r"https://([A-Za-z0-9.-]+\.[a-z]{2,})", p.read_text(encoding="utf-8", errors="ignore")):
+                hosts.setdefault(h.lower(), str(p.relative_to(repo)))
+    for h, where in sorted(hosts.items()):
+        if HOST_IGNORED.search(h):
+            continue
+        word = SUBPROCESSOR_HOSTS.get(h)
+        if word is None:
+            f.append(Finding("subprocessors", where, f"the code calls {h}, which is not mapped to a sub-processor: add it to docs/RESIDENCY.md section 5 and to SUBPROCESSOR_HOSTS"))
+        elif word.lower() not in text:
+            f.append(Finding("subprocessors", where, f"the code calls {h} but the sub-processor list has no '{word}'"))
+    return f
 
 
 def main(argv: list[str]) -> int:
     root = Path(argv[1]) if len(argv) > 1 else Path(__file__).resolve().parent.parent / "infra"
-    findings = audit(root)
+    findings = audit(root, root.parent)
     for f in findings:
         print(f)
     files = len(list(root.rglob("*.tf")))
@@ -286,7 +518,10 @@ def main(argv: list[str]) -> int:
         print(f"{len(findings)} finding(s) in {files} file(s)")
         return 1
     print(f"infra audit clean: {files} .tf file(s), zones {', '.join(ZONES)} (offline lint and residency rules; not terraform validate)")
-    return 0
+    # the online-migration half of the story: the upgrade scripts are additive and chain in order (docs/BLUE_GREEN.md)
+    sys.path.insert(0, str(Path(__file__).resolve().parent))
+    import upgrade_audit
+    return upgrade_audit.main(["upgrade_audit.py"])
 
 
 if __name__ == "__main__":

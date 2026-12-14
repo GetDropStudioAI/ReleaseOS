@@ -2970,3 +2970,12 @@ Not done: a restore from a backup older than a deletion resurrects the tenant's 
 - **The Postgres track** (parity, RLS, migration rehearsal): see the pull request description for what was run in this session.
 - **The e2e host cannot run the screen against a real offboarding** (its only tenant is the default one, which can never be offboarded): the spec answers `/api/v1/offboarding` with a stateful fake; the real behaviour is `OffboardingTests` and `OffboardingApiTests`.
 <!-- <<< REOS-205 <<< -->
+
+## Q-s13-merge-3: Sprint 13, third merge (REOS-205 and the review machines)
+
+**Built to the following; say if any is wrong.**
+- Merged the finished review branches first (docs/reviews/REOS-9, 90, 157, 158, 159, 160, 198, 201, 204, 211, 169, 170, 171 and their small fixes), then REOS-205 (upgrade 036, 143 tables, 576 triggers, 120 indexes, oracle 1842 cases). No second schema merge happened, so the generated files and migrations are the ones REOS-205 produced, chained after 035.
+- The review machines' findings are in `docs/reviews/`; each file lists what was verified, what was changed and what is not done. Nothing there moves a story to Done: sign-off is still yours.
+- Sixteen review machines (REOS-172, 173, 189, 190, 191, 192, 199, 200, 202, 203, 206, 215, 216, 217, 218, 219) were refused a start by the session limit and have not run.
+- Windows CI failures reported by two machines (disaster-recovery drill timeouts, also on main) are open: not yet investigated.
+- Regression for 2bb8c83: full 26-step run green (build 0 warnings, all test projects, oracle, upgrades, seed, start, workflows, web build, six browser shards); Postgres track green.

@@ -1,8 +1,8 @@
 # SQLite to Postgres migration report
 
-Source `big.db` into schema `mig_2785_8`
+Source `big.db` into schema `mig_2487_8`
 
-**Result: zero differences.** 22147 rows in 138 tables; 458 of 458 foreign keys validated; 542 triggers; 328 indexes; 5 audit chain(s) verified on both engines.
+**Result: zero differences.** 22147 rows in 143 tables; 466 of 466 foreign keys validated; 576 triggers; 340 indexes; 5 audit chain(s) verified on both engines.
 
 | Table | Source rows | Target rows | Source digest | Target digest | Equal |
 |---|---:|---:|---|---|---|
@@ -19,8 +19,8 @@ Source `big.db` into schema `mig_2785_8`
 | Approvals | 0 | 0 | `0000000000000000` | `0000000000000000` | yes |
 | Attachments | 0 | 0 | `0000000000000000` | `0000000000000000` | yes |
 | AuditChainHeads | 2 | 2 | `69788c33a6efefd1` | `69788c33a6efefd1` | yes |
-| AuditEvents | 20476 | 20476 | `fd60ca24d9a5482d` | `fd60ca24d9a5482d` | yes |
-| Baselines | 40 | 40 | `0f350c3b28fab8b6` | `0f350c3b28fab8b6` | yes |
+| AuditEvents | 20476 | 20476 | `605bd245cac71421` | `605bd245cac71421` | yes |
+| Baselines | 40 | 40 | `59db476f397d636e` | `59db476f397d636e` | yes |
 | BillingEvents | 0 | 0 | `0000000000000000` | `0000000000000000` | yes |
 | BillingInvoices | 0 | 0 | `0000000000000000` | `0000000000000000` | yes |
 | Blockers | 9 | 9 | `16039b5c04fb4650` | `16039b5c04fb4650` | yes |
@@ -87,9 +87,10 @@ Source `big.db` into schema `mig_2785_8`
 | MilestoneDependencies | 0 | 0 | `0000000000000000` | `0000000000000000` | yes |
 | NotificationPreferences | 0 | 0 | `0000000000000000` | `0000000000000000` | yes |
 | Notifications | 0 | 0 | `0000000000000000` | `0000000000000000` | yes |
+| OffboardingChecklistItems | 0 | 0 | `0000000000000000` | `0000000000000000` | yes |
 | ParsePreviews | 0 | 0 | `0000000000000000` | `0000000000000000` | yes |
-| PirActions | 6 | 6 | `bd99764604e736d8` | `bd99764604e736d8` | yes |
-| PostImplementationReviews | 8 | 8 | `ff50865cc79acfe8` | `ff50865cc79acfe8` | yes |
+| PirActions | 6 | 6 | `7d2b9b7fb1cbd269` | `7d2b9b7fb1cbd269` | yes |
+| PostImplementationReviews | 8 | 8 | `e85ff2ebf77e008e` | `e85ff2ebf77e008e` | yes |
 | ReleaseClientDates | 18 | 18 | `8b262918182dac98` | `8b262918182dac98` | yes |
 | ReleaseTrains | 42 | 42 | `20cde0aa219dc796` | `20cde0aa219dc796` | yes |
 | ReleaseTypes | 12 | 12 | `a5d0c57807bb9db8` | `a5d0c57807bb9db8` | yes |
@@ -125,12 +126,16 @@ Source `big.db` into schema `mig_2785_8`
 | TemplateSteps | 0 | 0 | `0000000000000000` | `0000000000000000` | yes |
 | TemplateTasks | 0 | 0 | `0000000000000000` | `0000000000000000` | yes |
 | TenantAddOns | 0 | 0 | `0000000000000000` | `0000000000000000` | yes |
+| TenantDeletionCertificates | 0 | 0 | `0000000000000000` | `0000000000000000` | yes |
+| TenantExports | 0 | 0 | `0000000000000000` | `0000000000000000` | yes |
 | TenantGroupRoleMappings | 0 | 0 | `0000000000000000` | `0000000000000000` | yes |
 | TenantIdentityProviders | 0 | 0 | `0000000000000000` | `0000000000000000` | yes |
 | TenantIdpCertificates | 0 | 0 | `0000000000000000` | `0000000000000000` | yes |
 | TenantKeys | 0 | 0 | `0000000000000000` | `0000000000000000` | yes |
+| TenantLegalHolds | 0 | 0 | `0000000000000000` | `0000000000000000` | yes |
+| TenantOffboardings | 0 | 0 | `0000000000000000` | `0000000000000000` | yes |
 | TenantSubscriptions | 0 | 0 | `0000000000000000` | `0000000000000000` | yes |
-| Tenants | 1 | 1 | `f06ef06b421dc499` | `f06ef06b421dc499` | yes |
+| Tenants | 1 | 1 | `ca70c28a8ef0a931` | `ca70c28a8ef0a931` | yes |
 | ThresholdBreaches | 5 | 5 | `ebb2fa339e91908d` | `ebb2fa339e91908d` | yes |
 | TrainEnvironments | 0 | 0 | `0000000000000000` | `0000000000000000` | yes |
 | TrainMilestones | 0 | 0 | `0000000000000000` | `0000000000000000` | yes |
@@ -143,7 +148,7 @@ Source `big.db` into schema `mig_2785_8`
 | WebhookSubscriptions | 0 | 0 | `0000000000000000` | `0000000000000000` | yes |
 | WorkspaceMembers | 15 | 15 | `da4f88061af4402d` | `da4f88061af4402d` | yes |
 | WorkspaceModules | 0 | 0 | `0000000000000000` | `0000000000000000` | yes |
-| Workspaces | 5 | 5 | `8856c4246d86f914` | `8856c4246d86f914` | yes |
+| Workspaces | 5 | 5 | `f6b35d121dbef72e` | `f6b35d121dbef72e` | yes |
 
 | Audit chain | Sealed rows | SQLite | Postgres |
 |---|---:|---|---|

@@ -2926,3 +2926,37 @@ Built to: once per tenant for ever, a self-service plan only (not Enterprise), `
 - **The AI allowance included with the AI add-on** is the existing allowance (`Ai:Allowance:*`); it is not tied to the plan or the number of builders.
 - **The Postgres claim of the maintenance worker and the webhook** (they use the same services on SQLite; the schema, the triggers, the RLS and the migration rehearsal were run against a local PostgreSQL 16).
 <!-- <<< REOS-203 <<< -->
+<!-- >>> REOS-205 (tenant export, deletion and offboarding, upgrade 036): one block >>> -->
+## Q-205: Tenant export, deletion and offboarding (REOS-205, Sprint 13, upgrade 036)
+
+**Built to the following; say if wrong.** Design and operation: `docs/OFFBOARDING.md`. The retention periods and the backup window are product decisions; each is a named key with a provisional default.
+
+### Q-205a: the retention periods and the backup window are provisional
+Built to: **30 days** between the recorded deletion request and the earliest deletion (`Offboarding:RetentionDays`, a cooling-off period the customer can cancel in); backups made before a deletion age out within **35 days** (`Offboarding:BackupWindowDays`: the nightly backups are kept 30 days by D3, so 35 is that plus a margin; the start refuses anything below 30); a finished export can be downloaded **30 days** (`Offboarding:ExportDownloadDays`); the tenant's audit rows are kept **7 years** after the deletion (`Retention:AuditYears`, decision 8 of the open items: "7 years where required"). The story says 7 years "where required": this build keeps them for every tenant, because nothing records which tenants are regulated. Decide the numbers a customer is promised, and whether the 7 years applies to every tenant or only to some (that needs a flag on the tenant, which needs an upgrade).
+
+### Q-205b: what a deletion keeps, and why billing records are not among it
+Built to: a deletion removes every row of the tenant from every table except the audit log (`AuditEvents`, `AuditChainHeads`), the tenant's own row (kept, suspended, so the record has an owner) and the five offboarding tables (the proof). The tenant's **billing mirror** (subscriptions, add-ons, invoices, provider events) is deleted with the rest: it is a local mirror of the provider's records, and the provider keeps the invoices for tax. If the owner needs the local mirror kept, the cost is that those tables reference people and workspaces by foreign key, so they would have to lose those keys first (an upgrade). Also deleted: the tenant's secret keys (`TenantKeys`), which is the crypto-shredding of its stored secrets.
+
+### Q-205c: the rules are suspended inside the deletion transaction
+Built to: SQLite has 25 "keep the record" triggers that refuse exactly what a deletion does (audit, baselines, decisions, billing, keys). The purge drops every trigger, deletes, and re-creates every trigger in the original order **inside one transaction** (SQLite DDL is transactional, so another connection never sees the rules missing and a failure restores them), then asserts no foreign key dangles. A test asserts the trigger set and order are identical afterwards. The alternative (changing 25 triggers to accept a "deletion in progress" row) touches every immutable table and is a larger schema change. The offboarding row's own triggers (retention period, legal hold) are live when the deletion is recorded in the same transaction, so a deletion that violates them rolls the purge back. Postgres: the same purge needs `session_replication_role` or a rule-owner role; not built (the Postgres provider is partial, Q-204h).
+
+### Q-205d: the operator is an administrator of the default tenant
+Built to: there is no operator role or tool (Q-204d). Legal holds are placed and released by an RTE or Release Manager **of the default tenant**, over `/api/v1/operator/tenants/{id}/legal-holds`, so a tenant that is leaving can never release a hold on itself. On a self-hosted install (one tenant, the default) the owner is the operator and no tenant can be offboarded anyway. A real support console, a second-person approval for placing or releasing a hold, and a notification to the tenant that a hold applies are not built.
+
+### Q-205e: the export is a ZIP of JSON Lines, and what it does not carry
+Built to: one `.jsonl` file per table (rows in rowid order), the evidence files, the generated evidence packs, `manifest.json` and `SHA256SUMS`. Excluded with the reason in the manifest: token and key hashes, wrapped keys, session state, queue internals. It is the whole tenant, not a per-workspace export. The import check re-loads it into a clean instance of **this** schema version; importing into a different version, or into a Postgres instance, is not built, and there is no "import into production" feature (the check instance is in memory and thrown away). A very large tenant is streamed table by table but the ZIP is written to local disk and hashed after it is closed; no resumable or chunked export, and no size limit.
+
+### Q-205f: the deletion job's queue
+Built to: the deletion job belongs to the default tenant (host-wide work, so the purge does not delete its own job row) and is queued at the request for `DeleteNotBefore`; the hourly maintenance queues it again while a request is due, so a missed slot or a hold that was released is picked up within the hour. The export job belongs to the exporting tenant (it counts against that tenant's concurrency, `Jobs:PerTenantMax`). Alerts are filed host-wide (the operator sees them). `Jobs:Worker` starts when `Offboarding:Enabled` is on.
+
+### Q-205g: restoring a backup can bring a deleted tenant back
+Not done: a restore from a backup older than a deletion resurrects the tenant's rows. The offboarding rows survive only if the restored database is newer than the deletion. The runbook (section 19) says to re-run the deletion after such a restore; there is no automatic re-application (a deletion ledger outside the database that a restore consults). This is the real weakness of "backups age out": until they do, a restore undoes the deletion. Decide whether a ledger is required.
+
+### Q-205h: not done, not pretended
+- **No second-person approval** of a deletion request (the requester is one administrator; the cooling-off period and the cancel are the safety).
+- **No notification** to the other administrators of the tenant when a deletion is requested or a hold placed (the audit rows exist; the notifier is not wired).
+- **Suspension at the deletion, not at the request:** the tenant's people can sign in and use the product during the cooling-off period (they need to download the export). Read-only mode during the wait is not built.
+- **Sub-processors:** data already sent to Jira, ServiceNow, GitHub, Slack, Microsoft 365, an email relay or an AI provider is not recalled; the checklist asks a person to confirm the integrations are disconnected, and nothing contacts those systems.
+- **The Postgres track** (parity, RLS, migration rehearsal): see the pull request description for what was run in this session.
+- **The e2e host cannot run the screen against a real offboarding** (its only tenant is the default one, which can never be offboarded): the spec answers `/api/v1/offboarding` with a stateful fake; the real behaviour is `OffboardingTests` and `OffboardingApiTests`.
+<!-- <<< REOS-205 <<< -->

@@ -216,6 +216,11 @@ public static class FieldLimits
         [typeof(SubscribeRequest)] = new() { ["PlanKey"] = 40, ["Interval"] = 20 },
         [typeof(ChangePlanRequest)] = new() { ["PlanKey"] = 40 },
         [typeof(BuyCreditPackRequest)] = new() { ["PackKey"] = 40, ["WorkspaceId"] = 64 },
+        [typeof(OpenOffboardingRequest)] = new() { ["Reason"] = 500 },   // REOS-205: matches the column's CHECK
+        [typeof(StepRequest)] = new() { ["Note"] = 500 },
+        [typeof(DeletionRequest)] = new() { ["Confirmation"] = 100 },   // the organisation's short name (at most 40)
+        [typeof(HoldRequest)] = new() { ["Scope"] = 10, ["Reference"] = 200, ["Reason"] = 500 },
+        [typeof(ReleaseHoldRequest)] = new() { ["Note"] = 500 },
         [typeof(SlackEndpoints.ConnectBody)] = new() { ["BotToken"] = 300, ["SigningSecret"] = 128 },   // REOS-173: the bound SlackConnectionService.ConnectAsync checks
         [typeof(SlackEndpoints.ChannelsBody)] = new() { ["AnnouncementChannelId"] = 32, ["AnnouncementChannelName"] = 101, ["StatusChannelId"] = 32, ["StatusChannelName"] = 101 },
         [typeof(SlackEndpoints.LinkBody)] = new() { ["SlackUserId"] = 32, ["UserId"] = Id },

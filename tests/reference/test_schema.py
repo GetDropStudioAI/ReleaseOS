@@ -2692,6 +2692,7 @@ check(d36, CERT, True, "a certificate for the deleted offboarding", ('k1', 'o1',
 check(d36, CERT, False, "a second certificate for the same offboarding", ('k2', 'o1', '2026-11-19T14:00:00Z', RS, 'x1', H36, H36, '2026-11-19T14:05:00Z', 'acme'), expect="UNIQUE")
 check(d36, CERT, False, "a certificate for an offboarding that was never deleted", ('k2', 'o3', '2026-11-19T14:00:00Z', RS, 'x1', H36, H36, '2026-11-19T14:05:00Z', 'acme'), expect="only for a deleted offboarding")
 check(d36, CERT, False, "a certificate stamped with another tenant", ('k2', 'o1', '2026-11-19T14:00:00Z', RS, 'x1', H36, H36, '2026-11-19T14:05:00Z', 'globex'), expect="only for a deleted offboarding")
+check(d36, CERT, False, "a certificate of a tenant that does not exist", ('k2', 'o1', '2026-11-19T14:00:00Z', RS, 'x1', H36, H36, '2026-11-19T14:05:00Z', 'initech'), expect="existing tenant")
 check(d36, CERT, False, "a certificate whose summary is not JSON", ('k2', 'o1', '2026-11-19T14:00:00Z', 'not json', 'x1', H36, H36, '2026-11-19T14:05:00Z', 'acme'), expect="CHECK")
 check(d36, CERT, False, "a certificate whose content hash is not a SHA-256", ('k2', 'o1', '2026-11-19T14:00:00Z', RS, 'x1', H36, 'zz', '2026-11-19T14:05:00Z', 'acme'), expect="CHECK")
 check(d36, "UPDATE TenantDeletionCertificates SET RowsPurged=1 WHERE Id='k1'", False, "a certificate edited", expect="never changes")

@@ -1832,6 +1832,7 @@ INSERT INTO TemplateTasks(Id,TemplateId,TemplateGateId,TaskDescription,SequenceO
         const string Cert = "INSERT INTO TenantDeletionCertificates(Id,OffboardingId,TenantSlug,TenantName,Region,DeletionRequestedAt,DeletionRequestedByUserId,DeleteNotBefore,DeletedAt,TablesPurged,RowsPurged,FilesPurged,RowsRetained,RetainedSummary,BackupsExpireAt,AuditRetainUntil,ContentSha256,IssuedAt,TenantId) "
             + "VALUES(?,?,'acme','Acme','eu','2026-10-20T14:00:00Z','u1','2026-11-19T14:00:00Z','2026-11-19T14:00:00Z',120,4821,12,310,'[]','2026-12-30T00:00:00Z','2033-11-19T00:00:00Z',?,?,?)";
         Check(db, Cert, true, "a certificate for the deleted offboarding", ["k1", "o1", h, "2026-11-19T14:05:00Z", "acme"]);
+        Check(db, Cert, false, "a certificate of a tenant that does not exist", ["k2", "o1", h, "2026-11-19T14:05:00Z", "initech"], "existing tenant");
         Check(db, Cert, false, "a second certificate for the same offboarding", ["k2", "o1", h, "2026-11-19T14:05:00Z", "acme"], "UNIQUE");
         Check(db, Cert, false, "a certificate stamped with another tenant", ["k2", "o1", h, "2026-11-19T14:05:00Z", "globex"], "only for a deleted offboarding");
         Check(db, Cert, false, "a certificate dated before the retention period ended", ["k2", "o1", h, "2026-11-19T13:59:59Z", "acme"], "before the retention period ended");

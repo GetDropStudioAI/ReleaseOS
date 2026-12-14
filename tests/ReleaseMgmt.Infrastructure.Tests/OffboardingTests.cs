@@ -116,7 +116,7 @@ public sealed class OffboardingTests(TriggerSuiteFixture fx) : IClassFixture<Tri
         Assert.True(req.IsOk, Fail(req));
         await r.DrainAsync();
         var sum = await r.As("acme", s => s.GetAsync());
-        var ex = sum.Exports.Single(e => e.Id == req.Value.Id);
+        var ex = sum.Exports.Single(e => e.Id == req.Value!.Id);
         if (ex.Status != "Done") Assert.Fail($"export is {ex.Status}: {ex.Error}; jobs: {r.Text("SELECT group_concat(Type || ':' || Status || ':' || COALESCE(LastError,''), ' | ') FROM Jobs")}");
         return ex;
     }
@@ -197,14 +197,14 @@ public sealed class OffboardingTests(TriggerSuiteFixture fx) : IClassFixture<Tri
         File.WriteAllText(r.AttachmentFile, "altered");
         var req = await r.As("acme", s => s.RequestExportAsync(Ua)); Assert.True(req.IsOk, Fail(req));
         await r.DrainAsync();
-        var failed = (await r.As("acme", s => s.GetAsync())).Exports.Single(x => x.Id == req.Value.Id);
+        var failed = (await r.As("acme", s => s.GetAsync())).Exports.Single(x => x.Id == req.Value!.Id);
         Assert.Equal("Failed", failed.Status); Assert.Contains("no longer matches", failed.Error); Assert.Null(failed.VerifiedAt);
         Assert.True(r.Count("SELECT count(*) FROM SyncAlerts WHERE Kind='ExportFailed' AND ResolvedAt IS NULL") >= 1);
-        Assert.False(File.Exists(System.IO.Path.Combine(r.Svc.ExportFolder("acme"), req.Value.Id + ".zip")));
+        Assert.False(File.Exists(System.IO.Path.Combine(r.Svc.ExportFolder("acme"), req.Value!.Id + ".zip")));
         // and a missing one
         File.Delete(r.AttachmentFile);
         var req2 = await r.As("acme", s => s.RequestExportAsync(Ua)); await r.DrainAsync();
-        Assert.Contains("is missing", (await r.As("acme", s => s.GetAsync())).Exports.Single(x => x.Id == req2.Value.Id).Error);
+        Assert.Contains("is missing", (await r.As("acme", s => s.GetAsync())).Exports.Single(x => x.Id == req2.Value!.Id).Error);
     }
 
     [Fact]
@@ -214,14 +214,14 @@ public sealed class OffboardingTests(TriggerSuiteFixture fx) : IClassFixture<Tri
         var first = await r.As("acme", s => s.RequestExportAsync(Ua)); Assert.True(first.IsOk);
         Assert.Equal(OffboardingGuards.Export, One(await r.As("acme", s => s.RequestExportAsync(Ua))).Guard);
         await r.DrainAsync();
-        var dl = await r.As("acme", s => s.OpenDownloadAsync(first.Value.Id, Ua)); Assert.True(dl.IsOk, Fail(dl));
-        Assert.True(File.Exists(dl.Value.Path)); Assert.Equal(1, r.Count("SELECT count(*) FROM AuditEvents WHERE EntityType='TenantExport' AND Action='Download'"));
-        Assert.Equal(ResultKind.NotFound, (await r.As("globex", s => s.OpenDownloadAsync(first.Value.Id, new("ug")))).Kind);   // another tenant's export does not exist for Globex
+        var dl = await r.As("acme", s => s.OpenDownloadAsync(first.Value!.Id, Ua)); Assert.True(dl.IsOk, Fail(dl));
+        Assert.True(File.Exists(dl.Value!.Path)); Assert.Equal(1, r.Count("SELECT count(*) FROM AuditEvents WHERE EntityType='TenantExport' AND Action='Download'"));
+        Assert.Equal(ResultKind.NotFound, (await r.As("globex", s => s.OpenDownloadAsync(first.Value!.Id, new("ug")))).Kind);   // another tenant's export does not exist for Globex
         r.At("2027-01-20T10:00:00Z");                                                                                          // past the 30-day download window
         var m = await r.Svc.RunMaintenanceAsync(default);
-        Assert.Equal(1, m.ExportsExpired); Assert.False(File.Exists(dl.Value.Path));
+        Assert.Equal(1, m.ExportsExpired); Assert.False(File.Exists(dl.Value!.Path));
         var after = (await r.As("acme", s => s.GetAsync())).Exports.Single(); Assert.Equal("Expired", after.Status); Assert.False(after.Downloadable); Assert.NotNull(after.VerifiedAt);   // the record and its proof stay
-        Assert.Equal(OffboardingGuards.NotDownloadable, One(await r.As("acme", s => s.OpenDownloadAsync(first.Value.Id, Ua))).Guard);
+        Assert.Equal(OffboardingGuards.NotDownloadable, One(await r.As("acme", s => s.OpenDownloadAsync(first.Value!.Id, Ua))).Guard);
     }
 
     // ---- guards ------------------------------------------------------------------------------------------------------------------------------
@@ -263,11 +263,11 @@ public sealed class OffboardingTests(TriggerSuiteFixture fx) : IClassFixture<Tri
         var stale = await r.As("acme", s => s.RequestDeletionAsync("acme", true, Ua, 99)); Assert.Equal(ResultKind.Conflict, stale.Kind);            // If-Match
         var ok = await r.As("acme", s => s.RequestDeletionAsync("ACME", true, Ua, null));                                                             // waived: the requester chose to go without an export
         Assert.True(ok.IsOk, Fail(ok));
-        var cur = ok.Value.Current!; Assert.Equal("DeletionRequested", cur.Status); Assert.True(cur.ExportWaived); Assert.Equal("2027-01-13T10:00:00Z", cur.DeleteNotBefore);
+        var cur = ok.Value!.Current!; Assert.Equal("DeletionRequested", cur.Status); Assert.True(cur.ExportWaived); Assert.Equal("2027-01-13T10:00:00Z", cur.DeleteNotBefore);
         Assert.Equal(OffboardingGuards.NotOpen, One(await r.As("acme", s => s.RequestDeletionAsync("acme", true, Ua, null))).Guard);                 // not twice
         Assert.True(r.Count("SELECT count(*) FROM AuditEvents WHERE EntityType='TenantOffboarding' AND Action='RequestDeletion' AND ActorUserId='ua' AND TenantId='acme'") == 1);
         Assert.Equal(1, r.Count("SELECT count(*) FROM Jobs WHERE Type='tenant.delete' AND TenantId='default' AND Status='Queued' AND RunAt > ?", T0));  // queued for the earliest date, owned by the host
-        var cancel = await r.As("acme", s => s.CancelAsync(Ua, null)); Assert.True(cancel.IsOk); Assert.Equal("Canceled", cancel.Value.Current!.Status);
+        var cancel = await r.As("acme", s => s.CancelAsync(Ua, null)); Assert.True(cancel.IsOk); Assert.Equal("Canceled", cancel.Value!.Current!.Status);
     }
 
     // ---- the deletion ------------------------------------------------------------------------------------------------------------------------
@@ -278,8 +278,8 @@ public sealed class OffboardingTests(TriggerSuiteFixture fx) : IClassFixture<Tri
         Assert.True((await r.As("acme", s => s.OpenAsync(null, Ua))).IsOk);
         await ExportAsync(r); await WorkChecklistAsync(r);
         var req = await r.As("acme", s => s.RequestDeletionAsync("acme", false, Ua, null)); Assert.True(req.IsOk, Fail(req));
-        Assert.False(req.Value.Current!.ExportWaived);
-        return (r, req.Value.Current.Id);
+        Assert.False(req.Value!.Current!.ExportWaived);
+        return (r, req.Value!.Current.Id);
     }
 
     [Fact]
@@ -321,9 +321,9 @@ public sealed class OffboardingTests(TriggerSuiteFixture fx) : IClassFixture<Tri
         Assert.Equal(1, r.Count("SELECT count(*) FROM Teams WHERE TenantId='acme'")); Assert.Equal("DeletionRequested", r.Text("SELECT Status FROM TenantOffboardings WHERE Id=?", id));
         var ex = Assert.Throws<SqliteException>(() => r.Sql("UPDATE TenantOffboardings SET Status='Deleted', DeletedAt=?, BackupsExpireAt='2027-02-20T00:00:00Z', AuditRetainUntil='2034-01-13T00:00:00Z' WHERE Id=?", "2027-01-13T10:00:00Z", id));
         Assert.Contains("legal hold applies", ex.Message);                                                // and the database refuses it under a hold
-        var stale = await r.As("default", s => s.ReleaseHoldAsync("acme", hold.Value.Id, null, Op, 9)); Assert.Equal(ResultKind.Conflict, stale.Kind);
-        Assert.True((await r.As("default", s => s.ReleaseHoldAsync("acme", hold.Value.Id, "Matter closed", Op, 1))).IsOk);
-        Assert.Equal(OffboardingGuards.Hold, One(await r.As("default", s => s.ReleaseHoldAsync("acme", hold.Value.Id, null, Op, null))).Guard);   // already released
+        var stale = await r.As("default", s => s.ReleaseHoldAsync("acme", hold.Value!.Id, null, Op, 9)); Assert.Equal(ResultKind.Conflict, stale.Kind);
+        Assert.True((await r.As("default", s => s.ReleaseHoldAsync("acme", hold.Value!.Id, "Matter closed", Op, 1))).IsOk);
+        Assert.Equal(OffboardingGuards.Hold, One(await r.As("default", s => s.ReleaseHoldAsync("acme", hold.Value!.Id, null, Op, null))).Guard);   // already released
         var done = await r.Svc.ExecuteDeletionAsync(id, default); Assert.True(done.Result == "Deleted", done.Message);                   // the hold is gone and the date has passed
     }
 
@@ -387,7 +387,7 @@ public sealed class OffboardingTests(TriggerSuiteFixture fx) : IClassFixture<Tri
         audit = r.Count("SELECT count(*) FROM AuditEvents WHERE TenantId='acme'");                         // (placing the hold is itself audited)
         Assert.Equal(0, (await r.Svc.RunMaintenanceAsync(default)).AuditPurged);                           // seven years, but under a hold: kept
         Assert.Equal(audit, r.Count("SELECT count(*) FROM AuditEvents WHERE TenantId='acme'"));
-        Assert.True((await r.As("default", s => s.ReleaseHoldAsync("acme", hold.Value.Id, null, Op, null))).IsOk);
+        Assert.True((await r.As("default", s => s.ReleaseHoldAsync("acme", hold.Value!.Id, null, Op, null))).IsOk);
         Assert.Equal(1, (await r.Svc.RunMaintenanceAsync(default)).AuditPurged);
         Assert.Equal(0, r.Count("SELECT count(*) FROM AuditEvents WHERE TenantId='acme'")); Assert.Equal(0, r.Count("SELECT count(*) FROM AuditChainHeads WHERE ChainId='wa'"));
         Assert.NotNull(r.Text("SELECT AuditPurgedAt FROM TenantOffboardings WHERE Id=?", id));

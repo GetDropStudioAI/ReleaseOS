@@ -53,7 +53,7 @@ tests/reference/   Python oracle tests; must keep passing against db/schema.sql
 ```bash
 dotnet build
 dotnet test
-python3 tests/reference/test_schema.py          # 1841 cases, must stay green
+python3 tests/reference/test_schema.py          # 1842 cases, must stay green
 python3 tests/tools/test_workflows.py           # after editing .github/workflows: an invalid workflow never runs, so CI cannot report it
 python3 tools/infra_audit.py && python3 tests/tools/test_infra.py   # REOS-204: offline lint + residency rules over infra/ (not terraform validate; nothing is ever applied)
 python3 tests/reference/seed_and_query.py       # seeds history through the triggers, runs all 24 metrics and the executive cases

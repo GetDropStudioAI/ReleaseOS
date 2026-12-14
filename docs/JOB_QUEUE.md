@@ -39,6 +39,10 @@ The stated fairness bound (tested in `JobQueueTests.A_flood_from_one_tenant_does
 
 A bad value stops the start naming the key.
 
+## Offboarding jobs (REOS-205)
+
+`tenant.export` (one per export, a job of the exporting tenant, key `tenant-export:<id>`), `tenant.delete` (owned by the default tenant, queued at the recorded request for the earliest date, key `tenant-delete:<id>`, and hourly while due) and `offboarding.maintenance` (hourly, default tenant). They always run on the queue (new with it); the worker starts when `Offboarding:Enabled` is on. `docs/OFFBOARDING.md`.
+
 ## Operating it
 
 Integrations > **Background jobs** (RTE and Release Manager): queue depth by state, the oldest wait, every job with its state in words and its last problem, and **Requeue** / **Discard** behind a confirmation. Endpoints: `GET /api/v1/jobs/summary`, `GET /api/v1/jobs`, `POST /api/v1/jobs/{id}:requeue|:discard` (If-Match = the job's `Version`); a job of another tenant answers 404. A dead letter's alert is `SyncEngine/Stalled` (or `Export/ExportFailed`, `Notifications/DeliveryFailed` for those types) keyed `job:<id>`.

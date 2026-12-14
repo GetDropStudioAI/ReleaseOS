@@ -322,8 +322,9 @@ public sealed class ServiceNowWritebackService(IDbContextFactory<ReleaseDbContex
     {
         await using var db = await _dbf.CreateDbContextAsync(ct);
         var settings = await db.Set<ServiceNowWritebackSettings>().AsNoTracking().SingleOrDefaultAsync(ct);
-        var url = (await db.Set<ConnectorState>().AsNoTracking().SingleOrDefaultAsync(s => s.SourceSystem == "ServiceNow", ct))?.BaseUrl ?? "";
-        return (settings, url);
+        var cs = await db.Set<ConnectorState>().AsNoTracking().SingleOrDefaultAsync(s => s.SourceSystem == "ServiceNow", ct);
+        if (cs is { IsEnabled: false }) return (null, "");   // the connector itself is switched off (Integrations): nothing is read either
+        return (settings, cs?.BaseUrl ?? "");
     }
 
     public async Task<ServiceNowApplyResult> ApplyDueAsync(CancellationToken ct = default)
@@ -339,7 +340,9 @@ public sealed class ServiceNowWritebackService(IDbContextFactory<ReleaseDbContex
             if (settings is not { WriteEnabled: true }) return new(0, 0, 0, null);   // nothing is sent while write-back is off
             due = await db.Set<ServiceNowChanges>().AsNoTracking().Where(w => w.Status == ServiceNowChangeStatuses.Approved && (w.NextAttemptAt == null || w.NextAttemptAt <= now))
                 .OrderBy(w => w.CreatedAt).ThenBy(w => w.Id).Take(BatchSize).ToListAsync(ct);
-            baseUrl = (await db.Set<ConnectorState>().AsNoTracking().SingleOrDefaultAsync(s => s.SourceSystem == "ServiceNow", ct))?.BaseUrl ?? "";
+            var cs = await db.Set<ConnectorState>().AsNoTracking().SingleOrDefaultAsync(s => s.SourceSystem == "ServiceNow", ct);
+            if (cs is { IsEnabled: false }) return new(0, 0, 0, null);   // a disabled connector writes nothing (REOS-169 acceptance); queued rows wait
+            baseUrl = cs?.BaseUrl ?? "";
         }
         if (due.Count == 0) return new(0, 0, 0, null);
 

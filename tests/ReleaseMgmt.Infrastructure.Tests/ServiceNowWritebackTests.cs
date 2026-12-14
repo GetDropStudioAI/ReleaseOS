@@ -137,6 +137,40 @@ public sealed class ServiceNowWritebackTests(TriggerSuiteFixture fx) : IClassFix
     }
 
     [Fact]
+    public async Task A_disabled_connector_writes_and_reads_nothing_and_the_queue_waits_until_it_is_enabled_again()
+    {
+        var c = New();
+        await c.Enable(requireApproval: false);
+        Assert.True((await c.Svc.RequestAsync("t1", Rte)).IsOk);
+        c.E.Sql("UPDATE ConnectorState SET IsEnabled=0 WHERE SourceSystem='ServiceNow'");
+        var r = await c.Svc.RunOnceAsync();
+        Assert.Equal(new ServiceNowApplyResult(0, 0, 0, null), r.Apply);
+        Assert.Equal(0, r.CabObserved);
+        Assert.Empty(c.Sn.Calls);                       // not even a token request
+        Assert.Equal("Approved", c.Status);
+        c.E.Sql("UPDATE ConnectorState SET IsEnabled=1 WHERE SourceSystem='ServiceNow'");
+        Assert.Equal(1, (await c.Svc.RunOnceAsync()).Apply.Applied);
+        Assert.Single(c.Sn.Changes);
+        c.E.Sql("UPDATE ConnectorState SET IsEnabled=0 WHERE SourceSystem='ServiceNow'");
+        c.E.At("2026-12-03T10:10:00Z");
+        Assert.Equal(0, (await c.Svc.ObserveCabAsync()));
+    }
+
+    [Fact]
+    public async Task An_instance_url_the_policy_refuses_raises_an_Unreachable_alert_and_sends_nothing()
+    {
+        var c = New();
+        await c.Enable(requireApproval: false);
+        Assert.True((await c.Svc.RequestAsync("t1", Rte)).IsOk);
+        c.E.Sql("UPDATE ConnectorState SET BaseUrl='http://169.254.169.254/' WHERE SourceSystem='ServiceNow'");
+        var r = await c.Svc.RunOnceAsync();
+        Assert.Equal("Network", r.Apply.StoppedBy);
+        Assert.Equal(1, c.E.OpenAlerts("Unreachable"));
+        Assert.Empty(c.Sn.Calls);
+        Assert.Equal("Approved", c.Status);             // held, not lost
+    }
+
+    [Fact]
     public async Task Settings_and_the_queue_belong_to_one_workspace()
     {
         var c = New();

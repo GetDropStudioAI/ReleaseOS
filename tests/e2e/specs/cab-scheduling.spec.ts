@@ -192,7 +192,7 @@ test('the calendar shows the meeting once, and opens it', async ({ browser }) =>
     await openPage(rte.page, '/calendar')
     const table = rte.page.getByRole('table', { name: 'CAB meetings in this period' })
     await expect(table.getByText(title)).toHaveCount(1)
-    await expect(table.getByText('Planned', { exact: true })).toBeVisible()
+    await expect(table.getByRole('row').filter({ hasText: title }).getByText('Planned', { exact: true })).toBeVisible()   // this meeting's own row: other meetings in the period are Planned too
     await expect(rte.page.getByText(title)).toHaveCount(1)
     await scan(rte.page, 'calendar with a meeting')
     await table.getByText(title).click()

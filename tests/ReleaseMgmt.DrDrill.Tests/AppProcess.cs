@@ -97,7 +97,8 @@ public sealed class AppProcess : IAsyncDisposable
         p.OutputDataReceived += (_, e) => { if (e.Data is not null) lock (app._output) app._output.AppendLine(e.Data); };
         p.ErrorDataReceived += (_, e) => { if (e.Data is not null) lock (app._output) app._output.AppendLine(e.Data); };
         p.BeginOutputReadLine(); p.BeginErrorReadLine();
-        try { await app.WaitHealthyAsync(timeout ?? TimeSpan.FromSeconds(90)); }
+        // 240 s: a cold Windows runner applies the whole schema (143 tables, 576 triggers) on first start; 90 s failed there on CI
+        try { await app.WaitHealthyAsync(timeout ?? TimeSpan.FromSeconds(240)); }
         catch { await app.DisposeAsync(); throw; }
         return app;
     }
@@ -115,7 +116,24 @@ public sealed class AppProcess : IAsyncDisposable
             catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException) { /* not listening yet */ }
             await Task.Delay(100);
         }
-        throw new TimeoutException($"/healthz was not healthy within {timeout.TotalSeconds:0}s:\n{Output}");
+        throw new TimeoutException($"/healthz was not healthy within {timeout.TotalSeconds:0}s (process exited: {_proc.HasExited}):\n{Output}\n--- tail of the app's log file ---\n{LogTail()}");
+    }
+
+    /// <summary>The last lines of the app's own log file: in Development the console stays quiet, so a hung start shows nothing else.</summary>
+    private string LogTail()
+    {
+        try
+        {
+            var dir = Path.Combine(Root, "logs");
+            if (!Directory.Exists(dir)) return "(no logs directory)";
+            var f = new DirectoryInfo(dir).GetFiles("*.log").OrderByDescending(x => x.LastWriteTimeUtc).FirstOrDefault();
+            if (f is null) return "(no log file)";
+            using var fs = new FileStream(f.FullName, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
+            using var sr = new StreamReader(fs);
+            var lines = sr.ReadToEnd().Split('\n');
+            return string.Join('\n', lines.TakeLast(60));
+        }
+        catch (Exception ex) { return $"(could not read the log: {ex.Message})"; }
     }
 
     private static int FreePort()

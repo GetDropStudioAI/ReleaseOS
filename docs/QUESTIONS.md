@@ -2979,3 +2979,13 @@ Not done: a restore from a backup older than a deletion resurrects the tenant's 
 - Sixteen review machines (REOS-172, 173, 189, 190, 191, 192, 199, 200, 202, 203, 206, 215, 216, 217, 218, 219) were refused a start by the session limit and have not run.
 - Windows CI failures reported by two machines (disaster-recovery drill timeouts, also on main) are open: not yet investigated.
 - Regression for 2bb8c83: full 26-step run green (build 0 warnings, all test projects, oracle, upgrades, seed, start, workflows, web build, six browser shards); Postgres track green.
+
+## Q-signoff-auto: sign-off is automatic on clean regression and green CI (owner, 2026-12-15)
+
+**Owner instruction, 2026-12-15:** "Treat clean regression and green CI as sign-off."
+**Built to the following; say if any is wrong.**
+- A story moves from In Review to Done when `tools/regress.sh` was `REGRESSION GREEN` on a commit containing it and CI is green on macOS and Windows on the current `main`. One re-run is allowed for an infrastructure-class failure (a lost runner).
+- A story whose review file in `docs/reviews/` or whose Jira comment says an acceptance line is not done stays In Review: REOS-198 (Postgres: no app provider), REOS-201 (no multi-process run, backplane only designed) and REOS-204 (no real cloud, blue/green only designed).
+- The human checks (real Jira, mail clients, ServiceNow, GitHub test repository, Entra and Okta, KMS, Microsoft 365, Slack) are listed in the report and no longer hold a story; they remain open work for a person.
+- Epics (REOS-90, 157, 158, 159, 160) and the pilot (REOS-9) are never closed by this rule.
+- The rule is written into `.claude/skills/start-sprint/SKILL.md` Phase 5.

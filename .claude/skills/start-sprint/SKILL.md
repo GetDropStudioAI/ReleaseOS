@@ -70,7 +70,8 @@ Use `mcp__Claude_Code_Remote__create_session` (`source_revision: main`, `outcome
 ## Phase 5: Tickets
 
 - Merged and regressed stories: **To In Review (41)** with a comment: the merge commit, the regression numbers, anything not done.
-- **Done (51)** only on the owner's sign-off (or their stated blanket approval). Human stories stay Ready.
+- **Done (51)** on the owner's sign-off. **Standing sign-off (owner, 2026-12-15): "Treat clean regression and green CI as sign-off."** A story moves to Done when (1) `tools/regress.sh` printed `REGRESSION GREEN` on a commit that contains it, (2) CI is green on macOS and Windows on the current `main` (one re-run is allowed for an infrastructure-class failure such as a lost runner), and (3) nothing documents an unmet acceptance line: a review file in `docs/reviews/` or a Jira comment that says "not done" keeps the story In Review. Comment on the story with the commit, the regression result and the CI run when moving it. The human checks in the story's comment are listed in the report but no longer hold it. Human and decision stories stay Ready; epics and the pilot are never closed this way.
+- **Phase 8 and Done:** stories that qualify are closed Done before the sprint closes; the rest are carried.
 - Any story whose session reported "not done" items: leave it In Progress and list the gap; do not move it forward.
 
 ## Phase 6: Docs

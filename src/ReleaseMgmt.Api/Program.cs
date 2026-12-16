@@ -190,6 +190,7 @@ builder.Services.AddSingleton<AdvisoryService>(); builder.Services.AddSingleton<
 builder.Services.AddSingleton<OverviewService>();   // REOS-108 overview (B2)
 builder.Services.AddPdfExports(config, builder.Environment.IsDevelopment());   // REOS-50: PDF export jobs + worker (QuestPDF)
 ReleaseMgmt.Api.Jobs.JobQueueRegistration.AddJobQueue(builder.Services, config);
+ReleaseMgmt.Api.Jobs.LoadProbeRegistration.AddJobLoadProbe(builder.Services, config);   // REOS-201 finish C: the load run's observable job type, only when Jobs:LoadProbe:LogPath is set (docs/LOAD_TEST.md section 6)
 ReleaseMgmt.Api.GitHubProtection.GitHubProtectionRegistration.AddGitHubProtection(builder.Services, config);   // REOS-171: the deployment protection rule (behind the deployment-gate module)
 ReleaseMgmt.Api.Slack.SlackRegistration.AddSlackApp(builder.Services, config);   // REOS-173: Slack app (off until Slack:Enabled and a workspace connects and enables it)   // REOS-201: the durable job queue; the email sender and export renderer move onto it with Jobs:Queue:Email / Jobs:Queue:Exports (off by default)
 ReleaseMgmt.Api.Billing.BillingRegistration.AddBilling(builder.Services, config);   // REOS-203 (D57): plans, entitlements and billing: Billing:* (off by default), the sandbox provider, the plan limits, the maintenance worker

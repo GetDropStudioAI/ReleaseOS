@@ -105,6 +105,13 @@ public static class SyncRegistration
         services.AddHostedService(sp => sp.GetRequiredService<SyncPollerService>());
         services.AddSingleton<SyncWatchdogService>();
         services.AddHostedService(sp => sp.GetRequiredService<SyncWatchdogService>());
+        // REOS-201 (group A): the poller and the watchdog on the durable queue with Jobs:Queue:SyncPoller / Jobs:Queue:SyncWatchdog (off by default; the loops then do not run)
+        services.AddSingleton<SyncPollJobHandler>();
+        services.AddSingleton<ReleaseMgmt.Infrastructure.JobQueue.IJobHandler>(sp => sp.GetRequiredService<SyncPollJobHandler>());
+        services.AddSingleton<ReleaseMgmt.Infrastructure.JobQueue.IJobScheduleSource>(sp => sp.GetRequiredService<SyncPollJobHandler>());
+        services.AddSingleton<SyncWatchdogJobHandler>();
+        services.AddSingleton<ReleaseMgmt.Infrastructure.JobQueue.IJobHandler>(sp => sp.GetRequiredService<SyncWatchdogJobHandler>());
+        services.AddSingleton<ReleaseMgmt.Infrastructure.JobQueue.IJobScheduleSource>(sp => sp.GetRequiredService<SyncWatchdogJobHandler>());
         services.AddSingleton(sp => new ConnectorService(sp.GetRequiredService<Microsoft.EntityFrameworkCore.IDbContextFactory<ReleaseMgmt.Infrastructure.Persistence.ReleaseDbContext>>(),
             sp.GetRequiredService<TimeProvider>(), sp.GetRequiredService<ICredentialStore>(), sp.GetRequiredService<IConnectorFactory>(), sp.GetRequiredService<SyncAlertWriter>(),
             options, sp.GetRequiredService<IHostEnvironment>(), sp.GetRequiredService<OutboundAddressPolicy>().IsBlocked, sp.GetService<ReleaseMgmt.Domain.Services.IRealtimePublisher>()));

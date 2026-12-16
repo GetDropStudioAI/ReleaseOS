@@ -35,6 +35,10 @@ public static class NotificationRegistration
         services.AddSingleton<ITeamWebhookSender, TeamWebhookSender>();
         services.AddSingleton<NotificationScheduler>();
         services.AddHostedService(sp => sp.GetRequiredService<NotificationScheduler>());
+        // REOS-201 (group A): the scan on the durable queue with Jobs:Queue:Notifications (off by default; the loop then does not run)
+        services.AddSingleton<NotificationScanHandler>();
+        services.AddSingleton<ReleaseMgmt.Infrastructure.JobQueue.IJobHandler>(sp => sp.GetRequiredService<NotificationScanHandler>());
+        services.AddSingleton<ReleaseMgmt.Infrastructure.JobQueue.IJobScheduleSource>(sp => sp.GetRequiredService<NotificationScanHandler>());
         services.AddSingleton<NotificationInboxService>();
         services.AddSingleton<MyWorkService>();
         return services;

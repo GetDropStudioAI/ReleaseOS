@@ -47,6 +47,7 @@ public sealed class JobQueueTests(TriggerSuiteFixture fx) : IClassFixture<Trigge
         public FakeTimeProvider Time => time;
         public IDbContextFactory<ReleaseDbContext> Db => db;
         public JobOptions Options => options;
+        public List<IJobInstallationKey> InstallationKeys { get; } = [];
 
         /// <summary>A host (a process): its own worker id, its own handlers, the shared database and clock.</summary>
         public Host Host(string workerId, Func<JobContext, CancellationToken, Task>? run = null, ScheduleSpec[]? schedules = null, params string[] types)
@@ -54,6 +55,7 @@ public sealed class JobQueueTests(TriggerSuiteFixture fx) : IClassFixture<Trigge
             var handlers = (types.Length == 0 ? ["t.work"] : types).Select(t => new TestHandler(t, run)).ToArray();
             var services = new ServiceCollection();
             foreach (var h in handlers) services.AddSingleton<IJobHandler>(h);
+            foreach (var k in InstallationKeys) services.AddSingleton(k);
             var sp = services.BuildServiceProvider();
             var alerts = new SyncAlertWriter(db, time, NullLogger<SyncAlertWriter>.Instance);
             var queue = new JobQueueService(db, time, options, alerts, sp, NullLogger<JobQueueService>.Instance);
@@ -270,6 +272,108 @@ public sealed class JobQueueTests(TriggerSuiteFixture fx) : IClassFixture<Trigge
         await h.Queue.CompleteAsync(next.Id, "w");
         e.Time.Advance(TimeSpan.FromSeconds(1));
         Assert.Equal("acme", (await h.Queue.ClaimAsync("w", ["t.work"]))!.TenantId);                    // and Acme carries on
+    }
+
+    /// <summary>The acceptance's load test (REOS-201, Q-201k), deterministic on the fake clock. Acme floods far past the claim window and sits at its per-tenant ceiling with jobs running; Globex's one job arrives last.
+    /// Bound: Globex's job is claimed by the FIRST claim after it is queued (0 claims of Acme's wait in front of it, one tenant turn), independent of how deep Acme's backlog is. Before the per-tenant claim the same flood
+    /// starved it (the window of 10 held only Acme's oldest rows, all ineligible while Acme was at its ceiling).</summary>
+    [Theory]
+    [InlineData(30, 10)]
+    [InlineData(600, 500)]
+    public async Task A_tenant_beyond_the_claim_window_and_behind_a_flooding_tenant_at_its_ceiling_is_claimed_on_the_first_claim(int flood, int window)
+    {
+        var e = NewEnv(c => { c["Jobs:ClaimWindow"] = window.ToString(); c["Jobs:PerTenantMax"] = "2"; c["Jobs:Concurrency:t.work"] = "10"; });
+        var h = e.Host("host-a");
+        for (var i = 0; i < flood; i++) await h.Queue.EnqueueAsync("acme", "t.work", new { i }, key: $"a{i}");
+        e.Time.Advance(TimeSpan.FromSeconds(1));
+        var a1 = await h.Queue.ClaimAsync("w1", ["t.work"]); var a2 = await h.Queue.ClaimAsync("w2", ["t.work"]);        // Acme now has 2 running = its ceiling, and is the one served last
+        Assert.Equal("acme", a1!.TenantId); Assert.Equal("acme", a2!.TenantId);
+        Assert.Null(await h.Queue.ClaimAsync("w3", ["t.work"]));                                                          // Acme's other jobs wait: ceiling
+        e.Time.Advance(TimeSpan.FromSeconds(1));
+        var (globex, _) = await h.Queue.EnqueueAsync("globex", "t.work", new { who = "globex" });
+        var next = await h.Queue.ClaimAsync("w3", ["t.work"]);
+        Assert.Equal(globex.Id, next!.Id);                                                                                // first claim after it was queued
+        // and the order stays fair once Acme can run again: Globex was served last, so Acme goes next
+        await h.Queue.CompleteAsync(a1.Id, "w1"); await h.Queue.CompleteAsync(next.Id, "w3");
+        e.Time.Advance(TimeSpan.FromSeconds(1));
+        Assert.Equal("acme", (await h.Queue.ClaimAsync("w4", ["t.work"]))!.TenantId);
+    }
+
+    [Fact]
+    public async Task A_type_at_its_ceiling_does_not_hide_the_work_of_another_type_beyond_the_window()
+    {
+        var e = NewEnv(c => c["Jobs:ClaimWindow"] = "10");
+        var h = e.Host("host-a", types: ["t.slow", "t.fast"]);
+        for (var i = 0; i < 30; i++) await h.Queue.EnqueueAsync("acme", "t.slow", new { i });
+        e.Time.Advance(TimeSpan.FromSeconds(1));
+        var (fast, _) = await h.Queue.EnqueueAsync("acme", "t.fast", null);
+        Assert.Equal("t.slow", (await h.Queue.ClaimAsync("w1", ["t.slow", "t.fast"]))!.Type);                            // t.slow is now at its ceiling of 1
+        Assert.Equal(fast.Id, (await h.Queue.ClaimAsync("w2", ["t.slow", "t.fast"]))!.Id);
+    }
+
+    // ---- per-installation quota (Q-201i) -------------------------------------------------------------------------------------------------------
+
+    private sealed class SiteKey(string type) : IJobInstallationKey
+    {
+        public string Type => type;
+        public string? KeyFor(string tenantId, System.Text.Json.JsonElement payload) => payload.TryGetProperty("site", out var s) && s.ValueKind == System.Text.Json.JsonValueKind.String ? "jira:" + s.GetString() : null;
+    }
+
+    [Fact]
+    public async Task Jobs_of_different_tenants_on_one_installation_share_its_ceiling_and_other_installations_are_unaffected()
+    {
+        var e = NewEnv(c => { c["Jobs:InstallationMax"] = "2"; c["Jobs:Concurrency:t.work"] = "10"; });
+        e.InstallationKeys.Add(new SiteKey("t.work"));
+        var h = e.Host("host-a");
+        await h.Queue.EnqueueAsync("acme", "t.work", new { site = "s1" }, key: "a1");
+        await h.Queue.EnqueueAsync("globex", "t.work", new { site = "s1" }, key: "g1");
+        await h.Queue.EnqueueAsync("acme", "t.work", new { site = "s1" }, key: "a2");                                    // third job on s1
+        await h.Queue.EnqueueAsync("globex", "t.work", new { site = "s2" }, key: "g2");                                  // another installation
+        var claims = new List<ClaimedJob>();
+        for (var i = 0; i < 4; i++) { e.Time.Advance(TimeSpan.FromSeconds(1)); if (await h.Queue.ClaimAsync($"w{i}", ["t.work"]) is { } c) claims.Add(c); }
+        Assert.Equal(3, claims.Count);                                                                                    // 2 on s1 + the one on s2; the third s1 job waits
+        Assert.Equal(2, claims.Count(c => c.Payload.Contains("\"s1\"")));
+        Assert.Equal(1, e.Count("SELECT COUNT(*) FROM Jobs WHERE Status='Queued'"));
+        // a finished job frees the installation
+        var s1 = claims.First(c => c.Payload.Contains("\"s1\""));
+        await h.Queue.CompleteAsync(s1.Id, "w0");
+        e.Time.Advance(TimeSpan.FromSeconds(1));
+        Assert.NotNull(await h.Queue.ClaimAsync("w9", ["t.work"]));
+    }
+
+    [Fact]
+    public async Task A_job_held_back_by_its_installation_does_not_block_another_job_of_the_same_tenant_or_other_tenants()
+    {
+        var e = NewEnv(c => { c["Jobs:InstallationMax"] = "1"; c["Jobs:Concurrency:t.work"] = "10"; c["Jobs:PerTenantMax"] = "10"; });
+        e.InstallationKeys.Add(new SiteKey("t.work"));
+        var h = e.Host("host-a");
+        await h.Queue.EnqueueAsync("acme", "t.work", new { site = "s1" }, key: "a1");
+        e.Time.Advance(TimeSpan.FromSeconds(1));
+        Assert.NotNull(await h.Queue.ClaimAsync("w1", ["t.work"]));                                                       // s1 is full
+        await h.Queue.EnqueueAsync("acme", "t.work", new { site = "s1" }, key: "a2");                                    // held back
+        var (a3, _) = await h.Queue.EnqueueAsync("acme", "t.work", new { site = "s2" }, key: "a3");                      // same tenant, other installation
+        var (g1, _) = await h.Queue.EnqueueAsync("globex", "t.work", new { }, key: "g1");                                // names no installation
+        e.Time.Advance(TimeSpan.FromSeconds(1));
+        var got = new[] { await h.Queue.ClaimAsync("w2", ["t.work"]), await h.Queue.ClaimAsync("w3", ["t.work"]) }.Select(c => c!.Id).ToHashSet();
+        Assert.Equal(new[] { a3.Id, g1.Id }.ToHashSet(), got);
+        Assert.Null(await h.Queue.ClaimAsync("w4", ["t.work"]));
+    }
+
+    [Fact]
+    public async Task A_type_with_no_installation_key_is_not_limited_by_the_installation_ceiling()
+    {
+        var e = NewEnv(c => { c["Jobs:InstallationMax"] = "1"; c["Jobs:Concurrency:t.work"] = "10"; c["Jobs:PerTenantMax"] = "10"; });
+        var h = e.Host("host-a");
+        for (var i = 0; i < 3; i++) await h.Queue.EnqueueAsync("acme", "t.work", new { site = "s1" }, key: $"k{i}");
+        for (var i = 0; i < 3; i++) { e.Time.Advance(TimeSpan.FromSeconds(1)); Assert.NotNull(await h.Queue.ClaimAsync($"w{i}", ["t.work"])); }
+    }
+
+    [Fact]
+    public void The_installation_ceiling_is_a_config_key_with_a_default_and_a_bad_value_stops_the_start()
+    {
+        Assert.Equal(2, JobOptions.Default.InstallationMax);
+        var bad = new Microsoft.Extensions.Configuration.ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?> { ["Jobs:InstallationMax"] = "0" }).Build();
+        Assert.Contains("Jobs:InstallationMax", Assert.Throws<InvalidOperationException>(() => JobOptions.From(bad)).Message);
     }
 
     [Fact]

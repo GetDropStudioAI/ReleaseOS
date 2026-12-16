@@ -10,7 +10,7 @@ namespace ReleaseMgmt.Infrastructure.JobQueue;
 /// </summary>
 public sealed record JobOptions(
     bool WorkerEnabled, TimeSpan Poll, TimeSpan Lease, TimeSpan Heartbeat, int DefaultMaxAttempts, TimeSpan BackoffBase, TimeSpan BackoffMax, int MaxConcurrentPerHost, int PerTenantMax, int DefaultTypeConcurrency,
-    IReadOnlyDictionary<string, int> TypeConcurrency, int ClaimWindow, int RetentionDays, TimeSpan Shutdown, bool QueueEmail, bool QueueExports)
+    IReadOnlyDictionary<string, int> TypeConcurrency, int ClaimWindow, int RetentionDays, TimeSpan Shutdown, bool QueueEmail, bool QueueExports, int InstallationMax = 2)
 {
     public const string EmailPass = "email.pass", ExportRender = "export.render", ExportMaintenance = "export.maintenance", JobsMaintenance = "jobs.maintenance";
 
@@ -52,7 +52,7 @@ public sealed record JobOptions(
             Int("Jobs:MaxAttempts", 5, 1, 50), TimeSpan.FromSeconds(Int("Jobs:BackoffSeconds", 10, 1, 3600)), TimeSpan.FromSeconds(Int("Jobs:BackoffMaxSeconds", 3600, 1, 86400)),
             Int("Jobs:MaxConcurrentPerHost", 4, 1, 64), Int("Jobs:PerTenantMax", 2, 1, 64), Int("Jobs:DefaultTypeConcurrency", 1, 1, 100), limits,
             Int("Jobs:ClaimWindow", 500, 10, 5000), Int("Jobs:RetentionDays", 14, 1, 3650), TimeSpan.FromSeconds(Int("Jobs:ShutdownSeconds", 30, 1, 600)),
-            c.GetValue("Jobs:Queue:Email", false), c.GetValue("Jobs:Queue:Exports", false));
+            c.GetValue("Jobs:Queue:Email", false), c.GetValue("Jobs:Queue:Exports", false), Int("Jobs:InstallationMax", 2, 1, 64));
     }
 
     /// <summary>Defaults for a test or a tool that builds the queue by hand.</summary>

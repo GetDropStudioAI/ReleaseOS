@@ -87,7 +87,9 @@ builder.Services.AddHostedService<ReleaseMgmt.Api.Observability.ObservabilityWor
 builder.Services.AddSignalR();
 builder.Services.AddSingleton<Microsoft.AspNetCore.SignalR.IUserIdProvider, ReleaseMgmt.Api.Realtime.UidUserIdProvider>();
 builder.Services.AddSingleton<IRealtimePublisher, ReleaseMgmt.Api.Realtime.SignalRPublisher>();   // services take it as an optional ctor argument
-builder.Services.AddSingleton<ReleaseMgmt.Api.Realtime.IRealtimeBackplane>(ReleaseMgmt.Api.Realtime.InProcessRealtimeBackplane.From(builder.Configuration));   // REOS-201: the backplane seam (Realtime:Backplane, only InProcess is built; a bad value stops the start)
+builder.Services.AddSingleton<ReleaseMgmt.Api.Realtime.IRealtimeBackplane>(sp => ReleaseMgmt.Api.Realtime.RealtimeBackplanes.From(builder.Configuration, sp.GetRequiredService<ILoggerFactory>(), sp.GetRequiredService<IAlertSink>()));   // REOS-201: Realtime:Backplane = InProcess (default) | Redis; a bad value or an unreachable Redis stops the start (the relay below resolves it)
+builder.Services.AddSingleton<ReleaseMgmt.Api.Realtime.RealtimeFanout>();
+builder.Services.AddHostedService<ReleaseMgmt.Api.Realtime.RealtimeBackplaneRelay>();
 builder.Services.AddHostedService<ReleaseMgmt.Api.Realtime.ServerTimeBroadcaster>();
 builder.Services.AddSingleton<ReleaseMgmt.Api.Realtime.HubConnections>();   // REOS-63: live connections by user and session
 builder.Services.AddHostedService<ReleaseMgmt.Api.Realtime.HubSessionMonitor>();   // REOS-63: Realtime:SessionRecheckSeconds (default 30)

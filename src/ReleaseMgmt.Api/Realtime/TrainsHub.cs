@@ -11,7 +11,7 @@ namespace ReleaseMgmt.Api.Realtime;
 /// ServerTime(iso) every 10 s. Payloads are hints: clients refetch through the normal, authorised API.
 /// </summary>
 [Authorize(Policy = Policies.Read)]
-public sealed class TrainsHub(TimeProvider time, HubConnections connections) : Hub
+public sealed class TrainsHub(TimeProvider time, HubConnections connections, RealtimeFanout fanout) : Hub
 {
     public const string Path = "/hub/trains";
     public const string TrainChanged = "TrainChanged";
@@ -58,7 +58,7 @@ public sealed class TrainsHub(TimeProvider time, HubConnections connections) : H
         // not Context.ConnectionAborted: on a disconnect it is already cancelled, and the leaving is exactly what the others need to hear
         var gate = Context.Items[GateKey] as IModuleGate;   // kept from the connect: the request (and its services) may already be disposed when a connection closes
         if (gate is null || !await gate.IsEnabledAsync(ws, ModuleKeys.Cab, CancellationToken.None)) return;
-        await Clients.Group(WorkspaceGroup(ws)).SendAsync(CabPresence);
+        await fanout.SendAsync(WorkspaceGroup(ws), CabPresence, []);   // REOS-201: through the fan-out, so a host elsewhere hears a connect or leave too
     }
 }
 
@@ -69,33 +69,33 @@ public sealed class UidUserIdProvider : IUserIdProvider
 }
 
 /// <summary>REOS-105: every hint goes to the group of the workspace it belongs to (a notification: to its user's connections in that workspace).</summary>
-public sealed class SignalRPublisher(IHubContext<TrainsHub> hub, IServiceProvider services) : IRealtimePublisher
+public sealed class SignalRPublisher(RealtimeFanout fanout, IServiceProvider services) : IRealtimePublisher
 {
     public Task TrainChangedAsync(string workspaceId, string trainId, int version, CancellationToken ct = default) =>
-        hub.Clients.Group(TrainsHub.WorkspaceGroup(workspaceId)).SendAsync(TrainsHub.TrainChanged, trainId, version, ct);
+        fanout.SendAsync(TrainsHub.WorkspaceGroup(workspaceId), TrainsHub.TrainChanged, [trainId, version], ct);
 
     public Task NotificationCreatedAsync(string workspaceId, string userId, string notificationId, CancellationToken ct = default) =>
-        hub.Clients.Group(TrainsHub.MemberGroup(workspaceId, userId)).SendAsync(TrainsHub.NotificationCreated, notificationId, ct);
+        fanout.SendAsync(TrainsHub.MemberGroup(workspaceId, userId), TrainsHub.NotificationCreated, [notificationId], ct);
 
     public Task ForecastChangedAsync(string workspaceId, string trainId, string runId, CancellationToken ct = default) =>
-        hub.Clients.Group(TrainsHub.WorkspaceGroup(workspaceId)).SendAsync(TrainsHub.ForecastChanged, trainId, runId, ct);
+        fanout.SendAsync(TrainsHub.WorkspaceGroup(workspaceId), TrainsHub.ForecastChanged, [trainId, runId], ct);
 
     public Task SyncAlertRaisedAsync(string? workspaceId, string alertId, CancellationToken ct = default) =>
-        (workspaceId is null ? hub.Clients.All : hub.Clients.Group(TrainsHub.WorkspaceGroup(workspaceId))).SendAsync(TrainsHub.SyncAlertRaised, alertId, ct);
+        fanout.SendAsync(workspaceId is null ? null : TrainsHub.WorkspaceGroup(workspaceId), TrainsHub.SyncAlertRaised, [alertId], ct);
 
     public Task DeploymentChangedAsync(string workspaceId, string deploymentId, int version, string? trainId, CancellationToken ct = default) =>
-        hub.Clients.Group(TrainsHub.WorkspaceGroup(workspaceId)).SendAsync(TrainsHub.DeploymentChanged, deploymentId, version, trainId, ct);
+        fanout.SendAsync(TrainsHub.WorkspaceGroup(workspaceId), TrainsHub.DeploymentChanged, [deploymentId, version, trainId], ct);
 
     /// <summary>REOS-174: sent whichever way the change went (a module switched off must disappear from the navigation of every open session too).</summary>
     public Task ModulesChangedAsync(string workspaceId, CancellationToken ct = default) =>
-        hub.Clients.Group(TrainsHub.WorkspaceGroup(workspaceId)).SendAsync(TrainsHub.ModulesChanged, ct);
+        fanout.SendAsync(TrainsHub.WorkspaceGroup(workspaceId), TrainsHub.ModulesChanged, [], ct);
 
     /// <summary>REOS-174: an add-on module's own event reaches the workspace only while the module is enabled there; while it is off nothing is sent.</summary>
     public async Task ModuleEventAsync(string workspaceId, string moduleKey, string eventName, object?[] args, CancellationToken ct = default)
     {
         // resolved here, not injected: the gate is ModuleService, which itself takes this publisher
         if (!await services.GetRequiredService<IModuleGate>().IsEnabledAsync(workspaceId, moduleKey, ct)) return;
-        await hub.Clients.Group(TrainsHub.WorkspaceGroup(workspaceId)).SendCoreAsync(eventName, args, ct);
+        await fanout.SendAsync(TrainsHub.WorkspaceGroup(workspaceId), eventName, args, ct);
     }
 }
 

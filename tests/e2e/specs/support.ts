@@ -1,7 +1,13 @@
 import { expect, type Browser, type BrowserContext, type Page, type Request, type Response } from '@playwright/test'
 
 export async function signIn(page: Page, email: string, role = 'RTE') {
-  await page.goto('/')
+  // The suite runs against Vite's dev server. On a loaded CI runner its first page load now and then comes up blank (the trace shows /@react-refresh aborted and not one
+  // /api call, the sign-in form never rendered; seen on Windows, WebKit and Edge, 2026-12-15/16). A reload recovers it, so a blank first load gets two more tries of
+  // 20 s each before the failure is reported. A sign-in page that is really broken still fails, on the third attempt.
+  for (let attempt = 1; ; attempt++) {
+    await page.goto('/')
+    try { await page.locator('input[type=email]').waitFor({ timeout: 20_000 }); break } catch (e) { if (attempt >= 3) throw e }
+  }
   await page.fill('input[type=email]', email)
   await page.selectOption('select', role)
   await page.click('button:has-text("Sign in (development)")')

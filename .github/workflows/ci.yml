@@ -55,9 +55,12 @@ jobs:
         run: python tests/tools/test_start.py
       - name: "Webhook receiver samples (C#, JavaScript, Python) verify the documented signature vector (REOS-164)"
         run: python tests/tools/test_webhook_samples.py
-      - name: "Regional infrastructure audit: lint and residency rules over infra/ (REOS-204; offline, not terraform validate)"
+      - name: "Install Terraform (pinned version, SHA-256 checked in tools/install_terraform.py; no third-party action; used only for fmt and validate)"
+        run: python tools/install_terraform.py
+      - name: "Regional infrastructure audit: lint, residency rules and terraform fmt/validate over infra/ (REOS-204; nothing is ever planned or applied)"
         run: |
           python tools/infra_audit.py
+          python tests/tools/test_install_terraform.py
           python tests/tools/test_infra.py
       - name: Install e2e dependencies
         working-directory: tests/e2e

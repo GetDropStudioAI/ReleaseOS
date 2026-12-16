@@ -11,12 +11,16 @@ permissions:
   contents: read
 
 jobs:
-  build-test:
-    name: build-test (${{ matrix.os }})
+  # The work of build-test is split into parallel parts (one job each, its own runner) because one Windows job took about 3.5 hours and the hosted runner
+  # lost contact once. Every test still runs exactly once: the fast .NET projects and scripts, the Api tests in 3 chunks of whole classes (tools/test_chunks.py),
+  # and the Playwright suite in 3 shards. The job called build-test (<os>) at the end only reports whether every part passed, so its name stays stable.
+  parts:
+    name: build-test part (${{ matrix.os }}, ${{ matrix.part }})
     strategy:
       fail-fast: false
       matrix:
         os: [windows-latest, macos-latest]
+        part: [fast, api-1, api-2, api-3, e2e-1, e2e-2, e2e-3]
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262   # v4
@@ -36,49 +40,93 @@ jobs:
         run: |
           npm ci
           npm run build
+      - name: Build
+        run: dotnet build ReleaseMgmt.sln --configuration Release
       - name: Web unit tests
+        if: matrix.part == 'fast'
         working-directory: src/ReleaseMgmt.Web
         run: npm test
       - name: "Design tokens match the Figma export (tools/gen_tokens.py --check)"
+        if: matrix.part == 'fast'
         run: python tools/gen_tokens.py --check
-      - name: Build
-        run: dotnet build ReleaseMgmt.sln --configuration Release
-      - name: Test
-        run: dotnet test ReleaseMgmt.sln --configuration Release --no-build --filter "Category!=Load"
+      - name: Test (Domain, DrDrill, Infrastructure, PostgresSpike)
+        if: matrix.part == 'fast'
+        shell: bash
+        run: |
+          for t in Domain DrDrill Infrastructure PostgresSpike; do
+            dotnet test "tests/ReleaseMgmt.$t.Tests" --configuration Release --no-build --filter "Category!=Load"
+          done
       - name: "Load test, alone (the timing test must not share the runner with the other test projects, REOS-145)"
+        if: matrix.part == 'fast'
         run: dotnet test tests/ReleaseMgmt.Api.Tests/ReleaseMgmt.Api.Tests.csproj --configuration Release --no-build --filter "Category=Load"
-      - name: Schema reference suite (493 cases)
+      - name: Schema reference suite
+        if: matrix.part == 'fast'
         run: python tests/reference/test_schema.py
       - name: Manual upgrade scripts reach db/schema.sql
+        if: matrix.part == 'fast'
         run: python tests/reference/test_upgrades.py
       - name: "Tooling tests (start.py: reset, control channel, database upgrade)"
+        if: matrix.part == 'fast'
         run: python tests/tools/test_start.py
       - name: "Webhook receiver samples (C#, JavaScript, Python) verify the documented signature vector (REOS-164)"
+        if: matrix.part == 'fast'
         run: python tests/tools/test_webhook_samples.py
       - name: "Install Terraform (pinned version, SHA-256 checked in tools/install_terraform.py; no third-party action; used only for fmt and validate)"
+        if: matrix.part == 'fast'
         run: python tools/install_terraform.py
       - name: "Regional infrastructure audit: lint, residency rules and terraform fmt/validate over infra/ (REOS-204; nothing is ever planned or applied)"
+        if: matrix.part == 'fast'
         run: |
           python tools/infra_audit.py
           python tests/tools/test_install_terraform.py
           python tests/tools/test_infra.py
+      - name: "Api tests, chunk ${{ matrix.part }} of 3 (whole classes; the Load category runs alone in the fast part)"
+        if: startsWith(matrix.part, 'api-')
+        shell: bash
+        run: |
+          n="${{ matrix.part }}"; n="${n#api-}"
+          dotnet test tests/ReleaseMgmt.Api.Tests --configuration Release --no-build --list-tests > api-list.txt
+          python tools/test_chunks.py 3 < api-list.txt > api-chunks.txt
+          filter="$(sed -n "${n}p" api-chunks.txt)"
+          test -n "$filter" || { echo "no chunk $n"; exit 1; }
+          dotnet test tests/ReleaseMgmt.Api.Tests --configuration Release --no-build --filter "($filter)&Category!=Load"
       - name: Install e2e dependencies
+        if: startsWith(matrix.part, 'e2e-')
         working-directory: tests/e2e
         run: |
           npm ci
           npx playwright install chromium
-      - name: E2E (Playwright drives the real app, started through start.py)
+      - name: "E2E shard ${{ matrix.part }} of 3 (Playwright drives the real app, started through start.py)"
+        if: startsWith(matrix.part, 'e2e-')
         working-directory: tests/e2e
+        shell: bash
         env:
           Pdf__QuestPdfLicense: Evaluation   # test runs only: accepted in Development, refused in production (OI-2, the real licence tier is the owner's decision)
-        run: npx playwright test
+        run: |
+          n="${{ matrix.part }}"; n="${n#e2e-}"
+          npx playwright test --shard="$n/3"
       - name: Keep the Playwright report when E2E fails
-        if: failure()
+        if: failure() && startsWith(matrix.part, 'e2e-')
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02   # v4
         with:
-          name: playwright-${{ matrix.os }}
+          name: playwright-${{ matrix.os }}-${{ matrix.part }}
           path: |
             tests/e2e/playwright-report
             tests/e2e/test-results
             logs
           if-no-files-found: ignore
+
+  build-test:
+    name: build-test (${{ matrix.os }})
+    needs: parts
+    if: always()
+    strategy:
+      matrix:
+        os: [windows-latest, macos-latest]
+    runs-on: ubuntu-latest
+    steps:
+      - name: Every part passed
+        shell: bash
+        run: |
+          echo "parts: ${{ needs.parts.result }}"
+          test "${{ needs.parts.result }}" = "success"

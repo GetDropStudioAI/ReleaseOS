@@ -299,10 +299,19 @@ public sealed class OffboardingService(IDbContextFactory<ReleaseDbContext> dbf, 
         return r.IsOk ? ServiceResult<(string, string, string)>.Ok(found) : r.Failed<(string, string, string)>();
     }
 
+    /// <summary>REOS-198: the export, deletion and purge read the SQLite catalog (sqlite_master), PRAGMAs and an in-memory SQLite archive. Until their Postgres versions are built they stop loudly (the job fails and the
+    /// maintenance pass reports it) instead of failing deep in a query; they have never been silently skipped.</summary>
+    private async Task RequireSqliteAsync(string what, CancellationToken ct)
+    {
+        await using var db = await OpenAsync(ct);
+        if (db.Database.IsNpgsql()) throw new ProviderNotSupportedException(what);
+    }
+
     /// <summary>The job: renders the export, imports it into a clean in-memory instance to prove it reproduces the data, and records the result. Idempotent: a retry starts the render clean.</summary>
     public async Task RunExportAsync(string exportId, CancellationToken ct)
     {
         using var _ = TenantScope.HostWide(); using var __ = WorkspaceScope.HostWide();
+        await RequireSqliteAsync("The tenant export", ct);
         TenantExports? e;
         string slug, name; string tenant;
         await using (var db = await OpenAsync(ct))
@@ -496,6 +505,7 @@ public sealed class OffboardingService(IDbContextFactory<ReleaseDbContext> dbf, 
     public async Task<DeletionOutcome> ExecuteDeletionAsync(string offboardingId, CancellationToken ct)
     {
         using var _ = TenantScope.HostWide(); using var __ = WorkspaceScope.HostWide();
+        await RequireSqliteAsync("Tenant deletion", ct);
         DeletionOutcome? refused = null;
         var r = await RunAsync<bool>(async db =>
         {
@@ -679,6 +689,7 @@ public sealed class OffboardingService(IDbContextFactory<ReleaseDbContext> dbf, 
     public async Task<string?> PurgeAuditAsync(string offboardingId, CancellationToken ct)
     {
         using var _ = TenantScope.HostWide(); using var __ = WorkspaceScope.HostWide();
+        await RequireSqliteAsync("The audit purge", ct);
         string? refused = null;
         var r = await RunAsync<bool>(async db =>
         {

@@ -66,7 +66,7 @@ public sealed class DbAssertionReplayStore(IDbContextFactory<ReleaseDbContext> d
         await db.Set<SsoAssertionReplays>().Where(r => r.TenantId == tenantId && r.ExpiresAt < now).ExecuteDeleteAsync(ct);
         db.Set<SsoAssertionReplays>().Add(new SsoAssertionReplays { TenantId = tenantId, AssertionId = assertionId, SeenAt = now, ExpiresAt = Whole(expiresAt) });
         try { await db.SaveChangesAsync(ct); return true; }
-        catch (DbUpdateException ex) when (ex.InnerException is Microsoft.Data.Sqlite.SqliteException { SqliteErrorCode: 19 }) { return false; }   // the primary key: seen before
+        catch (DbUpdateException ex) when (ReleaseMgmt.Infrastructure.Services.DbRules.IsConstraint(ex)) { return false; }   // the primary key: seen before
     }
 
     private static DateTime Whole(DateTime t) => new(t.Ticks - t.Ticks % TimeSpan.TicksPerSecond, DateTimeKind.Utc);

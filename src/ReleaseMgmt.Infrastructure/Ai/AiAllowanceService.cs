@@ -127,9 +127,9 @@ public sealed class AiAllowanceService(IDbContextFactory<ReleaseDbContext> dbf, 
         var id = Ids.New();
         var created = await db.Database.ExecuteSqlInterpolatedAsync(
             $"""
-             INSERT INTO AiAllowancePeriods (Id, WorkspaceId, TenantId, PeriodStart, PeriodEnd, IncludedMicroUsd, SoftCapPercent, ChatSharePercent, OpenedAt, LastChangedAt)
-             VALUES ({id}, {workspaceId}, COALESCE((SELECT TenantId FROM Workspaces WHERE Id = {workspaceId}), 'default'), {Day(start)}, {Day(end)}, {pol.IncludedMicroUsd}, {pol.SoftCapPercent}, {pol.ChatSharePercent}, {Iso(now)}, {Iso(now)})
-             ON CONFLICT(WorkspaceId, PeriodStart) DO NOTHING
+             INSERT INTO "AiAllowancePeriods" ("Id", "WorkspaceId", "TenantId", "PeriodStart", "PeriodEnd", "IncludedMicroUsd", "SoftCapPercent", "ChatSharePercent", "OpenedAt", "LastChangedAt")
+             VALUES ({id}, {workspaceId}, COALESCE((SELECT "TenantId" FROM "Workspaces" WHERE "Id" = {workspaceId}), 'default'), {Day(start)}, {Day(end)}, {pol.IncludedMicroUsd}, {pol.SoftCapPercent}, {pol.ChatSharePercent}, {Iso(now)}, {Iso(now)})
+             ON CONFLICT("WorkspaceId", "PeriodStart") DO NOTHING
              """, ct) == 1;
         var period = await db.Set<AiAllowancePeriods>().SingleAsync(p => p.WorkspaceId == workspaceId && p.PeriodStart == start, ct);
         if (created)

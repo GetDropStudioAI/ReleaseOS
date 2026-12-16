@@ -47,7 +47,7 @@ public sealed class SecretAccessRecorder(IDbContextFactory<ReleaseDbContext> dbf
             Add(db, tenantId, keyId, secretName, operation, outcome, actorUserId, ws);
             await db.SaveChangesAsync(ct);
         }
-        catch (Exception ex) when (ex is DbUpdateException or InvalidOperationException or Microsoft.Data.Sqlite.SqliteException)
+        catch (Exception ex) when (ex is DbUpdateException or InvalidOperationException or Microsoft.Data.Sqlite.SqliteException or Npgsql.NpgsqlException)
         {
             log.LogError(ex, "The secret access log row for {Operation} of {Secret} ({Outcome}) could not be written", operation, secretName, outcome);
             await AlertAsync(tenantId, "access-log", $"The secret access log could not be written for {operation} of {secretName}: {ex.GetType().Name}", ct);

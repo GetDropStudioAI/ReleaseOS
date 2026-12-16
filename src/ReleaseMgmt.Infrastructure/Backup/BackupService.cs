@@ -4,7 +4,7 @@ using ReleaseMgmt.Domain.Common;
 
 namespace ReleaseMgmt.Infrastructure.Backup;
 
-public sealed record BackupOptions(string ConnectionString, string Directory, TimeSpan Interval)
+public sealed record BackupOptions(string ConnectionString, string Directory, TimeSpan Interval, ReleaseMgmt.Infrastructure.Persistence.DbProvider Provider = ReleaseMgmt.Infrastructure.Persistence.DbProvider.Sqlite)
 {
     public static readonly TimeSpan DefaultInterval = TimeSpan.FromMinutes(15);
 }
@@ -14,10 +14,22 @@ public sealed class BackupService(BackupOptions options, TimeProvider time, IAle
     : BackgroundService
 {
     public DateTime? LastSuccessUtc { get; private set; }
+    private bool _postgresAlerted;
 
     public async Task RunOnceAsync(CancellationToken ct = default)
     {
         var now = time.GetUtcNow().UtcDateTime;
+        if (options.Provider == ReleaseMgmt.Infrastructure.Persistence.DbProvider.Postgres)
+        {
+            // REOS-198: BackupRunner copies a SQLite file. A Postgres database is backed up by the database service (pg_dump, base backups with WAL archiving, or the managed provider's PITR); say so, loudly, once per start.
+            if (!_postgresAlerted)
+            {
+                _postgresAlerted = true;
+                log.LogWarning("Built-in backups are SQLite-only; this host runs on Postgres and takes none. Back the database up with the database service");
+                await alerts.RaiseAsync("Backup", "NotSupportedOnPostgres", "backup", "The built-in backup copies a SQLite file and takes none on Postgres: back the database up with pg_dump or the database service's own backups", ct);
+            }
+            return;
+        }
         try
         {
             var file = BackupRunner.Backup(options.ConnectionString, options.Directory, now);

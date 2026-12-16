@@ -1,5 +1,4 @@
 using System.Net;
-using Microsoft.Data.Sqlite;
 using Microsoft.EntityFrameworkCore;
 using ReleaseMgmt.Api.Reminders;
 using ReleaseMgmt.Infrastructure.Comms;
@@ -278,7 +277,7 @@ public sealed class SyncHealthService(IDbContextFactory<ReleaseDbContext> dbf, T
             db.Set<WebhookDestinations>().Add(w);
             Audit(db, actor, null, "WebhookDestination", w.Id, "Create", null, new { w.Name, w.Kind, norm.Host });   // the URL is a secret: host only
             try { await db.SaveChangesAsync(ct); }
-            catch (DbUpdateException ex) when (ex.InnerException is SqliteException { SqliteErrorCode: 19 } s && s.Message.Contains("UNIQUE"))
+            catch (DbUpdateException ex) when (ReleaseMgmt.Infrastructure.Services.DbRules.IsUniqueViolation(ex))
             {
                 return Bad(SyncGuards.WebhookDuplicate, dup);   // lost a race with another admin; the unique index caught it
             }

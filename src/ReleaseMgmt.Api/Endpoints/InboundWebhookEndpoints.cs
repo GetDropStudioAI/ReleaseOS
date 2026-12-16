@@ -48,8 +48,7 @@ public static class InboundWebhookEndpoints
         }).WithMetadata(new BodySizeLimit(options.MaxBodyBytes));
     }
 
-    private static bool IsBusy(Exception ex) =>
-        ex is Microsoft.Data.Sqlite.SqliteException { SqliteErrorCode: 5 or 6 } || (ex.InnerException is { } inner && IsBusy(inner));
+    private static bool IsBusy(Exception ex) => ReleaseMgmt.Infrastructure.Services.DbRules.IsBusy(ex);
 
     private static IResult TooLarge(InboundWebhookOptions o) =>
         Results.Json(new { guard = RequestBodyLimit.Guard, message = $"The body is larger than the {o.MaxBodyBytes / 1024:N0} KB this receiver accepts" }, statusCode: StatusCodes.Status413PayloadTooLarge);

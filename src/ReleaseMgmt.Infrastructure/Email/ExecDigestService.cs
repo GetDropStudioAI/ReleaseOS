@@ -312,7 +312,7 @@ public sealed class ExecDigestService(IDbContextFactory<ReleaseDbContext> dbf, T
             }, ct);
             if (r.IsOk && r.Value!.StartsWith("missed:", StringComparison.Ordinal)) await RaiseAsync(s.WorkspaceId, r.Value["missed:".Length..], ct);
         }
-        catch (DbUpdateException ex) when (ex.InnerException is Microsoft.Data.Sqlite.SqliteException { SqliteErrorCode: 19 })
+        catch (DbUpdateException ex) when (ReleaseMgmt.Infrastructure.Services.DbRules.IsConstraint(ex))
         {
             // Another host claimed this period between our check and our insert (UNIQUE WorkspaceId, PeriodKey): it sends it. Nothing to do here.
             log.LogInformation("The executive digest for {Period} was claimed by another host", key);

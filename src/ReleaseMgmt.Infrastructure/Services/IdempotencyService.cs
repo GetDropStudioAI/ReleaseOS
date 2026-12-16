@@ -35,7 +35,7 @@ public sealed class IdempotencyService(IDbContextFactory<ReleaseDbContext> dbf, 
             await db.SaveChangesAsync(ct);
             return new(IdempotencyOutcome.Started, row.Id);
         }
-        catch (DbUpdateException ex) when (ex.InnerException is Microsoft.Data.Sqlite.SqliteException { SqliteErrorCode: 19 } && ex.InnerException.Message.Contains("UNIQUE", StringComparison.Ordinal))
+        catch (DbUpdateException ex) when (DbRules.IsUniqueViolation(ex))
         {
             db.ChangeTracker.Clear();
         }

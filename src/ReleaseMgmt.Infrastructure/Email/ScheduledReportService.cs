@@ -517,7 +517,7 @@ public sealed class ScheduledReportService(IDbContextFactory<ReleaseDbContext> d
                 }, ct);
                 if (r.IsOk && r.Value!.StartsWith("missed:", StringComparison.Ordinal)) await RaiseAsync(s.WorkspaceId, s.Id, $"“{s.Name}”: " + r.Value["missed:".Length..], ct);
             }
-            catch (DbUpdateException ex) when (ex.InnerException is Microsoft.Data.Sqlite.SqliteException { SqliteErrorCode: 19 })
+            catch (DbUpdateException ex) when (ReleaseMgmt.Infrastructure.Services.DbRules.IsConstraint(ex))
             {
                 // Another host claimed this period between our check and our insert (UNIQUE ScheduleId, PeriodKey): it sends it. Nothing to do here.
                 log.LogInformation("The scheduled report {Schedule} for {Period} was claimed by another host", s.Id, key);

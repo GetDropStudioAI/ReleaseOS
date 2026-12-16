@@ -23,55 +23,8 @@ public sealed class PgTheoryAttribute : TheoryAttribute
     public PgTheoryAttribute() { if (PgFixture.Dsn is null) Skip = "REOS_PG_DSN is not set: this spike needs a Postgres 16 server (see docs/proposals/postgres-ef-spike-findings.md)"; }
 }
 
-/// <summary>The spike's Npgsql context. Everything the SQLite build gets for free from the provider is spelled out here, so the list of conventions IS the finding:
-/// <list type="bullet">
-/// <item><c>bool</c>: schema.sql (and the generated Postgres schema) keep booleans as 0/1 integers; Npgsql would send <c>boolean</c>.</item>
-/// </list>
-/// <c>int</c> needs nothing: the generated schema types every INTEGER as <c>bigint</c>, and Npgsql reads int8 into the entities' <c>int</c> properties and writes int4 parameters into them (probed, see ProviderTests).
-/// Timestamps and dates need nothing new: <see cref="AppDbContext"/>'s UtcTextConverter / DateTextConverter produce text, and the column is text.</summary>
-public sealed class PgReleaseDbContext(DbContextOptions options) : ReleaseDbContext(options)
-{
-    protected override void ConfigureConventions(ModelConfigurationBuilder b)
-    {
-        base.ConfigureConventions(b);
-        b.Properties<bool>().HaveConversion<BoolToZeroOneConverter<long>>();
-    }
-
-    protected override void OnModelCreating(ModelBuilder mb)
-    {
-        base.OnModelCreating(mb);
-        mb.HasDbFunction(typeof(PgFunctions).GetMethod(nameof(PgFunctions.Glob))!).HasName(PgGlob.Name);
-    }
-}
-
-/// <summary>The name of the Postgres function that stands in for SQLite's <c>X GLOB P</c>: <c>app_glob(val, pat)</c>, which <c>tools/gen_pg_schema.py</c> already emits into the generated schema
-/// (the translated triggers use it). <c>PgGlobTests</c> compares it with SQLite's own <c>glob()</c>.</summary>
-public static class PgGlob
-{
-    public const string Name = "app_glob";
-}
-
-/// <summary>The Postgres twin of <c>EF.Functions.Glob</c> (a SQLite-only method with seven call sites in the shipped services): a plain static method mapped to the SQL function <c>app_glob</c>.</summary>
-public static class PgFunctions
-{
-    public static bool Glob(string? matchExpression, string? pattern) => throw new NotSupportedException("translated to app_glob(...) by EF; not callable client-side");
-}
-
-/// <summary>Rewrites every <c>EF.Functions.Glob(value, pattern)</c> in a query to <see cref="PgFunctions.Glob"/> before EF translates it. A <c>IQueryExpressionInterceptor</c> (public EF API):
-/// the shape the provider seam can take in the app, shown here without touching shipped code.</summary>
-public sealed class PgGlobRewriter : IQueryExpressionInterceptor
-{
-    private static readonly System.Reflection.MethodInfo Sqlite = typeof(SqliteDbFunctionsExtensions).GetMethod(nameof(SqliteDbFunctionsExtensions.Glob), [typeof(DbFunctions), typeof(string), typeof(string)])!;
-    private static readonly System.Reflection.MethodInfo Pg = typeof(PgFunctions).GetMethod(nameof(PgFunctions.Glob))!;
-
-    public Expression QueryCompilationStarting(Expression queryExpression, QueryExpressionEventData eventData) => new Visitor().Visit(queryExpression);
-
-    private sealed class Visitor : ExpressionVisitor
-    {
-        protected override Expression VisitMethodCall(MethodCallExpression node) =>
-            node.Method == Sqlite ? Expression.Call(Pg, Visit(node.Arguments[1]), Visit(node.Arguments[2])) : base.VisitMethodCall(node);
-    }
-}
+/// <summary>The shipped Postgres context (REOS-198 moved the conventions, the <c>app_glob</c> mapping and the Glob rewriter into Infrastructure). The spike keeps its own name so the older tests read as before.</summary>
+public sealed class PgReleaseDbContext(DbContextOptions options) : PostgresReleaseDbContext(options);
 
 /// <summary>The same context with NO Postgres conventions: what you get by swapping UseSqlite for UseNpgsql and changing nothing else.</summary>
 public sealed class PgNaiveContext(DbContextOptions options) : ReleaseDbContext(options);
@@ -190,8 +143,7 @@ public sealed class PgFixture : IAsyncLifetime
 
 public sealed class PgFactory<TContext>(string cs) : IDbContextFactory<ReleaseDbContext> where TContext : ReleaseDbContext
 {
-    private static readonly PgGlobRewriter GlobRewriter = new();
-    private static DbContextOptions<TContext> Options(string cs) => new DbContextOptionsBuilder<TContext>().UseNpgsql(cs).AddInterceptors(GlobRewriter).Options;
+    private static DbContextOptions<TContext> Options(string cs) => new DbContextOptionsBuilder<TContext>().UseNpgsql(cs).AddInterceptors(PgGlobRewriter.Instance).Options;
 
     public ReleaseDbContext CreateDbContext() =>
         (ReleaseDbContext)Activator.CreateInstance(typeof(TContext), Options(cs))!;
@@ -201,7 +153,8 @@ public sealed class PgEnv(string cs)
 {
     public string ConnectionString { get; } = cs;
     public FakeTimeProvider Time { get; } = new(new DateTimeOffset(2026, 10, 20, 14, 0, 0, TimeSpan.Zero));
-    public IDbContextFactory<ReleaseDbContext> Db { get; } = new PgFactory<PgReleaseDbContext>(cs);
+    /// <summary>The shipped factory, as <c>DbRegistration.AddReleaseMgmtDb(DbSettings)</c> builds it.</summary>
+    public IDbContextFactory<ReleaseDbContext> Db { get; } = new PostgresContextFactory(new DbContextOptionsBuilder<PostgresReleaseDbContext>().UseNpgsql(cs).AddInterceptors(PgGlobRewriter.Instance).Options);
     public TrainLifecycleService Trains => new(Db, Time);
     public GateService Gates => new(Db, Time);
     public WaiverService Waivers => new(Db, Time);

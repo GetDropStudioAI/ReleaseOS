@@ -39,6 +39,12 @@ public sealed class DbRuleExceptionHandler : IExceptionHandler
             await ctx.Response.WriteAsJsonAsync(new { guard = ex is ReleaseMgmt.Domain.Secrets.TenantKeyDestroyedException ? ReleaseMgmt.Domain.Secrets.SecretGuards.TenantKeyDestroyed : "SecretUnreadable", message = ex.Message }, ct);
             return true;
         }
+        if (ex is ReleaseMgmt.Infrastructure.Persistence.ProviderNotSupportedException)   // REOS-198: a feature still written for SQLite only, asked of a Postgres host
+        {
+            ctx.Response.StatusCode = StatusCodes.Status501NotImplemented;
+            await ctx.Response.WriteAsJsonAsync(new { guard = ReleaseMgmt.Infrastructure.Persistence.ProviderNotSupportedException.Guard, message = ex.Message }, ct);
+            return true;
+        }
         if (!DbRules.TryGetMessage(ex, out var message)) return false;
         ctx.Response.StatusCode = StatusCodes.Status422UnprocessableEntity;
         await ctx.Response.WriteAsJsonAsync(new { guard = Guards.DbRule, message }, ct);

@@ -104,61 +104,38 @@ public sealed class ReturningAndRuleTests(PgFixture fx, ITestOutputHelper o) : I
     }
 
     [PgFact]
-    public async Task A_trigger_RAISE_is_a_PostgresException_that_the_shipped_DbRules_mapper_does_not_recognise()
+    public async Task A_trigger_RAISE_is_a_DbRule_guard_failure_through_ServiceBase_on_Postgres()
     {
         var e = await fx.NewEnvAsync();
-        // ServiceBase.RunAsync catches DbUpdateException only when DbRules.TryGetMessage (SqliteException code 19) says so: on Npgsql the exception escapes, i.e. a 500 instead of a 422
-        var ex = await Assert.ThrowsAsync<DbUpdateException>(() => new Probe(e.Db, e.Time).IllegalGateUpdate());
-        var pg = Assert.IsType<PostgresException>(ex.InnerException);
-        Assert.Equal("RE001", pg.SqlState);                                    // the generator's one custom SQLSTATE for every trigger RAISE
-        Assert.Equal("Illegal gate status transition", pg.MessageText);
-        Assert.False(DbRules.TryGetMessage(ex, out _));
+        // ServiceBase.RunAsync catches DbUpdateException when DbRules.TryGetMessage says so: since REOS-198 that covers PostgresException too, so the API answers 422 DbRule, not 500
+        var r = await new Probe(e.Db, e.Time).IllegalGateUpdate();
+        Assert.Equal(ResultKind.GuardFailed, r.Kind);
+        var f = Assert.Single(r.Failures);
+        Assert.Equal(ReleaseMgmt.Domain.Services.Guards.DbRule, f.Guard);
+        Assert.Equal("Illegal gate status transition", f.Message);
         Assert.Equal("Pending", e.Scalar("SELECT \"Status\" FROM \"StageGates\" WHERE \"Id\"='g1'"));
     }
 
     [PgFact]
-    public async Task A_Postgres_aware_mapper_gives_the_same_422_text_for_triggers_and_a_readable_text_for_constraints()
+    public async Task The_shipped_mapper_gives_the_same_422_text_for_triggers_and_a_readable_text_for_constraints()
     {
         var e = await fx.NewEnvAsync();
-        var ex = await Assert.ThrowsAsync<DbUpdateException>(() => new Probe(e.Db, e.Time).IllegalGateUpdate());
-        Assert.True(PgDbRules.TryGetMessage(ex, out var message));
+        await using var raw = e.Db.CreateDbContext();   // the exception as it leaves EF, before ServiceBase maps it
+        var g = await raw.Set<StageGates>().SingleAsync(x => x.Id == "g1");
+        g.Status = "Failed"; g.LastChangedByUserId = "rte";
+        var ex = await Assert.ThrowsAsync<DbUpdateException>(() => raw.SaveChangesAsync());
+        var pg = Assert.IsType<PostgresException>(ex.InnerException);
+        Assert.Equal("RE001", pg.SqlState);                                    // the generator's one custom SQLSTATE for every trigger RAISE
+        Assert.True(DbRules.TryGetMessage(ex, out var message));
         Assert.Equal("Illegal gate status transition", message);               // identical to the SQLite service test's expectation
 
         // a UNIQUE failure (the version-slot index the SQLite mapper special-cases by NAME) carries the constraint name on Postgres too
         await using var db = e.Db.CreateDbContext();
         db.Set<ChecklistTasks>().Add(new ChecklistTasks { Id = "k1", StageGateId = "g1", TaskDescription = "dup", OwnerUserId = "rte", SequenceOrder = 77 });
         var dup = await Assert.ThrowsAsync<DbUpdateException>(() => db.SaveChangesAsync());
-        Assert.True(PgDbRules.TryGetMessage(dup, out var dupMessage));
+        Assert.True(DbRules.TryGetMessage(dup, out var dupMessage));
         o.WriteLine(dupMessage);
         Assert.StartsWith("UNIQUE constraint failed: ChecklistTasks", dupMessage);
-        Assert.False(PgDbRules.TryGetMessage(new DbUpdateException("x", new InvalidOperationException()), out _));
-    }
-}
-
-/// <summary>The spike's candidate for the Postgres sibling of <see cref="DbRules"/>: SQLSTATE RE001 is a rule trigger (message = the rule text); class 23 is a constraint, worded like SQLite's
-/// "UNIQUE constraint failed: Table.Column" so callers (and the one text special-case, UX_Trains_VersionSlot) keep working. Lives in the spike project only.</summary>
-public static class PgDbRules
-{
-    public static bool TryGetMessage(Exception ex, out string message)
-    {
-        for (var e = ex; e is not null; e = e.InnerException!)
-        {
-            if (e is PostgresException p)
-            {
-                message = p.SqlState switch
-                {
-                    "RE001" => p.MessageText,
-                    "23505" => $"UNIQUE constraint failed: {p.TableName}.{p.ConstraintName}",
-                    "23503" => $"FOREIGN KEY constraint failed: {p.TableName}.{p.ConstraintName}",
-                    "23502" => $"NOT NULL constraint failed: {p.TableName}.{p.ColumnName}",
-                    "23514" => $"CHECK constraint failed: {p.TableName}.{p.ConstraintName}",
-                    _ => "",
-                };
-                if (message.Length > 0) return true;
-            }
-            if (e.InnerException is null) break;
-        }
-        message = "";
-        return false;
+        Assert.False(DbRules.TryGetMessage(new DbUpdateException("x", new InvalidOperationException()), out _));
     }
 }

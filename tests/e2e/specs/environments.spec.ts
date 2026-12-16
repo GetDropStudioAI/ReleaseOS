@@ -156,6 +156,7 @@ test('a Viewer reads environments and their SLO but has no way to change them', 
   await json(page, 'POST', '/api/v1/environments', { name, kind: 'Staging' })
   await page.getByRole('button', { name: /account and appearance/ }).click()
   await page.getByRole('button', { name: 'Sign out', exact: true }).click()
+  await expect(page.locator('input[type=email]')).toBeVisible({ timeout: 30000 })   // the sign-out has finished before the next sign-in navigates
   await signIn(page, 'env-viewer@example.com', 'Viewer')
   await openEnvironments(page)
   await expect(page.getByText('Read only', { exact: true })).toBeVisible()

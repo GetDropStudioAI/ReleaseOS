@@ -19,6 +19,7 @@ public sealed class JiraWritebackWorker(JiraWritebackService service, IDbContext
     protected override async Task ExecuteAsync(CancellationToken stop)
     {
         if (!JiraWritebackConfig.HostEnabled(config)) { log.LogInformation("Jira write-back is off for the host; the worker is not running"); return; }
+        if (JobQueue.DeliveryQueue.On(config, JobQueue.DeliveryQueue.Jira)) return;   // REOS-201: the durable queue runs the pass (Jobs:Queue:Jira)
         var failing = false;
         try
         {

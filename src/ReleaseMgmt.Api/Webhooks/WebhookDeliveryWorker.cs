@@ -12,11 +12,12 @@ namespace ReleaseMgmt.Api.Webhooks;
 /// <c>Webhooks:Out:Worker:Enabled</c> false stops it (tests that drive the processor with a frozen clock).
 /// </summary>
 public sealed class WebhookDeliveryWorker(WebhookDeliveryProcessor processor, WebhookSubscriptionService subscriptions, IDbContextFactory<ReleaseDbContext> dbf, SyncAlertWriter alerts, WebhookOutOptions options,
-    TimeProvider time, ILogger<WebhookDeliveryWorker> log) : BackgroundService
+    TimeProvider time, ILogger<WebhookDeliveryWorker> log, IConfiguration? config = null) : BackgroundService
 {
     protected override async Task ExecuteAsync(CancellationToken stop)
     {
         if (!options.WorkerEnabled) return;
+        if (config is not null && ReleaseMgmt.Infrastructure.JobQueue.DeliveryQueue.On(config, ReleaseMgmt.Infrastructure.JobQueue.DeliveryQueue.WebhooksOut)) return;   // REOS-201: the durable queue sends and prunes (Jobs:Queue:WebhooksOut)
         var nextPrune = time.GetUtcNow();
         var failing = false;
         try

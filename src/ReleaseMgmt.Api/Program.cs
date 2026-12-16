@@ -214,6 +214,10 @@ builder.Services.AddProblemDetails();
 builder.Services.AddSingleton(new BackupOptions(connectionString, config["Backup:Directory"] ?? "data/backups", BackupOptions.DefaultInterval));
 builder.Services.AddSingleton<BackupService>();
 builder.Services.AddHostedService(sp => sp.GetRequiredService<BackupService>());
+// REOS-201: backups on the durable queue with Jobs:Queue:Backup (default off: the loop above runs and the schedule lists nothing)
+builder.Services.AddSingleton<ReleaseMgmt.Infrastructure.Backup.BackupJobHandler>();
+builder.Services.AddSingleton<ReleaseMgmt.Infrastructure.JobQueue.IJobHandler>(sp => sp.GetRequiredService<ReleaseMgmt.Infrastructure.Backup.BackupJobHandler>());
+builder.Services.AddSingleton<ReleaseMgmt.Infrastructure.JobQueue.IJobScheduleSource>(sp => sp.GetRequiredService<ReleaseMgmt.Infrastructure.Backup.BackupJobHandler>());
 builder.Services.AddNotificationScheduling(config);   // REOS-37: reminders, escalation, inbox, My work, team webhooks
 builder.Services.AddCommDispatch(config);   // REOS-45: comm dispatch service, webhook sender, fail-closed default renderer
 builder.Services.AddSingleton<ReleaseMgmt.Infrastructure.Comms.ICommDispatchRenderer, ReleaseMgmt.Api.Comms.CommHydrationAdapter>();   // dispatch renders through the REOS-44 hydrator (wins over the fail-closed default)

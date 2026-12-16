@@ -56,6 +56,22 @@ if (args is ["residency-audit"])
     return findings.Count == 0 ? 0 : 1;
 }
 
+// CLI verb: `ReleaseMgmt.Api migrate --expand-only [--upgrades <dir>]` (REOS-204, docs/BLUE_GREEN.md) applies the db/upgrades scripts that bring the database to THIS build's
+// schema, in order, each in its own transaction with its guard, and only scripts that are additive (the old colour keeps running against them). It refuses a table rebuild
+// or a drop. The database is Db:Path (Db__Path). Exit 0 = done or nothing to do, 1 = a step failed (the database is as before that step), 2 = refused.
+if (args is ["migrate", ..])
+{
+    var cfg = new ConfigurationBuilder().AddJsonFile("appsettings.json", optional: true).AddEnvironmentVariables().Build();   // the two flags are read by hand: a bare --expand-only must not swallow the next argument
+    if (!args.Contains("--expand-only"))
+    {
+        Console.Error.WriteLine("migrate runs only with --expand-only: a contract step (a table rebuild or a drop) is never run by this verb; see docs/BLUE_GREEN.md.");
+        return 2;
+    }
+    var dbFile = cfg["Db:Path"] ?? Path.Combine("data", "releasemgmt.db");
+    var upgradesDir = (Array.IndexOf(args, "--upgrades") is var ui and >= 0 && ui + 1 < args.Length ? args[ui + 1] : null) ?? cfg["Migrate:UpgradesDirectory"] ?? Path.Combine(AppContext.BaseDirectory, "db", "upgrades");
+    return ReleaseMgmt.Infrastructure.Persistence.ExpandOnlyMigrator.Run(dbFile, upgradesDir, Console.Out, Console.Error);
+}
+
 var builder = WebApplication.CreateBuilder(args);
 // REOS-70: preserveStaticLogger gives each host its own logger (disposed with the host) and leaves the static Log.Logger alone, so hosts in one process
 // (the in-process test servers) never write to each other's file. One production host behaves as before: same configuration, enrichers and file sink.
@@ -258,8 +274,11 @@ else app.Logger.LogInformation("Data Protection key ring protection: {Protector}
 await using (var scope = app.Services.CreateAsyncScope())
 {
     await using var db = await scope.ServiceProvider.GetRequiredService<IDbContextFactory<ReleaseDbContext>>().CreateDbContextAsync();
-    await UpgradeGuard.EnsureNoManualUpgradePendingAsync(db);   // Q-SEC-B8m: an older database needs its db/upgrades script first
-    await db.Database.MigrateAsync();
+    var upgradeState = await UpgradeGuard.EnsureNoManualUpgradePendingAsync(db);   // Q-SEC-B8m: an older database needs its db/upgrades script first
+    if (upgradeState == UpgradeState.AheadOfThisBuild)
+        app.Logger.LogWarning("The database is ahead of this build: a newer build's expand step has run (docs/BLUE_GREEN.md). Starting without migrating. This is expected for the old colour during a blue/green deploy, and only until it is replaced.");
+    else
+        await db.Database.MigrateAsync();
     // REOS-73 (Q-053e): webhook addresses stored before the change are encrypted now; idempotent, and before anything reads WebhookDestinations.
     await ReleaseMgmt.Infrastructure.Comms.WebhookUrlProtectionUpgrade.RunAsync(connectionString, scope.ServiceProvider.GetRequiredService<ReleaseMgmt.Infrastructure.Comms.IWebhookUrlVault>(),
         app.Services.GetRequiredService<TimeProvider>().GetUtcNow().UtcDateTime, app.Logger);

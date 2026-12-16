@@ -116,7 +116,7 @@ public class MultiProcessJobQueueTests
             polling.Cancel(); await apiLoad;
             var five = statuses.Count(s => s >= 500); var network = statuses.Count(s => s == -1);
             Assert.Equal(0, five);
-            var logs = string.Join("\n", nodes.Select(n => n.App.Output)) + "\n" + string.Join("\n", nodes.SelectMany(n => LogFiles(n.Root)).Select(File.ReadAllText));
+            var logs = string.Join("\n", nodes.Select(n => n.App.Output)) + "\n" + string.Join("\n", nodes.SelectMany(n => LogFiles(n.Root)).Select(ReadShared));
             Assert.DoesNotContain("SQLITE_BUSY", logs, StringComparison.OrdinalIgnoreCase);
             Assert.DoesNotContain("database is locked", logs, StringComparison.OrdinalIgnoreCase);
             Assert.DoesNotContain("SQLITE_LOCKED", logs, StringComparison.OrdinalIgnoreCase);
@@ -132,6 +132,9 @@ public class MultiProcessJobQueueTests
             if (Environment.GetEnvironmentVariable("DR_KEEP") != "1") DisasterRecoveryDrill.DeleteWithRetry(scratch);
         }
     }
+
+    /// <summary>A log file a live process still has open (Windows refuses a plain read).</summary>
+    private static string ReadShared(string file) { using var fs = new FileStream(file, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete); using var sr = new StreamReader(fs); return sr.ReadToEnd(); }
 
     private static IEnumerable<string> LogFiles(string root) => Directory.Exists(Path.Combine(root, "logs")) ? Directory.GetFiles(Path.Combine(root, "logs"), "*.log") : [];
 

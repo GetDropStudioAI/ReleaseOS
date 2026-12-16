@@ -24,7 +24,14 @@ public sealed record JobOptions(
         return TimeSpan.FromSeconds(Math.Min(seconds, BackoffMax.TotalSeconds));
     }
 
+    /// <summary>REOS-201 group A: the worker also defaults on when one of the scheduler and poller keys (<see cref="SchedulerQueueKeys"/>) is on; an explicit <c>Jobs:Worker:Enabled</c> always wins.</summary>
     public static JobOptions From(IConfiguration c)
+    {
+        var o = FromKeys(c);
+        return !o.WorkerEnabled && c["Jobs:Worker:Enabled"] is null && SchedulerQueueKeys.AnyOn(c) ? o with { WorkerEnabled = true } : o;
+    }
+
+    private static JobOptions FromKeys(IConfiguration c)
     {
         int Int(string key, int fallback, int min, int max)
         {

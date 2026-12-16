@@ -7,7 +7,7 @@ using Microsoft.Data.Sqlite;
 namespace ReleaseMgmt.DrDrill;
 
 /// <summary>
-/// REOS-201 (finish C), docs/LOAD_TEST.md section 6. Several REAL API processes (the built ReleaseMgmt.Api.dll, started as an operator would, <see cref="AppProcess"/>) share ONE SQLite database file with the durable queue on, and the
+/// REOS-201 (finish C), docs/LOAD_TEST.md section 7. Several REAL API processes (the built ReleaseMgmt.Api.dll, started as an operator would, <see cref="AppProcess"/>) share ONE SQLite database file with the durable queue on, and the
 /// test proves, from outside, what the in-process multi-host tests could only approximate:
 ///  1. every one of hundreds of jobs runs exactly once (queue rows AND an append-only run log written by the jobs themselves, <c>loadtest.probe</c>, which exists only when <c>Jobs:LoadProbe:LogPath</c> is set),
 ///  2. a process that is killed (SIGKILL, no shutdown) while it holds leases loses nothing: the survivors take its jobs back after the lease ends and each completes once (second attempt, one LeaseExpired audit row),
@@ -84,7 +84,7 @@ public class MultiProcessJobQueueTests
                 Assert.Equal(1, lines.Count(l => l.Kind == 'E' && l.Job == id));
             }
             Assert.Equal(0, Count(db, "SELECT COUNT(*) FROM Jobs WHERE Type='loadtest.probe' AND (AttemptCount <> 1 OR Status <> 'Done' OR LeaseOwner IS NOT NULL)"));
-            Assert.Equal(0, Count(db, "SELECT COUNT(*) FROM AuditEvents WHERE EntityType='Job' AND Action='LeaseExpired'"));   // no live worker lost a lease during the flood (lease 20 s; see docs/LOAD_TEST.md section 6 for what 5 s did)
+            Assert.Equal(0, Count(db, "SELECT COUNT(*) FROM AuditEvents WHERE EntityType='Job' AND Action='LeaseExpired'"));   // no live worker lost a lease during the flood (lease 20 s; see docs/LOAD_TEST.md section 7 for what 5 s did)
             var byWorker = lines.Where(l => l.Kind == 'S').GroupBy(l => l.Worker.Split(':')[1]).ToDictionary(g => g.Key, g => g.Count());
             Assert.True(byWorker.Count >= 2, "the work was done by more than one process: " + string.Join(", ", byWorker));
             report.AppendLine($"- Exactly once: {jobs} jobs Done in {drainSeconds:0.0} s ({jobs / drainSeconds:0} jobs/s across {procs} processes), every job has one start line, one end line and AttemptCount 1; per-process starts: {string.Join(", ", byWorker.OrderBy(k => k.Key).Select(k => $"pid {k.Key}: {k.Value}"))}.");

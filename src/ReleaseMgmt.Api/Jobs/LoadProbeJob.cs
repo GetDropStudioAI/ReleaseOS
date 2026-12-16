@@ -4,7 +4,7 @@ using ReleaseMgmt.Infrastructure.JobQueue;
 namespace ReleaseMgmt.Api.Jobs;
 
 /// <summary>
-/// REOS-201 (finish C): a job type that exists ONLY so the multi-process load run (docs/LOAD_TEST.md, section 6; tests/ReleaseMgmt.DrDrill.Tests/MultiProcessJobQueueTests.cs) can observe what the queue really did across several OS
+/// REOS-201 (finish C): a job type that exists ONLY so the multi-process load run (docs/LOAD_TEST.md, section 7; tests/ReleaseMgmt.DrDrill.Tests/MultiProcessJobQueueTests.cs) can observe what the queue really did across several OS
 /// processes. Registered only when <c>Jobs:LoadProbe:LogPath</c> is set (default: unset, so no production host has the type and it would leave such a job untouched). Each run appends one line when it starts and one when it ends to that
 /// path with this process's id added (<c>&lt;LogPath&gt;.&lt;pid&gt;</c>: one file per process, because .NET's FileMode.Append is not O_APPEND on Linux and two processes appending to one file overwrite each other's lines): <c>S|E &lt;jobId&gt; &lt;attempt&gt; &lt;workerId&gt;</c>. It holds the job for <c>holdMs</c> from its payload (default 0) so a test can kill the process while it holds a lease.
 /// No schema, no side effect on the database: the queue's own rows say the rest.

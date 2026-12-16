@@ -11,15 +11,15 @@ permissions:
   contents: read
 
 jobs:
-  # The work of build-test is split into parallel parts (one job each, its own runner) because one Windows job took about 3.5 hours and the hosted runner
-  # lost contact once. Every test still runs exactly once: the fast .NET projects and scripts, the Api tests in 3 chunks of whole classes (tools/test_chunks.py),
-  # and the Playwright suite in 3 shards. The job called build-test (<os>) at the end only reports whether every part passed, so its name stays stable.
+  # The Windows work of build-test is split into parallel parts (one job each, its own runner) because one Windows job took about 3.5 hours and the hosted runner
+  # lost contact once. macOS stays one job: macOS runners are scarce, so splitting it would queue. Every test still runs exactly once: the fast .NET projects and scripts, the Api tests in 3 chunks of whole classes (tools/test_chunks.py),
+  # and the Playwright suite in 3 shards. The job called build-test (windows-latest) at the end only reports whether every part passed, so its name stays stable.
   parts:
     name: build-test part (${{ matrix.os }}, ${{ matrix.part }})
     strategy:
       fail-fast: false
       matrix:
-        os: [windows-latest, macos-latest]
+        os: [windows-latest]
         part: [fast, api-1, api-2, api-3, e2e-1, e2e-2, e2e-3]
     runs-on: ${{ matrix.os }}
     steps:
@@ -117,16 +117,81 @@ jobs:
           if-no-files-found: ignore
 
   build-test:
-    name: build-test (${{ matrix.os }})
+    name: build-test (windows-latest)
     needs: parts
     if: always()
-    strategy:
-      matrix:
-        os: [windows-latest, macos-latest]
     runs-on: ubuntu-latest
     steps:
-      - name: Every part passed
+      - name: Every Windows part passed
         shell: bash
         run: |
           echo "parts: ${{ needs.parts.result }}"
           test "${{ needs.parts.result }}" = "success"
+
+  build-test-macos:
+    name: build-test (macos-latest)
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262   # v4
+      - uses: actions/setup-dotnet@67a3573c9a986a3f9c594539f4ab511d57bb3ce9   # v4
+        with:
+          dotnet-version: 10.0.x
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020   # v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: src/ReleaseMgmt.Web/package-lock.json
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065   # v5
+        with:
+          python-version: '3.12'
+      - name: Build web
+        working-directory: src/ReleaseMgmt.Web
+        run: |
+          npm ci
+          npm run build
+      - name: Web unit tests
+        working-directory: src/ReleaseMgmt.Web
+        run: npm test
+      - name: "Design tokens match the Figma export (tools/gen_tokens.py --check)"
+        run: python tools/gen_tokens.py --check
+      - name: Build
+        run: dotnet build ReleaseMgmt.sln --configuration Release
+      - name: Test
+        run: dotnet test ReleaseMgmt.sln --configuration Release --no-build --filter "Category!=Load"
+      - name: "Load test, alone (the timing test must not share the runner with the other test projects, REOS-145)"
+        run: dotnet test tests/ReleaseMgmt.Api.Tests/ReleaseMgmt.Api.Tests.csproj --configuration Release --no-build --filter "Category=Load"
+      - name: Schema reference suite (493 cases)
+        run: python tests/reference/test_schema.py
+      - name: Manual upgrade scripts reach db/schema.sql
+        run: python tests/reference/test_upgrades.py
+      - name: "Tooling tests (start.py: reset, control channel, database upgrade)"
+        run: python tests/tools/test_start.py
+      - name: "Webhook receiver samples (C#, JavaScript, Python) verify the documented signature vector (REOS-164)"
+        run: python tests/tools/test_webhook_samples.py
+      - name: "Install Terraform (pinned version, SHA-256 checked in tools/install_terraform.py; no third-party action; used only for fmt and validate)"
+        run: python tools/install_terraform.py
+      - name: "Regional infrastructure audit: lint, residency rules and terraform fmt/validate over infra/ (REOS-204; nothing is ever planned or applied)"
+        run: |
+          python tools/infra_audit.py
+          python tests/tools/test_install_terraform.py
+          python tests/tools/test_infra.py
+      - name: Install e2e dependencies
+        working-directory: tests/e2e
+        run: |
+          npm ci
+          npx playwright install chromium
+      - name: E2E (Playwright drives the real app, started through start.py)
+        working-directory: tests/e2e
+        env:
+          Pdf__QuestPdfLicense: Evaluation   # test runs only: accepted in Development, refused in production (OI-2, the real licence tier is the owner's decision)
+        run: npx playwright test
+      - name: Keep the Playwright report when E2E fails
+        if: failure()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02   # v4
+        with:
+          name: playwright-macos
+          path: |
+            tests/e2e/playwright-report
+            tests/e2e/test-results
+            logs
+          if-no-files-found: ignore

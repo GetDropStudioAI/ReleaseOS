@@ -2,7 +2,7 @@ import { useCallback, useEffect, useState } from 'react'
 import { exportJobFileUrl, type ExportJob } from '../api'
 import { getRecentExportJobs } from '../exchangeApi'
 import { errMsg } from '../format'
-import { DataTable, ErrorState, LoadingState, Panel, ScrollRegion, StatusChip, TwoLine, type Column } from '../ui'
+import { DataTable, ErrorState, LoadingState, Panel, StatusChip, TwoLine, type Column } from '../ui'
 import { kb, shortSha, stamp } from './exchangeLogic'
 
 const POLL_MS = 3000
@@ -41,7 +41,7 @@ export function ExportJobs() {
       footer="Records are kept: an export is never deleted, and its file is kept for the retention period (365 days unless configured otherwise).">
       {error && <ErrorState what="Export jobs" message={error} onRetry={load} />}
       {jobs === null ? (error ? null : <LoadingState what="export jobs" />)
-        : <ScrollRegion label="Recent export jobs"><DataTable caption="Recent export jobs" columns={columns} rows={jobs} rowKey={j => j.id} empty="No exports yet. Generate a release report, run sheet or scorecard from a release's Exports panel." /></ScrollRegion>}
+        : <DataTable caption="Recent export jobs" columns={columns} rows={jobs} rowKey={j => j.id} empty="No exports yet. Generate a release report, run sheet or scorecard from a release's Exports panel." />}
     </Panel>
   )
 }

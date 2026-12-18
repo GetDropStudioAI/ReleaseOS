@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react'
 import { getMe } from '../api.ts'
 import { errMsg } from '../format.ts'
-import { DataTable, ErrorState, LoadingState, Notice, Panel, ScrollRegion, type Column } from '../ui'
+import { DataTable, ErrorState, LoadingState, Notice, Panel, type Column } from '../ui'
 import '../mgmt/mgmt.css'
 import './billing.css'
 import { getPrices } from './billingApi.ts'
@@ -56,9 +56,9 @@ export function Pricing() {
         {list && (
           <>
             {!list.billingEnabled && <Notice tone="info" title={BILLING_OFF_TITLE}>{BILLING_OFF_BODY} The prices below are for information.</Notice>}
-            <Panel title="Plans" subtitle={`Prices in ${list.currency}, exclude tax`}><ScrollRegion label="Plans"><DataTable caption="Plans" columns={planColumns} rows={list.plans} rowKey={p => p.key} empty="No plans are on offer." /></ScrollRegion></Panel>
-            <Panel title="Add-on modules" subtitle="Optional modules that are not part of every plan"><ScrollRegion label="Add-on modules"><DataTable caption="Add-on modules" columns={addOnColumns} rows={list.addOns} rowKey={a => a.moduleKey} empty="No add-on modules are on offer." /></ScrollRegion></Panel>
-            <Panel title="AI credit packs" subtitle="The AI module has an included allowance; packs add credits to one workspace"><ScrollRegion label="AI credit packs"><DataTable caption="AI credit packs" columns={packColumns} rows={list.creditPacks} rowKey={p => p.key} empty="No credit packs are on offer." /></ScrollRegion></Panel>
+            <Panel title="Plans" subtitle={`Prices in ${list.currency}, exclude tax`}><DataTable caption="Plans" columns={planColumns} rows={list.plans} rowKey={p => p.key} empty="No plans are on offer." /></Panel>
+            <Panel title="Add-on modules" subtitle="Optional modules that are not part of every plan"><DataTable caption="Add-on modules" columns={addOnColumns} rows={list.addOns} rowKey={a => a.moduleKey} empty="No add-on modules are on offer." /></Panel>
+            <Panel title="AI credit packs" subtitle="The AI module has an included allowance; packs add credits to one workspace"><DataTable caption="AI credit packs" columns={packColumns} rows={list.creditPacks} rowKey={p => p.key} empty="No credit packs are on offer." /></Panel>
             <Panel title="Trial and payment">
               <div className="mg-stack">
                 <p>{trialText(list)}</p>

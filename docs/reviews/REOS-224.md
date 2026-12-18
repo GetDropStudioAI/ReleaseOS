@@ -30,7 +30,19 @@ Scope: `src/` only. `db/schema.sql` and `db/analytics.sql` are untouched (analyt
 
 ## 3. Counts [V]
 
-(filled in section 5 when the Api runs end)
+| Suite | Provider | Passed | Failed | Skipped |
+|---|---|---:|---:|---:|
+| Domain | SQLite | 736 | 0 | 0 |
+| Infrastructure | SQLite | 1,060 | 0 | 0 |
+| Api | SQLite | 1,712 | 0 | 0 |
+| `tests/reference/test_schema.py` | | 1,855 | 0 | |
+| Build `-c Release --no-incremental` | | 0 warnings, 0 errors | | |
+| Infrastructure | Postgres, before (base `de234a5`, first run of this session) | 884 | 104 | 50 |
+| Infrastructure | Postgres, after | 891 + the fixes below (last full run, before the last 3 test additions) | 88 | 61 |
+| Api | Postgres, after (2 h 45 m) | 1,301 | 272 | 115 (SqliteOnly) |
+| Api | Postgres, before | **not measured as a full run**: it was killed by a worker restart at about 1 h 50 m. Instead the 272 failing tests were re-run on base `de234a5`: **the same 272 fail** (0 regressions, 0 fixed by this branch in the Api suite) | | |
+
+The Api suite's 272 are all outside shipped code: about 195 are SQLite spelled in test SQL (`INSERT OR IGNORE`, `||`, `group_concat`, `ifnull`, `json_*`, `printf`, `PRAGMA`, `BEGIN`), about 25 are the deliberate analytics 501, the rest are test fakes that open the SQLite file (comm dispatch renderer, ExecDigest). Not comparable with REOS-226's 1,450 of 1,707: that run carried a test-side SQL shim that main does not have, and REOS-225 has since marked 115 to 125 tests SqliteOnly. The product fixes of this story show in the Infrastructure suite (AI allowance concurrency, lease reclaim once, export claim once, all red on Postgres before and green after) and in the 20 new `ProviderPortabilityTests`/offboarding/export tests that run on both providers.
 
 ## 4. Not done
 

@@ -88,12 +88,14 @@ TenantScope.Strict = config.GetValue<bool>("Tenancy:RequireTenantContext");   //
 ReleaseMgmt.Infrastructure.Residency.ResidencyPolicy.Enforce(config);   // REOS-204: with Residency:Enabled a host that keeps data, keys, backups or logs outside its own region does not start (fail fast)
 AllowedHostsGuard.Enforce(builder.Environment, config);   // REOS-68: outside Development, AllowedHosts must name the host (fail fast)
 builder.Services.AddSingleton(ReleaseMgmt.Infrastructure.Services.PublicLinks.From(config));   // REOS-139 / D52: App:PublicBaseUrl; a bad value stops the host here, an unset one means no links
+// REOS-198: Db:Provider = Sqlite (default) or Postgres. Db:Path still names where the host keeps its data directory defaults (imports, backups) on either provider.
+var dbSettings = ReleaseMgmt.Infrastructure.Persistence.DbSettings.From(config);
 var dbPath = config["Db:Path"] ?? "data/releasemgmt.db";
-Directory.CreateDirectory(Path.GetDirectoryName(Path.GetFullPath(dbPath))!);
-var connectionString = $"Data Source={dbPath}";
+if (!dbSettings.IsPostgres) Directory.CreateDirectory(Path.GetDirectoryName(Path.GetFullPath(dbPath))!);
+var connectionString = dbSettings.ConnectionString;
 
 builder.Services.AddSingleton(TimeProvider.System);
-builder.Services.AddReleaseMgmtDb(connectionString);
+builder.Services.AddReleaseMgmtDb(dbSettings);
 builder.Services.AddSingleton<IAlertSink, LoggingAlertSink>();
 builder.Services.AddSingleton(ReleaseMgmt.Infrastructure.Observability.ObservabilityOptions.From(config));   // REOS-206: SLO targets and alert thresholds (provisional defaults, Q-206a); a bad value stops the host here
 builder.Services.AddSingleton<ReleaseMgmt.Infrastructure.Observability.TenantMetrics>();
@@ -192,7 +194,8 @@ builder.Services.AddSingleton<GateAgeMap>();   // REOS-215: business days overdu
 builder.Services.AddSingleton<AnalyticsService>();   // REOS-46 analytics M1-M24 (read-only, own connection)
 builder.Services.AddSingleton<CabMinutesBuilder>();   // REOS-181 the CAB minutes PDF (behind RequireModule("cab"))
 builder.Services.AddSingleton<PortfolioReportBuilder>();   // REOS-121 the portfolio PDF
-builder.Services.AddSingleton<IAnalyticsConnectionFactory>(new SqliteAnalyticsConnectionFactory(connectionString));
+if (dbSettings.IsPostgres) builder.Services.AddSingleton<IAnalyticsConnectionFactory, UnsupportedAnalyticsConnectionFactory>();   // REOS-198: db/analytics.sql is SQLite SQL; its Postgres translation is a later step, and until then the analytics endpoints answer 501 NotSupportedOnProvider
+else builder.Services.AddSingleton<IAnalyticsConnectionFactory>(new SqliteAnalyticsConnectionFactory(connectionString));
 builder.Services.AddSingleton<ReleaseMgmt.Api.Sync.SyncHealthService>();   // REOS-42 sync health, connector-wide banner state, webhook allowlist
 builder.Services.AddCommunications();   // REOS-43/44 comm library, T-minus schedule, token hydration
 builder.Services.AddSyncEngine(config, builder.Environment.IsDevelopment());   // REOS-39/40/41: ITSM connectors, poller, watchdog, credentials (Data Protection)
@@ -214,7 +217,7 @@ ReleaseMgmt.Api.Offboarding.OffboardingRegistration.AddOffboarding(builder.Servi
 builder.Services.AddProxyHeaders(config);   // SEC-E5: X-Forwarded-For/Proto from trusted proxies only
 builder.Services.AddExceptionHandler<DbRuleExceptionHandler>();
 builder.Services.AddProblemDetails();
-builder.Services.AddSingleton(new BackupOptions(connectionString, config["Backup:Directory"] ?? "data/backups", BackupOptions.DefaultInterval));
+builder.Services.AddSingleton(new BackupOptions(connectionString, config["Backup:Directory"] ?? "data/backups", BackupOptions.DefaultInterval, dbSettings.Provider));
 builder.Services.AddSingleton<BackupService>();
 builder.Services.AddHostedService(sp => sp.GetRequiredService<BackupService>());
 // REOS-201: backups on the durable queue with Jobs:Queue:Backup (default off: the loop above runs and the schedule lists nothing)
@@ -281,14 +284,20 @@ else app.Logger.LogInformation("Data Protection key ring protection: {Protector}
 await using (var scope = app.Services.CreateAsyncScope())
 {
     await using var db = await scope.ServiceProvider.GetRequiredService<IDbContextFactory<ReleaseDbContext>>().CreateDbContextAsync();
-    var upgradeState = await UpgradeGuard.EnsureNoManualUpgradePendingAsync(db);   // Q-SEC-B8m: an older database needs its db/upgrades script first
-    if (upgradeState == UpgradeState.AheadOfThisBuild)
-        app.Logger.LogWarning("The database is ahead of this build: a newer build's expand step has run (docs/BLUE_GREEN.md). Starting without migrating. This is expected for the old colour during a blue/green deploy, and only until it is replaced.");
+    if (dbSettings.IsPostgres)
+        await PgSchemaMigrator.ApplyAsync(connectionString, PgSchemaMigrator.LoadSchema(config), app.Logger);   // REOS-198: the generated Postgres schema, once, under an advisory lock (the SQLite migrations are SQLite DDL)
     else
-        await db.Database.MigrateAsync();
-    // REOS-73 (Q-053e): webhook addresses stored before the change are encrypted now; idempotent, and before anything reads WebhookDestinations.
-    await ReleaseMgmt.Infrastructure.Comms.WebhookUrlProtectionUpgrade.RunAsync(connectionString, scope.ServiceProvider.GetRequiredService<ReleaseMgmt.Infrastructure.Comms.IWebhookUrlVault>(),
-        app.Services.GetRequiredService<TimeProvider>().GetUtcNow().UtcDateTime, app.Logger);
+    {
+        var upgradeState = await UpgradeGuard.EnsureNoManualUpgradePendingAsync(db);   // Q-SEC-B8m: an older database needs its db/upgrades script first
+        if (upgradeState == UpgradeState.AheadOfThisBuild)
+            app.Logger.LogWarning("The database is ahead of this build: a newer build's expand step has run (docs/BLUE_GREEN.md). Starting without migrating. This is expected for the old colour during a blue/green deploy, and only until it is replaced.");
+        else
+            await db.Database.MigrateAsync();
+        // REOS-73 (Q-053e): webhook addresses stored before the change are encrypted now; idempotent, and before anything reads WebhookDestinations.
+        // (Postgres starts from an empty schema built after that change, so there is nothing legacy to upgrade there.)
+        await ReleaseMgmt.Infrastructure.Comms.WebhookUrlProtectionUpgrade.RunAsync(connectionString, scope.ServiceProvider.GetRequiredService<ReleaseMgmt.Infrastructure.Comms.IWebhookUrlVault>(),
+            app.Services.GetRequiredService<TimeProvider>().GetUtcNow().UtcDateTime, app.Logger);
+    }
     // REOS-202: credential files written before per-tenant envelopes are upgraded; idempotent, never loses a credential, failures become SyncAlerts (the app still starts).
     using (ReleaseMgmt.Domain.Common.TenantScope.HostWide())
     {

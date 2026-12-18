@@ -151,20 +151,17 @@ public sealed class ServiceRemainderTests(PgFixture fx) : IClassFixture<PgFixtur
         }, default);
     }
 
-    /// <summary>The SQLite twin asserts a <c>GuardFailed</c> result with guard <c>DbRule</c> and the rule text. On Postgres the shipped <c>DbRules</c> only knows <c>SqliteException</c>, so the
-    /// <c>PostgresException</c> (SQLSTATE RE001, the rule text) escapes <c>ServiceBase.RunAsync</c> as a <c>DbUpdateException</c>: on the API a 500 where CLAUDE.md rule 1 requires 422 <c>{guard:"DbRule"}</c>.
-    /// This test PINS that gap so it is recorded as a passing fact rather than a red test; when the provider seam lands (spike condition 4) it must fail, and then be replaced by the
-    /// real twin (<c>ResultKind.GuardFailed</c>, <c>DbRule</c>, "Illegal gate status transition"). The row is rolled back either way.</summary>
+    /// <summary>The twin of ServiceTests.A_trigger_abort_becomes_a_DbRule_guard_failure_not_an_exception. REOS-198 taught the shipped <c>DbRules</c> the Npgsql exception (SQLSTATE RE001 = the rule text), so
+    /// <c>ServiceBase.RunAsync</c> returns the same <c>GuardFailed</c> / <c>DbRule</c> result as on SQLite. The row is rolled back.</summary>
     [PgFact]
-    public async Task A_trigger_abort_is_not_yet_a_DbRule_guard_failure_on_Postgres()
+    public async Task A_trigger_abort_becomes_a_DbRule_guard_failure_not_an_exception()
     {
         var e = await fx.NewEnvAsync();
-        var ex = await Assert.ThrowsAsync<DbUpdateException>(() => new Probe(e.Db, e.Time).IllegalGateUpdate());
-        var pg = Assert.IsType<PostgresException>(ex.InnerException);
-        Assert.Equal("RE001", pg.SqlState);
-        Assert.Equal("Illegal gate status transition", pg.MessageText);
-        Assert.True(PgDbRules.TryGetMessage(ex, out var message));   // the spike's Postgres-aware mapper does recognise it: the seam is the missing piece, not the information
-        Assert.Equal("Illegal gate status transition", message);
+        var r = await new Probe(e.Db, e.Time).IllegalGateUpdate();
+        Assert.Equal(ResultKind.GuardFailed, r.Kind);
+        var f = Assert.Single(r.Failures);
+        Assert.Equal(ReleaseMgmt.Domain.Services.Guards.DbRule, f.Guard);
+        Assert.Equal("Illegal gate status transition", f.Message);
         Assert.Equal("Pending", e.Query("SELECT \"Status\" FROM \"StageGates\" WHERE \"Id\"='g1'").Single()[0]);
     }
 }

@@ -111,7 +111,10 @@ public sealed class AuditQueryService(IDbContextFactory<ReleaseDbContext> dbf, M
     public async Task<AuditIntegrity> IntegrityAsync(TimeProvider time, CancellationToken ct = default, AuditChainService? chain = null, bool recheck = false)
     {
         await using var db = await dbf.CreateDbContextAsync(ct);
-        var present = await db.Database.SqlQueryRaw<string>("SELECT name AS Value FROM sqlite_master WHERE type = 'trigger' AND tbl_name = 'AuditEvents'").ToListAsync(ct);
+        // Postgres names each rule trigger t<1000-file order>_<name> (tools/gen_pg_schema.py), so the schema's name is what follows the prefix.
+        var present = db.Database.IsNpgsql()
+            ? await db.Database.SqlQueryRaw<string>("""SELECT regexp_replace(tgname, '^t[0-9]+_', '') AS "Value" FROM pg_trigger WHERE tgrelid = '"AuditEvents"'::regclass AND NOT tgisinternal""").ToListAsync(ct)
+            : await db.Database.SqlQueryRaw<string>("SELECT name AS Value FROM sqlite_master WHERE type = 'trigger' AND tbl_name = 'AuditEvents'").ToListAsync(ct);
         var missing = AppendOnlyTriggers.Where(t => !present.Contains(t)).ToList();
         var events = db.Set<AuditEvents>().AsNoTracking();
         var count = await events.LongCountAsync(ct);

@@ -21,10 +21,7 @@ public sealed class ExportModelLoader(IDbContextFactory<ReleaseDbContext> dbf, A
     public async Task<ExportModel?> LoadAsync(string trainId, string jobId, string kind, string requestedByUserId, DateTime now, CancellationToken ct = default)
     {
         await using var db = await dbf.CreateDbContextAsync(ct);
-        await db.Database.OpenConnectionAsync(ct);
-        var conn = (Microsoft.Data.Sqlite.SqliteConnection)db.Database.GetDbConnection();
-        await using var tx = await db.Database.UseTransactionAsync(conn.BeginTransaction(IsolationLevel.ReadCommitted, deferred: true), ct)
-                             ?? throw new InvalidOperationException("The read transaction could not be attached");
+        await using var tx = await ReadSnapshot.BeginAsync(db, ct);
 
         var t = await db.Set<ReleaseTrains>().AsNoTracking().SingleOrDefaultAsync(x => x.Id == trainId, ct);
         if (t is null) return null;

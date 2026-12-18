@@ -37,3 +37,9 @@ public sealed class SqliteAnalyticsConnectionFactory(string connectionStringOrPa
         catch { await c.DisposeAsync(); throw; }
     }
 }
+
+/// <summary>The Postgres host's stand-in (REOS-198): db/analytics.sql is SQLite SQL and its translation is not built, so a read says so (501 NotSupportedOnProvider) instead of failing deep in a query.</summary>
+public sealed class UnsupportedAnalyticsConnectionFactory : IAnalyticsConnectionFactory
+{
+    public Task<SqliteConnection> OpenAsync(CancellationToken ct = default) => throw new ReleaseMgmt.Infrastructure.Persistence.ProviderNotSupportedException("Analytics (db/analytics.sql)");
+}

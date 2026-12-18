@@ -89,15 +89,12 @@ public sealed class CommHydrationService(IDbContextFactory<ReleaseDbContext> dbf
         CommHydrator.Hydrate(snapshot, clock.Zone, subject, body, target);
 
     /// <summary>
-    /// A DEFERRED read transaction (plain BEGIN): it takes no write lock, so writers are never blocked, and in WAL mode the snapshot is fixed by the first read.
-    /// EF Core's own BeginTransaction would issue BEGIN IMMEDIATE (a write lock held for the whole hydration), which is why this opens the SQLite transaction itself.
+    /// A consistent read that blocks no writer (<see cref="ReadSnapshot"/>): on SQLite a DEFERRED transaction (plain BEGIN; EF Core's own would issue BEGIN IMMEDIATE and hold the write lock for the whole hydration),
+    /// on Postgres REPEATABLE READ.
     /// </summary>
     private static async Task<Microsoft.EntityFrameworkCore.Storage.IDbContextTransaction> BeginReadAsync(ReleaseDbContext db, CancellationToken ct)
     {
-        await db.Database.OpenConnectionAsync(ct);
-        var conn = (Microsoft.Data.Sqlite.SqliteConnection)db.Database.GetDbConnection();
-        var tx = conn.BeginTransaction(IsolationLevel.ReadCommitted, deferred: true);
-        return await db.Database.UseTransactionAsync(tx, ct) ?? throw new InvalidOperationException("The read transaction could not be attached");
+        return await ReadSnapshot.BeginAsync(db, ct);
     }
 
     private Task ProbeAsync(string step) => snapshotProbe is null ? Task.CompletedTask : snapshotProbe(step);

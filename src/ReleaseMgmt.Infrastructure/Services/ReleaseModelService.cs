@@ -31,9 +31,9 @@ public static class ReleaseKeyAllocator
     public static async Task<string> AllocateAsync(ReleaseDbContext db, CancellationToken ct = default)
     {
         var ws = Memberships.WorkspaceOf(db);
-        var n = await db.Database.ExecuteSqlInterpolatedAsync($"UPDATE Workspaces SET NextKeyNumber = NextKeyNumber + 1 WHERE Id = {ws}", ct);
+        var n = await db.Database.ExecuteSqlInterpolatedAsync($"UPDATE \"Workspaces\" SET \"NextKeyNumber\" = \"NextKeyNumber\" + 1 WHERE \"Id\" = {ws}", ct);
         if (n != 1) throw new InvalidOperationException($"Workspace {ws} not found while allocating a release key");
-        return await db.Database.SqlQuery<string>($"SELECT KeyPrefix || '-' || (NextKeyNumber - 1) AS Value FROM Workspaces WHERE Id = {ws}").SingleAsync(ct);
+        return await db.Database.SqlQuery<string>($"SELECT \"KeyPrefix\" || '-' || CAST((\"NextKeyNumber\" - 1) AS TEXT) AS \"Value\" FROM \"Workspaces\" WHERE \"Id\" = {ws}").SingleAsync(ct);
     }
 }
 

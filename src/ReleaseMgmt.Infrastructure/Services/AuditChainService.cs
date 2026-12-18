@@ -1,6 +1,7 @@
 using System.Data.Common;
 using System.Globalization;
 using Microsoft.Data.Sqlite;
+using Npgsql;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
 using ReleaseMgmt.Domain.Common;
@@ -50,7 +51,7 @@ public sealed class AuditChainService(IDbContextFactory<ReleaseDbContext> dbf, T
             var chains = new List<string>();
             await using (var cmd = db.Database.GetDbConnection().CreateCommand())
             {
-                cmd.CommandText = "SELECT DISTINCT COALESCE(WorkspaceId, '*') FROM AuditEvents WHERE Hash IS NULL";
+                cmd.CommandText = "SELECT DISTINCT COALESCE(\"WorkspaceId\", '*') FROM \"AuditEvents\" WHERE \"Hash\" IS NULL";
                 await using var r = await cmd.ExecuteReaderAsync(ct);
                 while (await r.ReadAsync(ct)) chains.Add(r.GetString(0));
             }
@@ -61,12 +62,36 @@ public sealed class AuditChainService(IDbContextFactory<ReleaseDbContext> dbf, T
         finally { _sealGate.Release(); }
     }
 
-    private static async Task Exec(DbConnection c, string sql, CancellationToken ct, params (string Name, object? Value)[] p)
+    private static async Task Exec(DbConnection c, string sql, CancellationToken ct, params (string Name, object? Value)[] p) => await Exec(c, null, sql, ct, p);
+
+    private static async Task Exec(DbConnection c, DbTransaction? tx, string sql, CancellationToken ct, params (string Name, object? Value)[] p)
     {
         await using var cmd = c.CreateCommand();
         cmd.CommandText = sql;
-        foreach (var (n, v) in p) { var prm = cmd.CreateParameter(); prm.ParameterName = n; prm.Value = v ?? DBNull.Value; cmd.Parameters.Add(prm); }
+        cmd.Transaction = tx;
+        foreach (var (n, v) in p) Param(cmd, n, v);
         await cmd.ExecuteNonQueryAsync(ct);
+    }
+
+    /// <summary>Parameters are <c>@name</c> on both providers, and every identifier is quoted: SQLite accepts both, Postgres keeps the schema's case only for quoted ones (REOS-198).</summary>
+    private static void Param(DbCommand cmd, string name, object? value)
+    {
+        var prm = cmd.CreateParameter();
+        prm.ParameterName = name;
+        prm.Value = value ?? DBNull.Value;
+        cmd.Parameters.Add(prm);
+    }
+
+    private static bool IsPostgres(DbConnection c) => c is NpgsqlConnection;
+
+    /// <summary>The write lock up front (no snapshot to go stale between reading the head and writing). SQLite: BEGIN IMMEDIATE. Postgres has no database write lock, so the equivalent is a transaction that
+    /// first takes a transaction-scoped advisory lock named for the sealer: a second sealer (another host) waits here, and then sees the head the first one wrote.</summary>
+    private static async Task<DbTransaction?> BeginSeal(DbConnection c, CancellationToken ct)
+    {
+        if (!IsPostgres(c)) { await Exec(c, "BEGIN IMMEDIATE", ct); return null; }
+        var tx = await c.BeginTransactionAsync(ct);
+        await Exec(c, tx, "SELECT pg_advisory_xact_lock(hashtext('reos.audit.seal'))", ct);
+        return tx;
     }
 
     private async Task<int> SealChainAsync(DbConnection c, string chain, CancellationToken ct)
@@ -74,49 +99,56 @@ public sealed class AuditChainService(IDbContextFactory<ReleaseDbContext> dbf, T
         var total = 0;
         while (true)
         {
-            await Exec(c, "BEGIN IMMEDIATE", ct);   // the write lock up front: no snapshot to go stale between reading the head and writing
+            var tx = await BeginSeal(c, ct);
             try
             {
                 long lastId = 0; var lastHash = AuditChain.Genesis;
                 await using (var cmd = c.CreateCommand())
                 {
-                    cmd.CommandText = "SELECT LastId, LastHash FROM AuditChainHeads WHERE ChainId = $c";
-                    cmd.Parameters.Add(new SqliteParameter("$c", chain));
+                    cmd.CommandText = "SELECT \"LastId\", \"LastHash\" FROM \"AuditChainHeads\" WHERE \"ChainId\" = @c";
+                    cmd.Transaction = tx;
+                    Param(cmd, "@c", chain);
                     await using var r = await cmd.ExecuteReaderAsync(ct);
                     if (await r.ReadAsync(ct)) { lastId = r.GetInt64(0); lastHash = r.GetString(1); }
                 }
                 var rows = new List<(long Id, string Canonical)>();
                 await using (var cmd = c.CreateCommand())
                 {
-                    cmd.CommandText = "SELECT Id, OccurredAt, ActorUserId, ReleaseTrainId, EntityType, EntityId, Action, BeforeJson, AfterJson, WorkspaceId FROM AuditEvents " +
-                                      "WHERE Hash IS NULL AND Id > $last AND " + (chain == AuditChain.HostChain ? "WorkspaceId IS NULL" : "WorkspaceId = $c") + " ORDER BY Id LIMIT $n";
-                    cmd.Parameters.Add(new SqliteParameter("$last", lastId));
-                    cmd.Parameters.Add(new SqliteParameter("$c", chain));
-                    cmd.Parameters.Add(new SqliteParameter("$n", Batch));
+                    cmd.CommandText = "SELECT \"Id\", \"OccurredAt\", \"ActorUserId\", \"ReleaseTrainId\", \"EntityType\", \"EntityId\", \"Action\", \"BeforeJson\", \"AfterJson\", \"WorkspaceId\" FROM \"AuditEvents\" " +
+                                      "WHERE \"Hash\" IS NULL AND \"Id\" > @last AND " + (chain == AuditChain.HostChain ? "\"WorkspaceId\" IS NULL" : "\"WorkspaceId\" = @c") + " ORDER BY \"Id\" LIMIT @n";
+                    cmd.Transaction = tx;
+                    Param(cmd, "@last", lastId);
+                    if (chain != AuditChain.HostChain) Param(cmd, "@c", chain);
+                    Param(cmd, "@n", Batch);
                     await using var r = await cmd.ExecuteReaderAsync(ct);
                     while (await r.ReadAsync(ct))
                         rows.Add((r.GetInt64(0), AuditChain.Canonical(r.GetInt64(0), r.GetString(1), Str(r, 2), Str(r, 3), r.GetString(4), r.GetString(5), r.GetString(6), Str(r, 7), Str(r, 8), Str(r, 9))));
                 }
-                if (rows.Count == 0) { await Exec(c, "ROLLBACK", ct); return total; }
+                if (rows.Count == 0) { await RollbackSeal(c, tx, ct); return total; }
                 foreach (var (id, canonical) in rows)
                 {
                     var hash = AuditChain.Hash(lastHash, canonical);
-                    await Exec(c, "UPDATE AuditEvents SET PrevHash = $p, Hash = $h WHERE Id = $id AND Hash IS NULL", ct, ("$p", lastHash), ("$h", hash), ("$id", id));
+                    await Exec(c, tx, "UPDATE \"AuditEvents\" SET \"PrevHash\" = @p, \"Hash\" = @h WHERE \"Id\" = @id AND \"Hash\" IS NULL", ct, ("@p", lastHash), ("@h", hash), ("@id", id));
                     lastHash = hash; lastId = id;
                 }
-                await Exec(c, "INSERT INTO AuditChainHeads (ChainId, LastId, LastHash, SealedCount, SealedAt) VALUES ($c, $id, $h, $n, $t) " +
-                              "ON CONFLICT(ChainId) DO UPDATE SET LastId = excluded.LastId, LastHash = excluded.LastHash, SealedCount = SealedCount + $n, SealedAt = excluded.SealedAt",
-                    ct, ("$c", chain), ("$id", lastId), ("$h", lastHash), ("$n", rows.Count), ("$t", Iso(Now)));
-                await Exec(c, "COMMIT", ct);
+                await Exec(c, tx, "INSERT INTO \"AuditChainHeads\" (\"ChainId\", \"LastId\", \"LastHash\", \"SealedCount\", \"SealedAt\") VALUES (@c, @id, @h, @n, @t) " +
+                              "ON CONFLICT(\"ChainId\") DO UPDATE SET \"LastId\" = excluded.\"LastId\", \"LastHash\" = excluded.\"LastHash\", \"SealedCount\" = \"AuditChainHeads\".\"SealedCount\" + @n, \"SealedAt\" = excluded.\"SealedAt\"",
+                    ct, ("@c", chain), ("@id", lastId), ("@h", lastHash), ("@n", (long)rows.Count), ("@t", Iso(Now)));
+                if (tx is not null) await tx.CommitAsync(ct); else await Exec(c, "COMMIT", ct);
                 total += rows.Count;
                 if (rows.Count < Batch) return total;
             }
             catch
             {
-                try { await Exec(c, "ROLLBACK", CancellationToken.None); } catch (SqliteException) { /* the transaction already ended */ }
+                try { await RollbackSeal(c, tx, CancellationToken.None); } catch (Exception e) when (e is SqliteException or NpgsqlException or InvalidOperationException) { /* the transaction already ended */ }
                 throw;
             }
         }
+    }
+
+    private static async Task RollbackSeal(DbConnection c, DbTransaction? tx, CancellationToken ct)
+    {
+        if (tx is not null) await tx.RollbackAsync(ct); else await Exec(c, "ROLLBACK", ct);
     }
 
     private static string? Str(DbDataReader r, int i) => r.IsDBNull(i) ? null : r.GetString(i);
@@ -134,9 +166,9 @@ public sealed class AuditChainService(IDbContextFactory<ReleaseDbContext> dbf, T
         ChainBreak? bad = null;
         await using (var cmd = c.CreateCommand())
         {
-            cmd.CommandText = "SELECT Id, OccurredAt, ActorUserId, ReleaseTrainId, EntityType, EntityId, Action, BeforeJson, AfterJson, WorkspaceId, PrevHash, Hash FROM AuditEvents WHERE " +
-                              (chainId == AuditChain.HostChain ? "WorkspaceId IS NULL" : "WorkspaceId = $c") + " ORDER BY Id";
-            if (chainId != AuditChain.HostChain) cmd.Parameters.Add(new SqliteParameter("$c", chainId));
+            cmd.CommandText = "SELECT \"Id\", \"OccurredAt\", \"ActorUserId\", \"ReleaseTrainId\", \"EntityType\", \"EntityId\", \"Action\", \"BeforeJson\", \"AfterJson\", \"WorkspaceId\", \"PrevHash\", \"Hash\" FROM \"AuditEvents\" WHERE " +
+                              (chainId == AuditChain.HostChain ? "\"WorkspaceId\" IS NULL" : "\"WorkspaceId\" = @c") + " ORDER BY \"Id\"";
+            if (chainId != AuditChain.HostChain) Param(cmd, "@c", chainId);
             await using var r = await cmd.ExecuteReaderAsync(ct);
             while (await r.ReadAsync(ct))
             {
@@ -156,8 +188,8 @@ public sealed class AuditChainService(IDbContextFactory<ReleaseDbContext> dbf, T
         long? headId = null; string? headHash = null;
         await using (var cmd = c.CreateCommand())
         {
-            cmd.CommandText = "SELECT LastId, LastHash, SealedCount FROM AuditChainHeads WHERE ChainId = $c";
-            cmd.Parameters.Add(new SqliteParameter("$c", chainId));
+            cmd.CommandText = "SELECT \"LastId\", \"LastHash\", \"SealedCount\" FROM \"AuditChainHeads\" WHERE \"ChainId\" = @c";
+            Param(cmd, "@c", chainId);
             await using var r = await cmd.ExecuteReaderAsync(ct);
             if (await r.ReadAsync(ct))
             {
@@ -199,8 +231,8 @@ public sealed class AuditChainService(IDbContextFactory<ReleaseDbContext> dbf, T
             var c = db.Database.GetDbConnection();
             result = await VerifyChainAsync(c, chainId, ct);
             if (result.HeadId is not null)
-                await Exec(c, "UPDATE AuditChainHeads SET VerifiedAt = $t, VerifiedRows = $n, VerifiedStatus = $s, FirstBadId = $b, FirstBadReason = $why WHERE ChainId = $c", ct,
-                    ("$t", Iso(Now)), ("$n", result.SealedRows), ("$s", result.Status), ("$b", result.FirstBad?.Id), ("$why", result.FirstBad?.Reason), ("$c", chainId));
+                await Exec(c, "UPDATE \"AuditChainHeads\" SET \"VerifiedAt\" = @t, \"VerifiedRows\" = @n, \"VerifiedStatus\" = @s, \"FirstBadId\" = @b, \"FirstBadReason\" = @why WHERE \"ChainId\" = @c", ct,
+                    ("@t", Iso(Now)), ("@n", result.SealedRows), ("@s", result.Status), ("@b", result.FirstBad?.Id), ("@why", result.FirstBad?.Reason), ("@c", chainId));
         }
         await AlertAsync(result, ct);
         return result;
@@ -222,7 +254,7 @@ public sealed class AuditChainService(IDbContextFactory<ReleaseDbContext> dbf, T
         List<string> chains;
         await using (var db = await dbf.CreateDbContextAsync(ct))
         {
-            chains = await db.Database.SqlQueryRaw<string>("SELECT DISTINCT COALESCE(WorkspaceId, '*') AS Value FROM AuditEvents UNION SELECT ChainId AS Value FROM AuditChainHeads").ToListAsync(ct);
+            chains = await db.Database.SqlQueryRaw<string>("SELECT DISTINCT COALESCE(\"WorkspaceId\", '*') AS \"Value\" FROM \"AuditEvents\" UNION SELECT \"ChainId\" AS \"Value\" FROM \"AuditChainHeads\"").ToListAsync(ct);
         }
         var results = new List<ChainVerification>();
         foreach (var chain in chains.Order(StringComparer.Ordinal)) results.Add(await VerifyAsync(chain, ct));

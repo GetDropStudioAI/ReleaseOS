@@ -368,6 +368,58 @@ public sealed class JobQueueTests(TriggerSuiteFixture fx) : IClassFixture<Trigge
         for (var i = 0; i < 3; i++) { e.Time.Advance(TimeSpan.FromSeconds(1)); Assert.NotNull(await h.Queue.ClaimAsync($"w{i}", ["t.work"])); }
     }
 
+    // ---- REOS-228: the integration handlers' installation keys ---------------------------------------------------------------------------------
+
+    public static IEnumerable<object[]> IntegrationTypes() => IntegrationInstallationKeys.All.Select(k => new object[] { k.Type });
+
+    [Theory]
+    [MemberData(nameof(IntegrationTypes))]
+    public async Task Two_tenants_sharing_one_integration_installation_share_its_ceiling(string type)
+    {
+        var e = NewEnv(c => { c["Jobs:InstallationMax"] = "1"; c["Jobs:PerTenantMax"] = "10"; c[$"Jobs:Concurrency:{type}"] = "10"; });
+        foreach (var k in IntegrationInstallationKeys.All) e.InstallationKeys.Add(k);
+        var h = e.Host("host-a");
+        await h.Queue.EnqueueAsync("acme", type, new { installation = "Example.atlassian.net" }, key: "a1");
+        await h.Queue.EnqueueAsync("globex", type, new { installation = " example.atlassian.net " }, key: "g1");        // same installation, other spelling
+        var (other, _) = await h.Queue.EnqueueAsync("globex", type, new { installation = "other.example.com" }, key: "g2");
+        e.Time.Advance(TimeSpan.FromSeconds(1));
+        var first = await h.Queue.ClaimAsync("w1", [type]);
+        Assert.NotNull(first);
+        e.Time.Advance(TimeSpan.FromSeconds(1));
+        var second = await h.Queue.ClaimAsync("w2", [type]);
+        Assert.NotNull(second);
+        Assert.NotEqual(first!.Id, second!.Id);
+        Assert.Contains(other.Id, new[] { first.Id, second.Id });                                                          // the other installation is taken; the shared one is held to 1
+        Assert.Null(await h.Queue.ClaimAsync("w3", [type]));
+        await h.Queue.CompleteAsync(first.Id == other.Id ? second.Id : first.Id, first.Id == other.Id ? "w2" : "w1");
+        e.Time.Advance(TimeSpan.FromSeconds(1));
+        Assert.NotNull(await h.Queue.ClaimAsync("w4", [type]));                                                            // the held job runs once the installation is free
+    }
+
+    [Theory]
+    [MemberData(nameof(IntegrationTypes))]
+    public async Task An_integration_job_whose_payload_names_no_installation_is_not_limited(string type)
+    {
+        var e = NewEnv(c => { c["Jobs:InstallationMax"] = "1"; c["Jobs:PerTenantMax"] = "10"; c[$"Jobs:Concurrency:{type}"] = "10"; });
+        foreach (var k in IntegrationInstallationKeys.All) e.InstallationKeys.Add(k);
+        var h = e.Host("host-a");
+        await h.Queue.EnqueueAsync("acme", type, new { }, key: "a1");
+        await h.Queue.EnqueueAsync("globex", type, new { }, key: "g1");
+        for (var i = 0; i < 2; i++) { e.Time.Advance(TimeSpan.FromSeconds(1)); Assert.NotNull(await h.Queue.ClaimAsync($"w{i}", [type])); }
+    }
+
+    [Fact]
+    public async Task Different_providers_never_share_a_ceiling_and_handlers_without_a_key_stay_unlimited()
+    {
+        var e = NewEnv(c => { c["Jobs:InstallationMax"] = "1"; c["Jobs:PerTenantMax"] = "10"; c["Jobs:Concurrency:jira.writeback"] = "10"; c["Jobs:Concurrency:github.protection"] = "10"; c["Jobs:Concurrency:t.work"] = "10"; });
+        foreach (var k in IntegrationInstallationKeys.All) e.InstallationKeys.Add(k);
+        var h = e.Host("host-a");
+        await h.Queue.EnqueueAsync("acme", "jira.writeback", new { installation = "acme" }, key: "j");
+        await h.Queue.EnqueueAsync("acme", "github.protection", new { installation = "acme" }, key: "g");               // same id, other provider
+        for (var i = 0; i < 3; i++) await h.Queue.EnqueueAsync("acme", "t.work", new { installation = "acme" }, key: $"t{i}");   // a type with no key ignores the property
+        for (var i = 0; i < 5; i++) { e.Time.Advance(TimeSpan.FromSeconds(1)); Assert.NotNull(await h.Queue.ClaimAsync($"w{i}", ["jira.writeback", "github.protection", "t.work"])); }
+    }
+
     [Fact]
     public void The_installation_ceiling_is_a_config_key_with_a_default_and_a_bad_value_stops_the_start()
     {

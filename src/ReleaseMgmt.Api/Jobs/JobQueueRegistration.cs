@@ -20,6 +20,8 @@ public static class JobQueueRegistration
         services.TryAddSingleton<JobsMaintenanceHandler>();
         services.AddSingleton<IJobHandler>(sp => sp.GetRequiredService<JobsMaintenanceHandler>());
         services.AddSingleton<IJobScheduleSource>(sp => sp.GetRequiredService<JobsMaintenanceHandler>());
+        // REOS-228 (Q-201n): the installation keys of the Jira, ServiceNow, GitHub write-back and webhook delivery handlers, so Jobs:InstallationMax applies to them
+        foreach (var key in IntegrationInstallationKeys.All) services.AddSingleton(key);
         services.TryAddSingleton<JobRunner>();
         services.AddHostedService<JobWorker>();
         return services;

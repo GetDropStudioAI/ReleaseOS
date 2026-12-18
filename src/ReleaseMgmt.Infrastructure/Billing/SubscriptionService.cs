@@ -631,7 +631,7 @@ public sealed class SubscriptionService(IDbContextFactory<ReleaseDbContext> dbf,
             }
             db.Set<BillingEvents>().Add(new BillingEvents { SubscriptionId = sub?.Id, ProviderKey = provider.Key, EventId = env.Id, EventType = env.Type, BodySha256 = env.BodySha256, Status = outcome.Item1, Outcome = outcome.Item2 is { Length: > 500 } o ? o[..500] : outcome.Item2, ReceivedAt = Now, TenantId = tenant });
             try { await db.SaveChangesAsync(ct); }
-            catch (DbUpdateException ex) when (ex.InnerException?.Message.Contains("UNIQUE", StringComparison.OrdinalIgnoreCase) == true) { outcome = ("Ignored", "Duplicate: recorded by another request"); return ServiceResult<bool>.Ok(false); }   // a race: the other request holds the record
+            catch (DbUpdateException ex) when (ReleaseMgmt.Infrastructure.Services.DbRules.IsUniqueViolation(ex)) { outcome = ("Ignored", "Duplicate: recorded by another request"); return ServiceResult<bool>.Ok(false); }   // a race: the other request holds the record
             return ServiceResult<bool>.Ok(true);
         }, ct);
         if (!result.IsOk) return ("Refused", result.Failures.FirstOrDefault()?.Message ?? "Refused");

@@ -196,6 +196,7 @@ public sealed class ExportService(IDbContextFactory<ReleaseDbContext> dbf, TimeP
         using var _ = WorkspaceScope.Enter(workspace);
         var r = await RunAsync<ExportJobs?>(async db =>
         {
+            await SerializeAsync(db, "releaseos:export-claim", ct);   // REOS-224: on Postgres two workers read the same oldest Queued row and both start it; the second waits, then finds it Running
             var job = await db.Set<ExportJobs>().Where(j => j.Status == "Queued").OrderBy(j => j.CreatedAt).ThenBy(j => j.Id).FirstOrDefaultAsync(ct);
             if (job is null) return ServiceResult<ExportJobs?>.Ok(null);
             var p = ParamsOf(job);
@@ -233,6 +234,7 @@ public sealed class ExportService(IDbContextFactory<ReleaseDbContext> dbf, TimeP
     {
         var r = await RunAsync<ExportJobs>(async db =>
         {
+            await SerializeAsync(db, "releaseos:export:" + jobId, ct);   // REOS-224: Done and Failed race for one row; the loser must see the winner
             var job = await db.Set<ExportJobs>().SingleOrDefaultAsync(j => j.Id == jobId, ct);
             if (job is null) return ServiceResult<ExportJobs>.NotFound("export job");
             if (job.Status != "Running") return ServiceResult<ExportJobs>.Fail(new GuardFailure(ExportGuards.Terminal, $"Export job {jobId} is {job.Status}, not Running"));
@@ -252,6 +254,7 @@ public sealed class ExportService(IDbContextFactory<ReleaseDbContext> dbf, TimeP
         message = message.Length > 480 ? message[..479] + "…" : message;
         var r = await RunAsync<ExportJobs>(async db =>
         {
+            await SerializeAsync(db, "releaseos:export:" + jobId, ct);
             var job = await db.Set<ExportJobs>().SingleOrDefaultAsync(j => j.Id == jobId, ct);
             if (job is null) return ServiceResult<ExportJobs>.NotFound("export job");
             if (job.Status is "Done" or "Failed") return ServiceResult<ExportJobs>.Ok(job);   // already final: nothing to change (Done evidence is never rewritten)

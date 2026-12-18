@@ -164,6 +164,9 @@ public sealed class JobQueueService(IDbContextFactory<ReleaseDbContext> dbf, Tim
     /// Takes the next job this worker can run and leases it. Eligible: due, of a type in <paramref name="types"/>, under its type's ceiling and its tenant's ceiling of running jobs (both counted over every host). Choice:
     /// the tenant served longest ago (one never served first), then within it the highest priority, then the oldest. Null when nothing is eligible.
     /// </summary>
+    /// <summary>The advisory-lock key of every sequence that must not interleave across hosts on Postgres: a claim (the ceilings are counted over every host) and a reclaim of expired leases (once per job).</summary>
+    private const string ClaimLockKey = "releaseos:job-claim";
+
     public Task<ClaimedJob?> ClaimAsync(string workerId, IReadOnlyCollection<string> types, CancellationToken ct = default) => HostWide(async () =>
     {
         // A read first: the write lock (BEGIN IMMEDIATE) is taken only when something is due, so an idle poll never blocks anybody's write.
@@ -177,7 +180,7 @@ public sealed class JobQueueService(IDbContextFactory<ReleaseDbContext> dbf, Tim
             var postgres = db.Database.IsNpgsql();
             // Postgres (REOS-198, Q-201j): READ COMMITTED has no write lock to serialise claims, so the ceilings (counted over every host) are decided under a transaction-scoped advisory lock: two hosts cannot both see
             // "one slot left". The lock is held for the few milliseconds of the claim and released by the commit; it is the Postgres counterpart of SQLite's BEGIN IMMEDIATE. The row itself is then taken with FOR UPDATE SKIP LOCKED.
-            if (postgres) await db.Database.ExecuteSqlRawAsync("SELECT pg_advisory_xact_lock(hashtextextended('releaseos:job-claim', 0))", ct);
+            await SerializeAsync(db, ClaimLockKey, ct);
             var now = Now;
             var running = await db.Set<Jobs>().AsNoTracking().Where(j => j.Status == "Running").Select(j => new { j.TenantId, j.Type, j.Payload }).ToListAsync(ct);
             var perType = running.GroupBy(x => x.Type).ToDictionary(g => g.Key, g => g.Count());
@@ -313,6 +316,7 @@ public sealed class JobQueueService(IDbContextFactory<ReleaseDbContext> dbf, Tim
         var retrying = 0;
         var r = await RunAsync(async db =>
         {
+            await SerializeAsync(db, ClaimLockKey, ct);   // REOS-224: on Postgres two hosts reading the same expired lease would each requeue and audit it; the second waits, then finds it already taken back
             var now = Now;
             var stale = await db.Set<Jobs>().Where(j => j.Status == "Running" && j.LeaseExpiresAt <= now).OrderBy(j => j.LeaseExpiresAt).ToListAsync(ct);
             foreach (var job in stale)

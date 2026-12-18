@@ -59,6 +59,7 @@ public sealed class AiAllowanceService(IDbContextFactory<ReleaseDbContext> dbf, 
 
         var result = await RunAsync(async db =>
         {
+            await SerializeAsync(db, LockKey(workspaceId), ct);   // REOS-224: Postgres has no BEGIN IMMEDIATE; without this two calls read the same period and both pass the cap
             var period = await EnsurePeriodAsync(db, workspaceId, start, end, pol, now, ct);   // BEGIN IMMEDIATE already holds the write lock; the first statement is a write too, so nothing is read before it
             // A reservation left by a call that died is given back before anyone is counted against it.
             var cutoff = now - StaleAfter;
@@ -117,6 +118,9 @@ public sealed class AiAllowanceService(IDbContextFactory<ReleaseDbContext> dbf, 
         foreach (var n in notices) await NotifyAdminsAsync(workspaceId, n, ct);
         return result.Value!;
     }
+
+    /// <summary>The advisory-lock key of one workspace's allowance: every read-check-write of its period row (reserve, release, settle, grant) takes it first on Postgres.</summary>
+    internal static string LockKey(string workspaceId) => "releaseos:ai-allowance:" + workspaceId;
 
     private static Task<int> Started(ReleaseDbContext db, string workspaceId, string userId, DateTime since, CancellationToken ct) =>
         db.Set<AiUsageLedger>().CountAsync(l => l.WorkspaceId == workspaceId && l.RequestedByUserId == userId && (l.State == "Reserved" || l.State == "Settled") && l.ReservedAt > since, ct);
@@ -190,6 +194,7 @@ public sealed class AiAllowanceService(IDbContextFactory<ReleaseDbContext> dbf, 
         using var _ = WorkspaceScope.Enter(workspaceId);
         var result = await RunAsync(async db =>
         {
+            await SerializeAsync(db, LockKey(workspaceId), ct);
             var l = await db.Set<AiUsageLedger>().SingleOrDefaultAsync(x => x.Id == entryId && x.WorkspaceId == workspaceId, ct);
             if (l is null || l.State != "Reserved") return ServiceResult<bool>.Ok(false);   // already settled or released: nothing to give back
             await FreeAsync(db, l, Now, "Released", ct);
@@ -305,6 +310,7 @@ public sealed class AiAllowanceService(IDbContextFactory<ReleaseDbContext> dbf, 
         var (start, end) = PeriodOf(now);
         return await RunAsync(async db =>
         {
+            await SerializeAsync(db, LockKey(workspaceId), ct);
             var period = await EnsurePeriodAsync(db, workspaceId, start, end, pol, now, ct);
             if (reference is not null)
             {

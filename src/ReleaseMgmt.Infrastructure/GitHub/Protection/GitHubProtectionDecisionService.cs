@@ -64,7 +64,7 @@ public sealed class GitHubProtectionDecisionService(IDbContextFactory<ReleaseDbC
             if (!r.IsOk) { log.LogError("A deployment protection decision could not be recorded for {Repository}/{Environment}: {Message}", req.Repository, req.EnvironmentName, r.Failures.FirstOrDefault()?.Message); throw new InvalidOperationException("The decision could not be recorded: " + r.Failures.FirstOrDefault()?.Message); }
             id = r.Value;
         }
-        catch (DbUpdateException ex) when (ex.InnerException?.Message.Contains("UNIQUE", StringComparison.Ordinal) == true)
+        catch (DbUpdateException ex) when (ReleaseMgmt.Infrastructure.Services.DbRules.IsUniqueViolation(ex))
         {
             // Two deliveries of the same request at once: the first recorded it, this one is a repeat.
             return await DuplicateAsync(appRowId, deliveryId, req, ct) ?? throw new InvalidOperationException("The decision could not be recorded: a repeat was expected");

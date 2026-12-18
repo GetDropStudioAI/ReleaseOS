@@ -31,6 +31,17 @@ public sealed record DbSettings(DbProvider Provider, string ConnectionString)
         throw new InvalidOperationException($"Db:Provider '{name}' is not one of Sqlite, Postgres");
     }
 
+    /// <summary>
+    /// REOS-224: the offline CLI verbs <c>restore</c>, <c>verify-audit</c> and <c>migrate --expand-only</c> work on a SQLite file. Run against a host configured for Postgres they used to look for a file that
+    /// is not there (and report "no database" or skip); now they say what is wrong and exit 2. Null when the host is on SQLite and the verb may go on.
+    /// </summary>
+    public static string? SqliteOnlyVerbRefusal(IConfiguration config, string verb)
+    {
+        var name = config["Db:Provider"];
+        if (string.IsNullOrWhiteSpace(name) || name.Equals("Sqlite", StringComparison.OrdinalIgnoreCase)) return null;
+        return $"'{verb}' works on a SQLite database file; this host is configured for {name} (Db:Provider). Not supported on Postgres: use pg_dump/pg_restore or the database service for backups, and the generated Postgres schema (applied at start) for upgrades. Nothing was run.";
+    }
+
     /// <summary>Accepts the <c>postgresql://user:pw@host:port/db</c> form the Python oracle takes as well as an Npgsql key=value string.</summary>
     public static string NormalizePostgres(string s)
     {

@@ -177,7 +177,7 @@ public sealed class EmailDigestService(IDbContextFactory<ReleaseDbContext> dbf, 
         {
             ct.ThrowIfCancellationRequested();
             try { if (await QueueForAsync(userId, now, ct)) queued++; }
-            catch (DbUpdateException ex) when (ex.InnerException?.Message.Contains("UNIQUE", StringComparison.Ordinal) == true) { /* another pass queued today's digest first: exactly the point of the key */ }
+            catch (DbUpdateException ex) when (ReleaseMgmt.Infrastructure.Services.DbRules.IsUniqueViolation(ex)) { /* another pass queued today's digest first: exactly the point of the key */ }
         }
         return queued;
     }

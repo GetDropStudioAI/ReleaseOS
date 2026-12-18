@@ -50,6 +50,9 @@ public static class PgTestDb
 
     public static string ConnectionString(string db) => For(db).ConnectionString;
 
+    /// <summary>An unpooled connection string, for the raw SQL helpers of the tests (nothing keeps the database busy after they close).</summary>
+    public static string RawConnectionString(string db) => new NpgsqlConnectionStringBuilder(For(db).ConnectionString) { Pooling = false }.ConnectionString;
+
     public static void Drop(string db)
     {
         NpgsqlConnection.ClearPool(new NpgsqlConnection(For(db).ConnectionString));

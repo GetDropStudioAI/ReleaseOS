@@ -161,7 +161,7 @@ public class CabApiTests
 
     // ---- REOS-177 through the API ------------------------------------------------------------------------------------------------------
 
-    [Fact]
+    [SqliteOnlyFact("opens the SQLite database file directly (app.db); needs the provider-neutral SQL helper of REOS-225 step 2")]
     public async Task Self_approval_is_refused_through_the_API_and_by_the_database_and_the_refused_attempt_is_audited()
     {
         using var w = await Enabled();

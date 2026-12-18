@@ -28,7 +28,7 @@ public class BackupTests : IDisposable
         public Task RaiseAsync(string s, string k, string key, string m, CancellationToken ct = default) { Raised.Add((s, k)); return Task.CompletedTask; }
     }
 
-    [Fact]
+    [SqliteOnlyFact("BackupRunner copies a SQLite file")]
     public void Backup_then_restore_yields_an_intact_copy()
     {
         var file = BackupRunner.Backup(Conn, Path.Combine(_dir, "bk"), new DateTime(2026, 9, 29, 1, 0, 0, DateTimeKind.Utc));
@@ -40,7 +40,7 @@ public class BackupTests : IDisposable
         Assert.Equal("hello", cmd.ExecuteScalar());
     }
 
-    [Fact]
+    [SqliteOnlyFact("BackupRunner copies a SQLite file")]
     public void Restore_refuses_a_corrupt_backup()
     {
         var bad = Path.Combine(_dir, "bad.db");
@@ -49,7 +49,7 @@ public class BackupTests : IDisposable
         Assert.False(File.Exists(Path.Combine(_dir, "t.db")));
     }
 
-    [Fact]
+    [SqliteOnlyFact("BackupRunner copies a SQLite file")]
     public void Prune_keeps_frequent_backups_2_days_and_nightlies_30_days()
     {
         var bk = Path.Combine(_dir, "bk"); Directory.CreateDirectory(bk);
@@ -64,7 +64,7 @@ public class BackupTests : IDisposable
         Assert.False(File.Exists(oldNightly)); Assert.True(File.Exists(newNightly));
     }
 
-    [Fact]
+    [SqliteOnlyFact("BackupRunner copies a SQLite file")]
     public async Task Service_writes_frequent_and_one_nightly_per_day()
     {
         var time = new FakeTimeProvider(new DateTimeOffset(2026, 9, 29, 1, 0, 0, TimeSpan.Zero));
@@ -81,7 +81,7 @@ public class BackupTests : IDisposable
         Assert.NotNull(svc.LastSuccessUtc);
     }
 
-    [Fact]
+    [SqliteOnlyFact("BackupRunner copies a SQLite file")]
     public async Task Failed_backup_raises_a_BackupFailed_alert()
     {
         var alerts = new RecordingAlerts();

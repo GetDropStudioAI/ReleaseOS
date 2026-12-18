@@ -146,7 +146,7 @@ public class TenantIsolationTests
         Assert.Equal("1", Scalar(f, $"SELECT COUNT(*) FROM Workspaces WHERE TenantId = '{Acme}'"));
     }
 
-    [Fact]
+    [SqliteOnlyFact("opens the SQLite database file directly (app.db); needs the provider-neutral SQL helper of REOS-225 step 2")]
     public async Task The_database_refuses_a_person_of_one_tenant_in_a_workspace_of_another()
     {
         await using var f = new ApiFactory();

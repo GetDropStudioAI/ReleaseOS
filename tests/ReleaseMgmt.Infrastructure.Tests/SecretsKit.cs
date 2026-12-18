@@ -57,8 +57,7 @@ internal sealed class SecretsKit : IDisposable
 
     private static readonly Lazy<string> Template = new(() =>
     {
-        var path = Path.Combine(Directory.CreateTempSubdirectory("reos-secrets-tpl-").FullName, "template.db");
-        using (var ctx = new ReleaseDbContext(new DbContextOptionsBuilder<ReleaseDbContext>().UseSqlite($"Data Source={path};Pooling=False").AddInterceptors(new SqliteConnectionInterceptor()).Options)) ctx.Database.Migrate();
+        var path = TestDb.CreateMigrated(Directory.CreateTempSubdirectory("reos-secrets-tpl-").FullName);   // a file on SQLite, a database name on Postgres (REOS-225)
         using var c = TriggerSuiteFixture.Open(path);
         TriggerSuiteFixture.Run(c, "INSERT INTO Users(Id,Email,DisplayName,Role) VALUES ('op','op@x.com','Operator','GovernanceOfficer'),('op2','op2@x.com','Operator Two','GovernanceOfficer')");
         return path;
@@ -69,11 +68,18 @@ internal sealed class SecretsKit : IDisposable
     {
         var owns = dir is null;
         dir ??= Directory.CreateTempSubdirectory("reos-secrets-").FullName;
-        var db = Path.Combine(dir, "data", "releasemgmt.db");
-        Directory.CreateDirectory(Path.GetDirectoryName(db)!);
-        if (!File.Exists(db)) File.Copy(Template.Value, db);
+        var dbFile = Path.Combine(dir, "data", "releasemgmt.db");   // Db:Path: names the data directory on either provider
+        Directory.CreateDirectory(Path.GetDirectoryName(dbFile)!);
+        var db = dbFile;   // the database handle: this file on SQLite, a cloned database's name on Postgres (remembered beside the data so a second kit over the same folder shares it)
+        if (!TestDb.IsPostgres) { if (!File.Exists(dbFile)) File.Copy(Template.Value, dbFile); }
+        else
+        {
+            var marker = Path.Combine(dir, "data", "pg-database.txt");
+            if (File.Exists(marker)) db = File.ReadAllText(marker);
+            else { db = TestDb.CloneTemplate(Template.Value, dir, "unused.db"); File.WriteAllText(marker, db); }
+        }
         var aiDir = Path.Combine(dir, "data", "ai");
-        var values = new Dictionary<string, string?> { ["Db:Path"] = db, ["Sync:Credentials:Directory"] = Path.Combine(dir, "data", "secrets"), ["Secrets:DekCacheSeconds"] = "0" };
+        var values = new Dictionary<string, string?> { ["Db:Path"] = dbFile, ["Sync:Credentials:Directory"] = Path.Combine(dir, "data", "secrets"), ["Secrets:DekCacheSeconds"] = "0" };
         if (cfg is not null) foreach (var (k, v) in cfg) values[k] = v;
         var secrets = values["Sync:Credentials:Directory"]!;
         var config = new ConfigurationBuilder().AddInMemoryCollection(values).Build();
@@ -84,7 +90,7 @@ internal sealed class SecretsKit : IDisposable
         services.AddSingleton<IConfiguration>(config);
         services.AddSingleton<TimeProvider>(time);
         services.AddSingleton(ring ?? DataProtectionProvider.Create(new DirectoryInfo(Path.Combine(dir, "keys")), o => o.SetApplicationName("ReleaseMgmt")));
-        services.AddReleaseMgmtDb($"Data Source={db};Pooling=False");
+        services.AddReleaseMgmtDb(TestDb.Settings(db));
         services.AddSingleton(SyncOptions.From(config));
         services.Configure<AiOptions>(o => o.CredentialsDirectory = aiDir);
         configure?.Invoke(services);
@@ -104,7 +110,7 @@ internal sealed class SecretsKit : IDisposable
         TriggerSuiteFixture.Bind(cmd, sql, p);
         using var r = cmd.ExecuteReader();
         var rows = new List<object?[]>();
-        while (r.Read()) { var row = new object?[r.FieldCount]; r.GetValues(row!); rows.Add(row.Select(v => v is DBNull ? null : v).ToArray()); }
+        while (r.Read()) { var row = new object?[r.FieldCount]; r.GetValues(row!); rows.Add(row.Select(v => v is DBNull ? null : v is short or int or byte ? Convert.ToInt64(v) : v).ToArray()); }
         return rows;
     }
 
@@ -129,7 +135,8 @@ internal sealed class SecretsKit : IDisposable
     public void Dispose()
     {
         Sp.Dispose();
-        Microsoft.Data.Sqlite.SqliteConnection.ClearAllPools();
+        TestDb.ReleaseFiles();
+        if (_ownsDir && TestDb.IsPostgres) TestDb.Drop(DbPath);
         if (_ownsDir) try { Directory.Delete(Dir, true); } catch (IOException) { /* temp */ }
     }
 }

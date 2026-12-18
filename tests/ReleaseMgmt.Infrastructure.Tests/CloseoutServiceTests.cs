@@ -11,8 +11,7 @@ public sealed class CloseoutServiceTests(TriggerSuiteFixture fx) : IClassFixture
 {
     private sealed class Factory(string path) : IDbContextFactory<ReleaseDbContext>
     {
-        public ReleaseDbContext CreateDbContext() => new(new DbContextOptionsBuilder<ReleaseDbContext>()
-            .UseSqlite($"Data Source={path};Pooling=False").AddInterceptors(new SqliteConnectionInterceptor()).Options);
+        public ReleaseDbContext CreateDbContext() => TestDb.Context(path);
     }
 
     private static readonly Actor Rte = new("rte"), Dev = new("dev");
@@ -31,7 +30,7 @@ public sealed class CloseoutServiceTests(TriggerSuiteFixture fx) : IClassFixture
     {
         using var c = TriggerSuiteFixture.Open(path);
         using var cmd = c.CreateCommand();
-        cmd.CommandText = sql;
+        cmd.CommandText = TestDb.Sql(sql);
         var v = cmd.ExecuteScalar();
         return v is DBNull ? null : v;
     }

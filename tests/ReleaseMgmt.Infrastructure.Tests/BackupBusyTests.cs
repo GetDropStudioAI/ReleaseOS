@@ -18,7 +18,7 @@ public class BackupBusyTests : IDisposable
 
     private static void Run(SqliteConnection c, string sql) { using var cmd = c.CreateCommand(); cmd.CommandText = sql; cmd.ExecuteNonQuery(); }
 
-    [Fact]
+    [SqliteOnlyFact("SQLite file backup, locks and WAL")]
     public async Task A_backup_waits_out_a_lock_held_briefly_by_a_writer_instead_of_failing()
     {
         using (var c = new SqliteConnection(Conn)) { c.Open(); Run(c, "PRAGMA journal_mode=WAL; CREATE TABLE t(x); INSERT INTO t VALUES (1);"); }

@@ -24,7 +24,7 @@ public class AuditChainApiTests
         throw new TimeoutException("the sealer did not catch up");
     }
 
-    [Fact]
+    [SqliteOnlyFact("opens the SQLite database file directly (app.db); needs the provider-neutral SQL helper of REOS-225 step 2")]
     public async Task The_sealer_chains_new_audit_rows_and_a_tampered_row_is_named_raised_and_found_by_the_verify_verb()
     {
         using var f = Sealing();
@@ -62,7 +62,7 @@ public class AuditChainApiTests
         Assert.Contains($"FAILED at row {victim}", cli.Output);
     }
 
-    [Fact]
+    [SqliteOnlyFact("opens the SQLite database file directly (app.db); needs the provider-neutral SQL helper of REOS-225 step 2")]
     public async Task Deleting_the_newest_sealed_rows_is_found_because_the_chain_head_remembers_them()
     {
         using var f = Sealing();

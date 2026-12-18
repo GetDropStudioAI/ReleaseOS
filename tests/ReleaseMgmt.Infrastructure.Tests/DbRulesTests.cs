@@ -6,7 +6,7 @@ namespace ReleaseMgmt.Infrastructure.Tests;
 /// <summary>REOS-117 (RT2): a database rule that is a plain UNIQUE failure rather than a RAISE reads in words (CLAUDE.md rule 1: never a 500, never a bare index name).</summary>
 public class DbRulesTests
 {
-    [Fact]
+    [SqliteOnlyFact("exercises the SQLite exception mapping on an in-memory SQLite database")]
     public void The_version_slot_index_reads_as_a_sentence_when_a_race_gets_past_the_service()
     {
         using var db = new SqliteConnection("Data Source=:memory:");
@@ -26,7 +26,7 @@ public class DbRulesTests
         Assert.StartsWith("The version already has a release of this type", message);
     }
 
-    [Fact]
+    [SqliteOnlyFact("exercises the SQLite exception mapping on an in-memory SQLite database")]
     public void A_trigger_message_is_still_the_rule_text()
     {
         using var db = new SqliteConnection("Data Source=:memory:");

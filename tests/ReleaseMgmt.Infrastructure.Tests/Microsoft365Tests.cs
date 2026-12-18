@@ -538,7 +538,7 @@ public sealed class Microsoft365Tests(TriggerSuiteFixture fx) : IClassFixture<Tr
 
     // ---- secrets and the queue ---------------------------------------------------------------------------------------------------
 
-    [Fact]
+    [SqliteOnlyFact("reads the SQLite database file's bytes to prove no secret is in it")]
     public async Task No_secret_reaches_the_database_an_audit_row_or_an_alert()
     {
         var c = New();

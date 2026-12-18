@@ -17,8 +17,7 @@ public sealed class PdfExportWorkerTests(TriggerSuiteFixture fx) : IClassFixture
 {
     private sealed class Factory(string path) : IDbContextFactory<ReleaseDbContext>
     {
-        public ReleaseDbContext CreateDbContext() => new(new DbContextOptionsBuilder<ReleaseDbContext>()
-            .UseSqlite($"Data Source={path};Pooling=False").AddInterceptors(new SqliteConnectionInterceptor()).Options);
+        public ReleaseDbContext CreateDbContext() => TestDb.Context(path);
     }
 
     private sealed class Sink : IAlertSink
@@ -210,7 +209,7 @@ public sealed class PdfExportWorkerTests(TriggerSuiteFixture fx) : IClassFixture
         Assert.Equal(2L, e.Count("SELECT MAX(OccurrenceCount) FROM SyncAlerts WHERE SourceSystem='Export'"));
     }
 
-    [Fact]
+    [SqliteOnlyFact("uses SqliteAnalyticsConnectionFactory (db/analytics.sql is SQLite SQL; on Postgres the analytics answer 501 until it is translated)")]
     public async Task Missing_licence_is_refused_at_enqueue_and_fails_a_queued_job_readably()
     {
         var e = NewEnv(licence: null);
@@ -294,7 +293,7 @@ public sealed class PdfExportWorkerTests(TriggerSuiteFixture fx) : IClassFixture
         }
     }
 
-    [Fact]
+    [SqliteOnlyFact("uses SqliteAnalyticsConnectionFactory (db/analytics.sql is SQLite SQL; on Postgres the analytics answer 501 until it is translated)")]
     public async Task Snapshot_rows_are_replaced_for_a_retried_job_and_never_touch_other_jobs()
     {
         var e = NewEnv();

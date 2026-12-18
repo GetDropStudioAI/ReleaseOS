@@ -243,7 +243,7 @@ public sealed class TenantSecretsTests
 
     // ---- crypto-shredding --------------------------------------------------------------------------------------------------------------------
 
-    [Fact]
+    [SqliteOnlyFact("copies the SQLite file with BackupRunner")]
     public async Task Shredding_makes_a_tenant_s_secrets_unrecoverable_even_with_the_ring_and_an_older_database_backup()
     {
         var work = Directory.CreateTempSubdirectory("reos-shred-").FullName;
@@ -303,7 +303,7 @@ public sealed class TenantSecretsTests
         public string Status(string tenant)
         {
             using var c = TriggerSuiteFixture.Open(db);
-            using var cmd = c.CreateCommand(); cmd.CommandText = "SELECT Status FROM TenantKeys WHERE TenantId=$t"; cmd.Parameters.AddWithValue("$t", tenant);
+            using var cmd = c.CreateCommand(); TestDb.Bind(cmd, "SELECT Status FROM TenantKeys WHERE TenantId=?", [tenant]);
             return (string)cmd.ExecuteScalar()!;
         }
     }
@@ -474,7 +474,7 @@ public sealed class TenantSecretsTests
 
     // ---- the canary scan -----------------------------------------------------------------------------------------------------------------------------
 
-    [Fact]
+    [SqliteOnlyFact("copies the SQLite file with BackupRunner")]
     public async Task No_secret_value_reaches_the_database_the_audit_trail_the_access_log_a_log_line_a_backup_or_an_exception()
     {
         var canaries = new[] { "CANARY-JIRA-9f3a71", "CANARY-SN-4b7c02", "CANARY-AI-5d2e88", "CANARY-GHKEY-8e1f66", "CANARY-WS-2a6b19", "CANARY-T2-7c4d53", "CANARY-LEGACY-6a0c91", "canary-user@example.com", "canary-svc-user" };

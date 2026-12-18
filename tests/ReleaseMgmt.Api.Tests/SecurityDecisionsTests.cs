@@ -98,7 +98,7 @@ public class SecurityDecisionsTests
         Assert.Contains(KeyRingEncryption.AllowUnprotectedKey, why);
     }
 
-    [Fact]
+    [SqliteOnlyFact("opens the SQLite database file directly (app.db); needs the provider-neutral SQL helper of REOS-225 step 2")]
     public void REOS74_with_a_certificate_new_keys_are_written_encrypted_and_keys_written_before_stay_readable()
     {
         var dir = Directory.CreateTempSubdirectory("reos-keyring-").FullName;
@@ -160,7 +160,7 @@ public class SecurityDecisionsTests
         Assert.All(keys, k => Assert.DoesNotContain("encryptedSecret", File.ReadAllText(k)));
     }
 
-    [Fact]
+    [SqliteOnlyFact("opens the SQLite database file directly (app.db); needs the provider-neutral SQL helper of REOS-225 step 2")]
     public void REOS74_the_opt_out_is_logged_at_Warning_on_every_start()
     {
         if (OperatingSystem.IsWindows()) return;   // Windows always has DPAPI, so the opt-out is never needed there

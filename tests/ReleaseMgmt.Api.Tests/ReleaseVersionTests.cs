@@ -209,7 +209,7 @@ public class ReleaseVersionTests
     private static Task<HttpResponseMessage> NewReleaseResponse(HttpClient c, string title, string typeId, int days, string versionId) =>
         c.PostAsJsonAsync("/api/v1/trains", new { title, targetReleaseDate = Day(days), riskTier = "Low", releaseTypeId = typeId, releaseVersionId = versionId });
 
-    [Fact]
+    [SqliteOnlyFact("opens the SQLite database file directly (app.db); needs the provider-neutral SQL helper of REOS-225 step 2")]
     public async Task A_typeless_release_cannot_join_and_an_archived_version_takes_no_release()
     {
         using var f = new ApiFactory();   // no types seeded: a typeless release can exist
@@ -326,7 +326,7 @@ public class ReleaseVersionTests
         Assert.Equal(Id(b2), rows["Orion Beta 2"].GetProperty("trainId").GetString());
     }
 
-    [Fact]
+    [SqliteOnlyFact("opens the SQLite database file directly (app.db); needs the provider-neutral SQL helper of REOS-225 step 2")]
     public async Task A_version_belongs_to_its_workspace()
     {
         using var f = new ApiFactory(settings: Seeded);

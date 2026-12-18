@@ -21,8 +21,7 @@ public sealed class UpgradeScriptTests : IDisposable
         return d?.FullName ?? throw new InvalidOperationException("repo root not found");
     }
 
-    private static ReleaseDbContext Open(string path) => new(new DbContextOptionsBuilder<ReleaseDbContext>()
-        .UseSqlite($"Data Source={path};Pooling=False").AddInterceptors(new SqliteConnectionInterceptor()).Options);
+    private static ReleaseDbContext Open(string path) => TestDb.Context(path);
 
     private static void Exec(string path, string sql)
     {
@@ -49,7 +48,7 @@ public sealed class UpgradeScriptTests : IDisposable
         return path;
     }
 
-    [Fact]
+    [SqliteOnlyFact("runs the SQLite db/upgrades scripts")]
     public async Task A_database_not_yet_upgraded_stops_start_up_and_names_the_scripts_instead_of_failing_inside_EF()
     {
         var path = BaselineDatabase();
@@ -60,7 +59,7 @@ public sealed class UpgradeScriptTests : IDisposable
         Assert.Equal("gov@corp.example", Scalar(path, "SELECT Email FROM Users"));   // nothing touched
     }
 
-    [Fact]
+    [SqliteOnlyFact("runs the SQLite db/upgrades scripts")]
     public async Task After_the_upgrade_scripts_the_application_migrates_with_nothing_to_do_and_uses_the_new_columns()
     {
         var path = BaselineDatabase();

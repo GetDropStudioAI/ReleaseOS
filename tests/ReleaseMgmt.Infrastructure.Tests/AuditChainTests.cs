@@ -1,3 +1,4 @@
+using System.Data.Common;
 using System.Diagnostics;
 using Microsoft.Data.Sqlite;
 using ReleaseMgmt.Domain.Services;
@@ -101,17 +102,17 @@ public sealed class AuditChainTests(TriggerSuiteFixture fx) : IClassFixture<Trig
         Event(k, "One");
         await k.Chain.SealPendingAsync();
         var sealedRow = "WHERE Action='One'";
-        Assert.Contains("append-only", Assert.Throws<SqliteException>(() => k.Sql($"UPDATE AuditEvents SET Action='Edited' {sealedRow}")).Message);
-        Assert.Contains("append-only", Assert.Throws<SqliteException>(() => k.Sql($"UPDATE AuditEvents SET Hash=printf('%064d',5) {sealedRow}")).Message);   // not even the hash again
-        Assert.Contains("append-only", Assert.Throws<SqliteException>(() => k.Sql($"UPDATE AuditEvents SET PrevHash=NULL, Hash=NULL {sealedRow}")).Message);
-        Assert.Contains("append-only", Assert.Throws<SqliteException>(() => k.Sql($"DELETE FROM AuditEvents {sealedRow}")).Message);
+        Assert.Contains("append-only", TestDb.ThrowsRule(() => k.Sql($"UPDATE AuditEvents SET Action='Edited' {sealedRow}")).Message);
+        Assert.Contains("append-only", TestDb.ThrowsRule(() => k.Sql($"UPDATE AuditEvents SET Hash=printf('%064d',5) {sealedRow}")).Message);   // not even the hash again
+        Assert.Contains("append-only", TestDb.ThrowsRule(() => k.Sql($"UPDATE AuditEvents SET PrevHash=NULL, Hash=NULL {sealedRow}")).Message);
+        Assert.Contains("append-only", TestDb.ThrowsRule(() => k.Sql($"DELETE FROM AuditEvents {sealedRow}")).Message);
         // an unsealed row may be sealed, and only that: the content stays
         Event(k, "Two");
-        Assert.Contains("append-only", Assert.Throws<SqliteException>(() => k.Sql("UPDATE AuditEvents SET Action='Edited', PrevHash=printf('%064d',0), Hash=printf('%064d',1) WHERE Action='Two'")).Message);
+        Assert.Contains("append-only", TestDb.ThrowsRule(() => k.Sql("UPDATE AuditEvents SET Action='Edited', PrevHash=printf('%064d',0), Hash=printf('%064d',1) WHERE Action='Two'")).Message);
         Assert.Equal(1, k.Count("SELECT count(*) FROM AuditEvents WHERE Action='One' AND Hash IS NOT NULL"));
     }
 
-    [Fact]
+    [SqliteOnlyFact("copies the database file with SQLite's online backup")]
     public async Task A_row_changed_in_a_copy_of_the_database_is_found_and_named()
     {
         var k = Kit();
@@ -141,7 +142,7 @@ public sealed class AuditChainTests(TriggerSuiteFixture fx) : IClassFixture<Trig
         Assert.Equal("Verified", (await k.Chain.VerifyAsync("default")).Status);
     }
 
-    [Fact]
+    [SqliteOnlyFact("copies the database file with SQLite's online backup")]
     public async Task A_row_removed_or_inserted_behind_the_chain_or_cut_from_its_end_is_found_and_named()
     {
         var k = Kit();
@@ -179,7 +180,7 @@ public sealed class AuditChainTests(TriggerSuiteFixture fx) : IClassFixture<Trig
         Assert.Equal(ids[4], (await AuditChainService.VerifyFileAsync(tail)).Single(c => c.ChainId == "default").FirstBad!.Id);
     }
 
-    [Fact]
+    [SqliteOnlyFact("copies the database file with SQLite's online backup")]
     public async Task Rows_waiting_to_be_sealed_are_pending_not_a_failure_and_other_chains_are_not_affected()
     {
         var k = Kit();
@@ -261,7 +262,7 @@ public sealed class AuditChainTests(TriggerSuiteFixture fx) : IClassFixture<Trig
         Assert.Equal(120, k.Count("SELECT SealedCount FROM AuditChainHeads WHERE ChainId='*'"));
     }
 
-    [Fact]
+    [SqliteOnlyFact("copies the database file with SQLite's online backup")]
     public async Task The_python_tool_agrees_with_the_service_on_a_good_chain_and_names_the_same_bad_row()
     {
         var script = Path.Combine(RepoRoot(), "tools", "verify_audit_chain.py");

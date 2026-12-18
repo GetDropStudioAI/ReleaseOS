@@ -15,8 +15,7 @@ public sealed class RestoredDatabaseStartupTests : IDisposable
     private readonly string _dir = Directory.CreateTempSubdirectory("reos-restore-boot-").FullName;
     public void Dispose() { SqliteConnection.ClearAllPools(); try { Directory.Delete(_dir, true); } catch (IOException) { } }
 
-    private static ReleaseDbContext Open(string path) => new(new DbContextOptionsBuilder<ReleaseDbContext>()
-        .UseSqlite($"Data Source={path};Pooling=False").AddInterceptors(new SqliteConnectionInterceptor()).Options);
+    private static ReleaseDbContext Open(string path) => TestDb.Context(path);
 
     private static string JournalMode(string path)
     {
@@ -33,7 +32,7 @@ public sealed class RestoredDatabaseStartupTests : IDisposable
         return file;
     }
 
-    [Fact]
+    [SqliteOnlyFact("opens a restored SQLite file")]
     public void Restore_leaves_the_database_in_WAL_mode_and_the_application_opens_and_migrates_it()
     {
         var backup = BackupOfMigratedDatabase();
@@ -45,7 +44,7 @@ public sealed class RestoredDatabaseStartupTests : IDisposable
         Assert.Equal("ok", BackupRunner.IntegrityCheck(target));
     }
 
-    [Fact]
+    [SqliteOnlyFact("opens a restored SQLite file")]
     public void A_backup_copied_into_place_by_hand_still_starts_because_read_only_connections_skip_the_journal_mode()
     {
         var backup = BackupOfMigratedDatabase();

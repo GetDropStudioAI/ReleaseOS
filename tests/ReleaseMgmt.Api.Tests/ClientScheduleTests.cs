@@ -384,7 +384,7 @@ public class ClientScheduleTests
         Assert.Equal(0, Count(w.F, "SELECT COUNT(*) FROM ReleaseClientDates"));
     }
 
-    [Fact]
+    [SqliteOnlyFact("opens the SQLite database file directly (app.db); needs the provider-neutral SQL helper of REOS-225 step 2")]
     public async Task The_triggers_hold_the_settled_rules_behind_the_service()
     {
         var w = await Build(); using var _f = w.F;

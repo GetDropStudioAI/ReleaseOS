@@ -48,6 +48,15 @@ public sealed class ApiFactory(string environment = "Development", bool demoData
     private readonly string _dir = Directory.CreateTempSubdirectory("reos-api-").FullName;
     private readonly string? _pgDb = PgTestDb.Enabled ? PgTestDb.Create() : null;   // REOS-198: REOS_TEST_PROVIDER=Postgres runs this host on its own cloned Postgres database
     public string DbPath => Path.Combine(_dir, "app.db");
+    /// <summary>REOS-225: a raw, unpooled connection to this host's own database on either provider (the SQLite file, or the Postgres database cloned for this host). Pair with <see cref="RawSql"/> (positional '?').</summary>
+    public System.Data.Common.DbConnection OpenDb()
+    {
+        System.Data.Common.DbConnection c = _pgDb is not null
+            ? new Npgsql.NpgsqlConnection(PgTestDb.RawConnectionString(_pgDb))
+            : new Microsoft.Data.Sqlite.SqliteConnection($"Data Source={DbPath};Pooling=False");
+        c.Open();
+        return c;
+    }
     public string AttachmentsDir => Path.Combine(_dir, "attachments");
     public const string TestHosts = "localhost;releases.example.com";
     public RecordingControlSender ControlSender { get; } = new();

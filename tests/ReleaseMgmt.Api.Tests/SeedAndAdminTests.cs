@@ -29,7 +29,7 @@ public class SeedAndAdminTests
     }
 
     // ---- reference data ----------------------------------------------------------------------------------------------
-    [Fact]
+    [SqliteOnlyFact("opens the SQLite database file directly (app.db); needs the provider-neutral SQL helper of REOS-225 step 2")]
     public void Reference_data_seeds_the_default_template_and_federal_holidays_once()
     {
         using var f = new ApiFactory();
@@ -45,7 +45,7 @@ public class SeedAndAdminTests
             Assert.Contains(d, holidays);
     }
 
-    [Fact]
+    [SqliteOnlyFact("opens the SQLite database file directly (app.db); needs the provider-neutral SQL helper of REOS-225 step 2")]
     public async Task Reference_seeding_is_idempotent()
     {
         using var f = new ApiFactory();
@@ -68,7 +68,7 @@ public class SeedAndAdminTests
     }
 
     // ---- demo data -----------------------------------------------------------------------------------------------------
-    [Fact]
+    [SqliteOnlyFact("opens the SQLite database file directly (app.db); needs the provider-neutral SQL helper of REOS-225 step 2")]
     public void Demo_data_makes_three_trains_with_four_gates_in_mixed_states_through_the_services()
     {
         using var f = new ApiFactory(demoData: true);
@@ -85,7 +85,7 @@ public class SeedAndAdminTests
         foreach (var r in Query(f, "SELECT DueOn FROM StageGates")) Assert.NotEqual(DayOfWeek.Saturday, DateOnly.Parse((string)r[0]!).DayOfWeek);
     }
 
-    [Fact]
+    [SqliteOnlyFact("opens the SQLite database file directly (app.db); needs the provider-neutral SQL helper of REOS-225 step 2")]
     public async Task Demo_seed_never_touches_a_database_that_already_has_trains()
     {
         using var f = new ApiFactory(demoData: true);
@@ -97,7 +97,7 @@ public class SeedAndAdminTests
     }
 
     // ---- admin ----------------------------------------------------------------------------------------------------------
-    [Fact]
+    [SqliteOnlyFact("opens the SQLite database file directly (app.db); needs the provider-neutral SQL helper of REOS-225 step 2")]
     public async Task Admin_writes_need_RTE_or_ReleaseManager_but_any_role_can_read()
     {
         using var f = new ApiFactory();

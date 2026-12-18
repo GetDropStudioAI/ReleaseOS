@@ -16,7 +16,13 @@
   </ItemGroup>
 
   <ItemGroup>
+    <Compile Include="..\Shared\TestProvider.cs" Link="Shared\TestProvider.cs" />
+    <Compile Include="..\Shared\RawSql.cs" Link="Shared\RawSql.cs" />   <!-- REOS-225: REOS_TEST_PROVIDER switch and the SqliteOnly attributes -->
+  </ItemGroup>
+
+  <ItemGroup>
     <Using Include="Xunit" />
+    <Using Include="ReleaseMgmt.Tests.Shared" />
   </ItemGroup>
 
   <ItemGroup>

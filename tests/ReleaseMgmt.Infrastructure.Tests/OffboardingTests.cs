@@ -1,3 +1,4 @@
+using System.Data.Common;
 using System.Security.Cryptography;
 using Microsoft.Data.Sqlite;
 using Microsoft.Extensions.Configuration;
@@ -30,7 +31,7 @@ public sealed class OffboardingTests(TriggerSuiteFixture fx) : IClassFixture<Tri
 
     private sealed class Factory(string path) : IDbContextFactory<ReleaseDbContext>
     {
-        public ReleaseDbContext CreateDbContext() => new(new DbContextOptionsBuilder<ReleaseDbContext>().UseSqlite($"Data Source={path};Pooling=False").AddInterceptors(new SqliteConnectionInterceptor()).Options);
+        public ReleaseDbContext CreateDbContext() => TestDb.Context(path);
     }
 
     private sealed class Rig
@@ -295,7 +296,7 @@ public sealed class OffboardingTests(TriggerSuiteFixture fx) : IClassFixture<Tri
         Assert.Equal(users, r.Count("SELECT count(*) FROM Users WHERE TenantId='acme'")); Assert.Equal(1, r.Count("SELECT count(*) FROM Teams WHERE TenantId='acme'"));
         Assert.Equal("DeletionRequested", r.Text("SELECT Status FROM TenantOffboardings WHERE Id=?", id));
         // the database refuses it too, whoever writes (the backstop for races and clock skew)
-        var ex = Assert.Throws<SqliteException>(() => r.Sql("UPDATE TenantOffboardings SET Status='Deleted', DeletedAt=?, BackupsExpireAt='2027-02-20T00:00:00Z', AuditRetainUntil='2034-01-13T00:00:00Z' WHERE Id=?", "2027-01-13T09:59:59Z", id));
+        var ex = TestDb.ThrowsRule(() => r.Sql("UPDATE TenantOffboardings SET Status='Deleted', DeletedAt=?, BackupsExpireAt='2027-02-20T00:00:00Z', AuditRetainUntil='2034-01-13T00:00:00Z' WHERE Id=?", "2027-01-13T09:59:59Z", id));
         Assert.Contains("before its retention period", ex.Message);
         Assert.Equal(0, r.Count("SELECT count(*) FROM TenantDeletionCertificates"));
     }
@@ -319,7 +320,7 @@ public sealed class OffboardingTests(TriggerSuiteFixture fx) : IClassFixture<Tri
         Assert.Equal("LegalHold", held.Result);
         await r.DrainAsync();                                                                              // the queued job runs, finds the hold, changes nothing
         Assert.Equal(1, r.Count("SELECT count(*) FROM Teams WHERE TenantId='acme'")); Assert.Equal("DeletionRequested", r.Text("SELECT Status FROM TenantOffboardings WHERE Id=?", id));
-        var ex = Assert.Throws<SqliteException>(() => r.Sql("UPDATE TenantOffboardings SET Status='Deleted', DeletedAt=?, BackupsExpireAt='2027-02-20T00:00:00Z', AuditRetainUntil='2034-01-13T00:00:00Z' WHERE Id=?", "2027-01-13T10:00:00Z", id));
+        var ex = TestDb.ThrowsRule(() => r.Sql("UPDATE TenantOffboardings SET Status='Deleted', DeletedAt=?, BackupsExpireAt='2027-02-20T00:00:00Z', AuditRetainUntil='2034-01-13T00:00:00Z' WHERE Id=?", "2027-01-13T10:00:00Z", id));
         Assert.Contains("legal hold applies", ex.Message);                                                // and the database refuses it under a hold
         var stale = await r.As("default", s => s.ReleaseHoldAsync("acme", hold.Value!.Id, null, Op, 9)); Assert.Equal(ResultKind.Conflict, stale.Kind);
         Assert.True((await r.As("default", s => s.ReleaseHoldAsync("acme", hold.Value!.Id, "Matter closed", Op, 1))).IsOk);
@@ -364,8 +365,8 @@ public sealed class OffboardingTests(TriggerSuiteFixture fx) : IClassFixture<Tri
         Assert.Equal(1, r.Count("SELECT count(*) FROM AuditEvents WHERE EntityType='TenantOffboarding' AND Action='Delete' AND TenantId='acme'"));
         Assert.Equal("Expired", r.Text("SELECT Status FROM TenantExports WHERE OffboardingId=?", id));     // the archive was deleted with the rest; its record and proof stay
         // and the certificate cannot be changed or removed
-        Assert.Throws<SqliteException>(() => r.Sql("UPDATE TenantDeletionCertificates SET RowsPurged=0 WHERE OffboardingId=?", id));
-        Assert.Throws<SqliteException>(() => r.Sql("DELETE FROM TenantDeletionCertificates WHERE OffboardingId=?", id));
+        TestDb.ThrowsRule(() => r.Sql("UPDATE TenantDeletionCertificates SET RowsPurged=0 WHERE OffboardingId=?", id));
+        TestDb.ThrowsRule(() => r.Sql("DELETE FROM TenantDeletionCertificates WHERE OffboardingId=?", id));
         // running it again is a no-op
         Assert.Equal("NotPending", (await r.Svc.ExecuteDeletionAsync(id, default)).Result);
     }
@@ -381,7 +382,7 @@ public sealed class OffboardingTests(TriggerSuiteFixture fx) : IClassFixture<Tri
         Assert.Equal(0, (await r.Svc.RunMaintenanceAsync(default)).AuditPurged);                           // 6 years and 11 months: kept
         audit = r.Count("SELECT count(*) FROM AuditEvents WHERE TenantId='acme'");                         // (the pass also recorded that the backup window has closed)
         Assert.Equal(audit, r.Count("SELECT count(*) FROM AuditEvents WHERE TenantId='acme'"));
-        Assert.Throws<SqliteException>(() => r.Sql("UPDATE TenantOffboardings SET AuditPurgedAt=? WHERE Id=?", "2033-12-31T00:00:00Z", id));   // the database refuses an early purge
+        TestDb.ThrowsRule(() => r.Sql("UPDATE TenantOffboardings SET AuditPurgedAt=? WHERE Id=?", "2033-12-31T00:00:00Z", id));   // the database refuses an early purge
         r.At("2034-01-13T10:00:00Z");
         var hold = await r.As("default", s => s.PlaceHoldAsync("acme", "Audit", "CASE-9", "Audit rows are evidence", Op)); Assert.True(hold.IsOk);
         audit = r.Count("SELECT count(*) FROM AuditEvents WHERE TenantId='acme'");                         // (placing the hold is itself audited)

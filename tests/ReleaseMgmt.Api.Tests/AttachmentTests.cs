@@ -278,7 +278,7 @@ public class AttachmentTests
         Assert.All(manifest.EnumerateArray(), m => Assert.True(m.GetProperty("isLocked").GetBoolean()));
     }
 
-    [Fact]
+    [SqliteOnlyFact("opens the SQLite database file directly (app.db); needs the provider-neutral SQL helper of REOS-225 step 2")]
     public async Task The_database_trigger_is_the_backstop_locked_rows_cannot_be_updated_or_deleted_even_around_the_service()
     {
         var (f, rte, _, _, _) = await Setup(); using var _f = f;

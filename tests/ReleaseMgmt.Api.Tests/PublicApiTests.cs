@@ -60,7 +60,7 @@ public class PublicApiTests
 
     // ---- REOS-162: tokens ------------------------------------------------------------------------------------------------------------
 
-    [Fact]
+    [SqliteOnlyFact("opens the SQLite database file directly (app.db); needs the provider-neutral SQL helper of REOS-225 step 2")]
     public async Task A_token_is_shown_once_and_nothing_recoverable_is_stored()
     {
         var clock = new FakeTimeProvider(Start);

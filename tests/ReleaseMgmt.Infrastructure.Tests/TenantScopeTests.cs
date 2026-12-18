@@ -1,3 +1,4 @@
+using System.Data.Common;
 using Microsoft.Data.Sqlite;
 using Microsoft.EntityFrameworkCore;
 using ReleaseMgmt.Domain.Common;
@@ -17,14 +18,13 @@ public sealed class TenantScopeTests(TriggerSuiteFixture fx) : IClassFixture<Tri
 
     private sealed class Factory(string path) : IDbContextFactory<ReleaseDbContext>
     {
-        public ReleaseDbContext CreateDbContext() => new(new DbContextOptionsBuilder<ReleaseDbContext>()
-            .UseSqlite($"Data Source={path};Pooling=False").AddInterceptors(new SqliteConnectionInterceptor()).Options);
+        public ReleaseDbContext CreateDbContext() => TestDb.Context(path);
     }
 
-    private static object? Scalar(SqliteConnection c, string sql)
+    private static object? Scalar(DbConnection c, string sql)
     {
         using var cmd = c.CreateCommand();
-        cmd.CommandText = sql;
+        cmd.CommandText = TestDb.Sql(sql);
         return cmd.ExecuteScalar();
     }
 

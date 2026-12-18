@@ -15,10 +15,9 @@ public sealed class OnlineMigrationGuardTests : IDisposable
     private readonly string _dir = Directory.CreateTempSubdirectory("reos-bluegreen-").FullName;
     public void Dispose() { SqliteConnection.ClearAllPools(); try { Directory.Delete(_dir, true); } catch (IOException) { } }
 
-    private static ReleaseDbContext Open(string path) => new(new DbContextOptionsBuilder<ReleaseDbContext>()
-        .UseSqlite($"Data Source={path};Pooling=False").AddInterceptors(new SqliteConnectionInterceptor()).Options);
+    private static ReleaseDbContext Open(string path) => TestDb.Context(path);
 
-    [Fact]
+    [SqliteOnlyFact("the online-migration guard reads the SQLite migration history")]
     public async Task A_build_starts_without_migrating_on_a_database_a_newer_builds_expand_step_has_advanced()
     {
         var path = Path.Combine(_dir, "releasemgmt.db");
@@ -39,7 +38,7 @@ public sealed class OnlineMigrationGuardTests : IDisposable
         Assert.Equal(UpgradeState.AheadOfThisBuild, await UpgradeGuard.EnsureNoManualUpgradePendingAsync(after));
     }
 
-    [Theory]
+    [SqliteOnlyTheory("the online-migration guard reads the SQLite migration history")]
     [InlineData("A,B", "A,B", UpgradeState.Current)]                       // up to date
     [InlineData("A,B", "A", UpgradeState.Current)]                         // something pending: the normal migration applies it
     [InlineData("A,B", "C,D", UpgradeState.AheadOfThisBuild)]              // an expand step replaced both ids with newer ones

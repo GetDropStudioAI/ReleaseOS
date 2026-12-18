@@ -1,4 +1,5 @@
 using System.Text.Json;
+using System.Data.Common;
 using Microsoft.Data.Sqlite;
 using Microsoft.EntityFrameworkCore;
 using ReleaseMgmt.Infrastructure.Persistence;
@@ -13,17 +14,16 @@ namespace ReleaseMgmt.Infrastructure.Tests;
 public sealed class TriggerSuiteFixture : IDisposable
 {
     public string Dir { get; } = Directory.CreateTempSubdirectory("reos-trg-").FullName;
-    private string Template => Path.Combine(Dir, "template.db");
+    private readonly string _template;   // REOS-225: a file on SQLite, a database name on Postgres (TestDb)
+    private readonly System.Collections.Concurrent.ConcurrentBag<string> _cases = [];
     private int _n;
 
     public const string Now = "2026-10-20T14:00:00Z";
 
     public TriggerSuiteFixture()
     {
-        using (var ctx = new ReleaseDbContext(new DbContextOptionsBuilder<ReleaseDbContext>()
-                   .UseSqlite($"Data Source={Template};Pooling=False").AddInterceptors(new SqliteConnectionInterceptor()).Options))
-            ctx.Database.Migrate();
-        using var c = Open(Template);
+        _template = TestDb.CreateMigrated(Dir);
+        using var c = Open(_template);
         Run(c, $@"
         INSERT INTO Users(Id,Email,DisplayName,Role) VALUES
           ('rte','rte@x.com','Rae T.','RTE'),
@@ -47,39 +47,24 @@ public sealed class TriggerSuiteFixture : IDisposable
         INSERT INTO WorkspaceMembers(WorkspaceId,UserId,Role,AddedAt) SELECT 'default', Id, Role, '{Now}' FROM Users;");   // the role triggers read the membership role (REOS-105)
     }
 
-    public static SqliteConnection Open(string path)
-    {
-        var c = new SqliteConnection($"Data Source={path};Pooling=False");
-        c.Open();
-        Run(c, SqliteConnectionInterceptor.Pragmas);
-        return c;
-    }
+    public static DbConnection Open(string path) => TestDb.Open(path);
 
-    public static void Run(SqliteConnection c, string sql, params object?[] p)
-    {
-        using var cmd = c.CreateCommand();
-        Bind(cmd, sql, p);
-        cmd.ExecuteNonQuery();
-    }
+    public static void Run(DbConnection c, string sql, params object?[] p) => TestDb.Run(c, sql, p);
 
-    /// <summary>Translates positional '?' into named parameters (Microsoft.Data.Sqlite binds by name).</summary>
-    public static void Bind(SqliteCommand cmd, string sql, object?[] p)
-    {
-        var i = 0;
-        cmd.CommandText = System.Text.RegularExpressions.Regex.Replace(sql, @"\?", _ => $"$p{i++}");
-        for (var k = 0; k < p.Length; k++) cmd.Parameters.AddWithValue($"$p{k}", p[k] ?? DBNull.Value);
-    }
+    /// <summary>Translates positional '?' into named parameters (both providers bind them by name).</summary>
+    public static void Bind(DbCommand cmd, string sql, object?[] p) => TestDb.Bind(cmd, sql, p);
 
-    public SqliteConnection Fresh() => Open(FreshPath());
+    public DbConnection Fresh() => Open(FreshPath());
 
+    /// <summary>A private copy of the seeded template: a file path on SQLite, a database name on Postgres.</summary>
     public string FreshPath()
     {
-        var path = Path.Combine(Dir, $"case{Interlocked.Increment(ref _n)}.db");
-        File.Copy(Template, path);
-        return path;
+        var h = TestDb.CloneTemplate(_template, Dir, $"case{Interlocked.Increment(ref _n)}.db");
+        _cases.Add(h);
+        return h;
     }
 
-    public void Dispose() { SqliteConnection.ClearAllPools(); try { Directory.Delete(Dir, true); } catch (IOException) { } }
+    public void Dispose() { TestDb.ReleaseFiles(); TestDb.DropAll(_cases); TestDb.Drop(_template); try { Directory.Delete(Dir, true); } catch (IOException) { } }
 }
 
 public class TriggerSuiteTests(TriggerSuiteFixture fx) : IClassFixture<TriggerSuiteFixture>
@@ -87,36 +72,36 @@ public class TriggerSuiteTests(TriggerSuiteFixture fx) : IClassFixture<TriggerSu
     private const string Now = TriggerSuiteFixture.Now;
 
     // ---- helpers mirroring the oracle -------------------------------------------------------------
-    private static void Check(SqliteConnection db, string sql, bool shouldPass, string label, object?[]? p = null, string? expect = null)
+    private static void Check(DbConnection db, string sql, bool shouldPass, string label, object?[]? p = null, string? expect = null)
     {
         bool ok; string msg;
         try { TriggerSuiteFixture.Run(db, sql, p ?? []); ok = shouldPass; msg = "allowed"; }
-        catch (SqliteException e) when (e.SqliteErrorCode == 19)
+        catch (DbException e) when (TestDb.IsRuleViolation(e, out var text))   // SQLite error 19 or the Postgres rule/constraint SQLSTATE (REOS-225)
         {
-            ok = !shouldPass && (expect is null || e.Message.Contains(expect)); msg = $"blocked: {e.Message}";
+            ok = !shouldPass && (expect is null || text.Contains(expect)); msg = $"blocked: {e.Message}";
         }
         Assert.True(ok, $"{label} ({(shouldPass ? "expected allowed" : $"expected blocked, containing '{expect}'")}) -> {msg}");
     }
 
     private static void AssertTrue(bool cond, string label, string detail = "") => Assert.True(cond, $"{label} {detail}");
-    private static void Exec(SqliteConnection db, string sql, params object?[] p) => TriggerSuiteFixture.Run(db, sql, p);
+    private static void Exec(DbConnection db, string sql, params object?[] p) => TriggerSuiteFixture.Run(db, sql, p);
 
-    private static List<object?[]> Rows(SqliteConnection db, string sql, params object?[] p)
+    private static List<object?[]> Rows(DbConnection db, string sql, params object?[] p)
     {
         using var cmd = db.CreateCommand();
         TriggerSuiteFixture.Bind(cmd, sql, p);
         using var r = cmd.ExecuteReader();
         var rows = new List<object?[]>();
-        while (r.Read()) { var row = new object?[r.FieldCount]; r.GetValues(row!); rows.Add(row.Select(v => v is DBNull ? null : v).ToArray()); }
+        while (r.Read()) { var row = new object?[r.FieldCount]; r.GetValues(row!); rows.Add(row.Select(v => v is DBNull ? null : v is short or int or byte ? Convert.ToInt64(v) : v).ToArray()); }   // REOS-225: Npgsql returns int4/int2 where SQLite returns long; compare values, not widths
         return rows;
     }
 
-    private static long Count(SqliteConnection db, string sql, params object?[] p) => Convert.ToInt64(Rows(db, sql, p)[0][0]);
+    private static long Count(DbConnection db, string sql, params object?[] p) => Convert.ToInt64(Rows(db, sql, p)[0][0]);
 
-    private static void DoneTask(SqliteConnection db, string tid, string who) =>
+    private static void DoneTask(DbConnection db, string tid, string who) =>
         Exec(db, "UPDATE ChecklistTasks SET IsCompleted=1,CompletedAt=?,CompletedByUserId=?,LastChangedByUserId=? WHERE Id=?", Now, who, who, tid);
 
-    private static void Start(SqliteConnection db, string gid, string who) =>
+    private static void Start(DbConnection db, string gid, string who) =>
         Exec(db, "UPDATE StageGates SET Status='InProgress',LastChangedByUserId=? WHERE Id=?", who, gid);
 
     private static string Certify(string gid, string who, string at = Now) =>

@@ -374,7 +374,7 @@ public class CalendarTests
         Assert.DoesNotContain("sha", raw, StringComparison.OrdinalIgnoreCase);
     }
 
-    [Fact]
+    [SqliteOnlyFact("opens the SQLite database file directly (app.db); needs the provider-neutral SQL helper of REOS-225 step 2")]
     public async Task Only_the_hash_is_stored_the_plaintext_is_in_no_file_audit_row_or_log()
     {
         var c = await Setup(); using var _ = c.F;

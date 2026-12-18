@@ -1,3 +1,4 @@
+using System.Data.Common;
 using System.Text.Json;
 using ReleaseMgmt.Domain.Common;
 using ReleaseMgmt.Domain.Services;
@@ -315,7 +316,7 @@ public sealed class DeploymentControlTests(TriggerSuiteFixture fx) : IClassFixtu
         Assert.Contains("Incident on the payments path", start.Failures[0].Message);
         Assert.Equal(0, k.Count("SELECT count(*) FROM StepExecutions WHERE Status='Running'"));
         // the trigger is the backstop: the same start written straight to the table is refused with its own message
-        var ex = Assert.Throws<Microsoft.Data.Sqlite.SqliteException>(() => k.Sql($"UPDATE StepExecutions SET Status='Running', ActualStartAt='{Iso(T0)}', ActorUserId='rte' WHERE RunId='{run}' AND StepId='s1'"));
+        var ex = TestDb.ThrowsRule(() => k.Sql($"UPDATE StepExecutions SET Status='Running', ActualStartAt='{Iso(T0)}', ActorUserId='rte' WHERE RunId='{run}' AND StepId='s1'"));
         Assert.Contains("The run is paused", ex.Message);
         Assert.Equal((1, 0), (k.Audits("RunbookRun", "Pause"), k.Audits("StepExecution", "Start")));
 

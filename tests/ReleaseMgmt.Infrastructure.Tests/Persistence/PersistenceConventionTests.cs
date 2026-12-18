@@ -42,7 +42,7 @@ public class PersistenceConventionTests : IDisposable
     private readonly DbFixture _fx = new();
     public void Dispose() => _fx.Dispose();
 
-    [Fact]
+    [SqliteOnlyFact("builds the model on SQLite in memory")]
     public void Pragmas_are_set_on_every_connection()
     {
         using var db = _fx.Create();
@@ -51,7 +51,7 @@ public class PersistenceConventionTests : IDisposable
         Assert.Equal("5000", db.Database.SqlQueryRaw<string>("SELECT CAST(timeout AS TEXT) AS Value FROM pragma_busy_timeout").Single());
     }
 
-    [Fact]
+    [SqliteOnlyFact("builds the model on SQLite in memory")]
     public void Timestamps_round_trip_as_utc_iso8601_text_in_whole_seconds()
     {
         var t = new DateTime(2026, 9, 29, 9, 29, 5, DateTimeKind.Utc);
@@ -64,14 +64,14 @@ public class PersistenceConventionTests : IDisposable
         Assert.Null(w.ClosedAt);
     }
 
-    [Fact]
+    [SqliteOnlyFact("builds the model on SQLite in memory")]
     public void Ids_are_uuid_v7()
     {
         var id = Guid.Parse(Ids.New());
         Assert.Equal(7, id.Version);
     }
 
-    [Fact]
+    [SqliteOnlyFact("builds the model on SQLite in memory")]
     public void Saves_do_not_use_returning_so_tables_with_after_triggers_work()
     {
         using var db = _fx.Create();

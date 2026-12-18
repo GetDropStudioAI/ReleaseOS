@@ -1,3 +1,4 @@
+using System.Data.Common;
 using Microsoft.Data.Sqlite;
 using ReleaseMgmt.Domain.Services;
 
@@ -26,7 +27,7 @@ public sealed class DeploymentStateTests(TriggerSuiteFixture fx) : IClassFixture
                 var toFinished = DeploymentStates.IsTerminal(to) ? $"'{now}'" : "NULL";
                 bool allowedByDb;
                 try { TriggerSuiteFixture.Run(db, $"UPDATE Deployments SET State='{to}', FinishedAt={toFinished} WHERE Id='{id}'"); allowedByDb = true; }
-                catch (SqliteException e) when (e.SqliteErrorCode == 19 && e.Message.Contains("Illegal deployment state transition")) { allowedByDb = false; }
+                catch (DbException e) when (TestDb.IsRuleViolation(e, out var rule) && rule.Contains("Illegal deployment state transition")) { allowedByDb = false; }
                 if (allowedByDb != DeploymentStates.CanMove(from, to)) disagreements.Add($"{from} -> {to}: trigger {(allowedByDb ? "allows" : "refuses")}, CanMove {(DeploymentStates.CanMove(from, to) ? "allows" : "refuses")}");
             }
         Assert.Empty(disagreements);

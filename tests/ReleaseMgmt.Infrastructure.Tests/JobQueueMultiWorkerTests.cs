@@ -23,7 +23,7 @@ public sealed class JobQueueMultiWorkerTests(TriggerSuiteFixture fx) : IClassFix
 
     private sealed class Factory(string path) : IDbContextFactory<ReleaseDbContext>
     {
-        public ReleaseDbContext CreateDbContext() => new(new DbContextOptionsBuilder<ReleaseDbContext>().UseSqlite($"Data Source={path};Pooling=False").AddInterceptors(new SqliteConnectionInterceptor()).Options);
+        public ReleaseDbContext CreateDbContext() => TestDb.Context(path);
     }
 
     /// <summary>One handler shared by every host: it records each run and how many ran at once, so the tests can see across hosts.</summary>

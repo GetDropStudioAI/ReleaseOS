@@ -10,7 +10,7 @@ using ReleaseMgmt.Infrastructure.Persistence;
 namespace ReleaseMgmt.Infrastructure.Migrations
 {
     [DbContext(typeof(ReleaseDbContext))]
-    [Migration("20261214015235_Triggers")]
+    [Migration("20261218041039_Triggers")]
     partial class Triggers
     {
         /// <inheritdoc />
@@ -7665,6 +7665,10 @@ namespace ReleaseMgmt.Infrastructure.Migrations
                         .HasColumnType("TEXT");
 
                     b.Property<string>("Name")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("Region")
                         .IsRequired()
                         .HasColumnType("TEXT");
 

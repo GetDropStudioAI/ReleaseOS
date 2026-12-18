@@ -15,3 +15,9 @@ export const getMembers = () => get<MemberRow[]>('/api/v1/workspace/members')
 export const addMember = (body: { email: string; displayName: string; role: string }) => post<MemberRow>('/api/v1/workspace/members', body)
 export const setMemberRole = (m: MemberRow, role: string) => patch<MemberRow>(`/api/v1/workspace/members/${encodeURIComponent(m.userId)}`, { role }, m.version)
 export const removeMember = (m: MemberRow) => del<MemberRow>(`/api/v1/workspace/members/${encodeURIComponent(m.userId)}`, m.version)
+
+// REOS-221: provisioning a tenant with a region (the operator only; the panel is shown only when the host has Provisioning:Enabled and the caller is the operator).
+export type TenantRegionForm = { enabled: boolean; regions: { id: string; label: string }[]; stackRegion: string | null }
+export type ProvisionedTenant = { id: string; name: string; slug: string; region: string; workspaceId: string; adminEmail: string; residencyEnforced: boolean }
+export const getTenantRegions = () => get<TenantRegionForm>('/api/v1/tenants/regions')
+export const provisionTenant = (body: { name: string; slug: string; region: string; adminEmail: string; adminName: string }) => post<ProvisionedTenant>('/api/v1/tenants', body)

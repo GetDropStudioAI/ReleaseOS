@@ -133,3 +133,34 @@ test('members: add, change role and remove with a confirmation; the last admin i
   await dialog.getByRole('button', { name: 'Remove from workspace' }).click()
   await expect(quinn).toHaveCount(0)
 })
+
+// REOS-221: the operator (an administrator of the default tenant) creates a tenant in a chosen region. The region is a select with the words US and EU, says it cannot be changed, and the
+// result names it in words. The e2e host has Provisioning:Enabled (run-app.mjs); a host without it shows no such panel.
+test('the operator creates a tenant in the EU: the region is chosen in words, fixed, and named in the result', async ({ page }) => {
+  test.setTimeout(180_000)
+  const id = Date.now().toString(36)
+  await signIn(page, `ws-operator-${id}@example.com`, 'RTE')
+  await openWorkspaceTab(page)
+  const form = page.getByRole('group', { name: 'Create a tenant' })
+  await expect(form).toBeVisible()
+  await expect(form.getByText(/cannot be changed afterwards/)).toBeVisible()
+  await expect(form.getByRole('button', { name: 'Create tenant' })).toBeDisabled()          // says why: a name, then a region
+  await form.getByLabel('Tenant name').fill(`Acme ${id}`)
+  await expect(form.getByLabel('Tenant short name')).toHaveValue(`acme-${id}`)
+  await expect(form.getByRole('button', { name: 'Create tenant' })).toBeDisabled()          // still no region
+  await form.getByLabel('Data region').selectOption('eu')
+  await form.getByLabel('First administrator email').fill(`boss-${id}@acme-eu.example`)
+  await form.getByLabel('First administrator name').fill('Acme Boss')
+  await scan(page, 'create tenant form')
+  await form.getByRole('button', { name: 'Create tenant' }).click()
+  await expect(page.locator('.os-notice-title', { hasText: `Acme ${id} created` })).toBeVisible()
+  await expect(form.getByText(/Region EU, fixed/)).toBeVisible()
+  await expect(form.getByLabel('Tenant name')).toHaveValue('')
+  // the same short name again: refused in words, nothing created twice
+  await form.getByLabel('Tenant name').fill(`Acme ${id}`)
+  await form.getByLabel('Data region').selectOption('us')
+  await form.getByLabel('First administrator email').fill(`other-${id}@acme-eu.example`)
+  await form.getByLabel('First administrator name').fill('Other Boss')
+  await form.getByRole('button', { name: 'Create tenant' }).click()
+  await expect(page.getByRole('alert').filter({ hasText: 'already used' })).toBeVisible()
+})

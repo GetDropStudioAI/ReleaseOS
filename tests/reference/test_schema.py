@@ -2708,5 +2708,23 @@ check(d36, "INSERT INTO TenantDeletionCertificates(Id,OffboardingId,TenantSlug,T
 assert_true(d36.execute("SELECT COUNT(*) FROM sqlite_master WHERE type='trigger' AND (name LIKE 'trg_Off_%' OR name LIKE 'trg_Tn_TenantOffboardings%' OR name LIKE 'trg_Tn_OffboardingChecklistItems%' OR name LIKE 'trg_Tn_TenantExports%' OR name LIKE 'trg_Tn_TenantLegalHolds%' OR name LIKE 'trg_Tn_TenantDeletionCertificates%')").fetchone() == (34,), "the offboarding tables carry 34 triggers")
 # <<< UPGRADE 036 <<<
 
+# >>> UPGRADE 037 (REOS-221): tenant region (Tenants.Region) is 'us' or 'eu' and never changes >>>
+d37 = db_fresh()
+TN37 = "INSERT INTO Tenants(Id,Name,Slug,CreatedAt,Region) VALUES(?,?,?,?,?)"
+check(d37, TN37, True, "a tenant created in the EU", ('eu1', 'Eu One', 'eu-one', NOW, 'eu'))
+check(d37, TN37, True, "a tenant created in the US", ('us1', 'Us One', 'us-one', NOW, 'us'))
+check(d37, "INSERT INTO Tenants(Id,Name,Slug,CreatedAt) VALUES('nr','No Region','no-region',?)", True, "a tenant with no region takes 'us'", (NOW,))
+assert_true(d37.execute("SELECT Region FROM Tenants WHERE Id IN ('nr','default') GROUP BY Region").fetchall() == [('us',)], "the default tenant and an unpinned tenant are in 'us'")
+check(d37, TN37, False, "a region that is neither us nor eu", ('ap1', 'Ap One', 'ap-one', NOW, 'apac'), expect="CHECK")
+check(d37, TN37, False, "a region in capitals", ('ap2', 'Ap Two', 'ap-two', NOW, 'EU'), expect="CHECK")
+check(d37, TN37, False, "an empty region", ('ap3', 'Ap Three', 'ap-three', NOW, ''), expect="CHECK")
+check(d37, "UPDATE Tenants SET Region='us' WHERE Id='eu1'", False, "an EU tenant moved to the US", expect="fixed at creation")
+check(d37, "UPDATE Tenants SET Region='eu' WHERE Id='us1'", False, "a US tenant moved to the EU", expect="fixed at creation")
+check(d37, "UPDATE Tenants SET Region='eu' WHERE Id='default'", False, "the default tenant moved to the EU", expect="fixed at creation")
+check(d37, "UPDATE Tenants SET Region='eu' WHERE Id='eu1'", True, "writing the same region back")
+check(d37, "UPDATE Tenants SET Name='Eu Renamed', Version=2 WHERE Id='eu1'", True, "renaming a tenant still works")
+assert_true(d37.execute("SELECT COUNT(*) FROM sqlite_master WHERE type='trigger' AND name='trg_Tenant_RegionFixed'").fetchone() == (1,), "the region rule is one trigger")
+# <<< UPGRADE 037 <<<
+
 print(f"\n{passed} passed, {failed} failed")
 sys.exit(1 if failed else 0)

@@ -34,7 +34,7 @@ tests/reference/   Python oracle tests; must keep passing against db/schema.sql
 ```
 
 ## Non-negotiable rules
-1. **`db/schema.sql` is the contract** (143 tables, 576 triggers, 120 indexes). EF migrations must produce the same tables, CHECKs, indexes and triggers. Triggers go in one hand-written migration (`migrationBuilder.Sql`), verbatim and **in file order** (SQLite fires same-event triggers newest-first, and the error each rule reports depends on that order). If you need to change the schema, change `db/schema.sql` first, rerun `python3 tests/reference/test_schema.py`, then the migration.
+1. **`db/schema.sql` is the contract** (143 tables, 577 triggers, 120 indexes). EF migrations must produce the same tables, CHECKs, indexes and triggers. Triggers go in one hand-written migration (`migrationBuilder.Sql`), verbatim and **in file order** (SQLite fires same-event triggers newest-first, and the error each rule reports depends on that order). If you need to change the schema, change `db/schema.sql` first, rerun `python3 tests/reference/test_schema.py`, then the migration.
    - **Every entity** is configured with `ToTable(t => t.UseSqlReturningClause(false))`. EF Core's default save path (SQLite `RETURNING`) is not supported on tables with AFTER triggers.
    - A trigger `RAISE(ABORT, …)` surfaces as a `SqliteException`. Map it to 422 `{guard:"DbRule", message}`, never a 500. The service normally catches the rule first; the mapping covers races and clock skew.
    - SQLite migrations that rebuild a table silently drop its triggers. A CI test asserts the migrated database has exactly the trigger names in `db/schema.sql`; if a migration rebuilds a table, it must re-apply that table's triggers.
@@ -53,7 +53,7 @@ tests/reference/   Python oracle tests; must keep passing against db/schema.sql
 ```bash
 dotnet build
 dotnet test
-python3 tests/reference/test_schema.py          # 1842 cases, must stay green
+python3 tests/reference/test_schema.py          # 1855 cases, must stay green
 python3 tests/tools/test_workflows.py           # after editing .github/workflows: an invalid workflow never runs, so CI cannot report it
 python3 tools/infra_audit.py [--validate] && python3 tests/tools/test_infra.py   # REOS-204: offline lint + residency rules over infra/; --validate also runs real terraform fmt/validate on a temp copy when a binary and the plugin registry are reachable (nothing is ever planned or applied)
 python3 tests/reference/seed_and_query.py       # seeds history through the triggers, runs all 24 metrics and the executive cases

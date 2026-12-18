@@ -12,6 +12,7 @@ public class Tenants
     public string Status { get; set; } = "Active";
     public DateTime CreatedAt { get; set; }
     public int Version { get; set; } = 1;
+    public string Region { get; set; } = "us";
 }
 
 public class Users

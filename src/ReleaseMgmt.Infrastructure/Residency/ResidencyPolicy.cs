@@ -46,12 +46,13 @@ public sealed partial class ResidencyPolicy
 
     private readonly Dictionary<string, RegionDefinition> _regions;
     private readonly Dictionary<string, string> _tenants;
+    private readonly object _pins = new();
     public bool Enabled { get; }
     public string StackRegion { get; }
     public string DefaultRegion { get; }
     public RecoveryObjectives Objectives { get; }
     public IReadOnlyCollection<RegionDefinition> Regions => _regions.Values;
-    public IReadOnlyDictionary<string, string> TenantRegions => _tenants;
+    public IReadOnlyDictionary<string, string> TenantRegions { get { lock (_pins) return new Dictionary<string, string>(_tenants, StringComparer.Ordinal); } }
 
     public ResidencyPolicy(bool enabled, string stackRegion, string defaultRegion, IEnumerable<RegionDefinition> regions, IReadOnlyDictionary<string, string> tenants, RecoveryObjectives objectives)
     {
@@ -88,7 +89,8 @@ public sealed partial class ResidencyPolicy
     public string RegionOf(string tenantId)
     {
         if (!SafeId().IsMatch(tenantId)) throw new ResidencyViolationException($"tenant id '{tenantId}' is not a safe id (lower-case letters, digits and hyphens)");
-        var id = _tenants.TryGetValue(tenantId, out var pinned) ? pinned : DefaultRegion;
+        string id;
+        lock (_pins) id = _tenants.TryGetValue(tenantId, out var pinned) ? pinned : DefaultRegion;
         _ = Region(id);
         return id;
     }
@@ -131,6 +133,51 @@ public sealed partial class ResidencyPolicy
         if (!IsInside(root, real)) throw new ResidencyViolationException($"'{path}' resolves to '{real}', outside the {region.Id} region's {kind} root '{root}'");
     }
 
+    /// <summary>
+    /// REOS-221: pins a tenant to the region its database row names (<c>Tenants.Region</c>), so the policy resolves the tenant's data, backup, log and support places from the stored region, not only from configuration.
+    /// A tenant already pinned to a different region (by configuration or an earlier call) is refused: a region is fixed at creation and never silently changed. Pinning the same region again is a no-op.
+    /// </summary>
+    public void Pin(string tenantId, string region)
+    {
+        if (!SafeId().IsMatch(tenantId)) throw new ResidencyViolationException($"tenant id '{tenantId}' is not a safe id (lower-case letters, digits and hyphens)");
+        _ = Region(region);
+        lock (_pins)
+        {
+            if (_tenants.TryGetValue(tenantId, out var existing) && existing != region)
+                throw new ResidencyViolationException($"tenant '{tenantId}' is pinned to the {existing} region and cannot be pinned to {region}: a tenant's region is fixed at creation (moving it is an export and an import)");
+            _tenants[tenantId] = region;
+        }
+    }
+
+    /// <summary>
+    /// REOS-221: the tenants stored in this stack's database against the stack's region. Each tenant whose stored region is not this stack's, is not a defined region, or differs from a configuration pin is one finding
+    /// (a tenant created in the EU must never be held in the US database, and the reverse). Empty = clean. With residency off there is nothing to enforce and nothing is reported.
+    /// </summary>
+    public IReadOnlyList<ResidencyFinding> AuditTenants(IEnumerable<(string Id, string Region)> stored)
+    {
+        var f = new List<ResidencyFinding>();
+        if (!Enabled) return f;
+        foreach (var (id, region) in stored)
+        {
+            if (id == "default") continue;   // the install's own tenant: pinned by Residency:DefaultRegion, which the stack audit already ties to the stack region
+            if (!_regions.ContainsKey(region)) f.Add(new("tenant-region-defined", $"Tenants:{id}", $"tenant '{id}' is in region '{region}', which is not defined under Residency:Regions"));
+            else if (region != StackRegion) f.Add(new("tenant-in-stack-region", $"Tenants:{id}", $"tenant '{id}' is in the {region} region but is stored on the {StackRegion} stack: its data would leave {region}"));
+            string? pinned; lock (_pins) _tenants.TryGetValue(id, out pinned);
+            if (pinned is not null && pinned != region) f.Add(new("tenant-pin-matches-row", $"Residency:Tenants:{id}", $"configuration pins tenant '{id}' to {pinned} but its row says {region}"));
+        }
+        return f;
+    }
+
+    /// <summary>The start-up guard for stored tenants: with residency on, a database that holds a tenant of another region does not start (fail fast). Pins every stored tenant otherwise.</summary>
+    public void EnforceStoredTenants(IEnumerable<(string Id, string Region)> stored)
+    {
+        var list = stored.ToList();
+        if (!Enabled) return;
+        var findings = AuditTenants(list);
+        if (findings.Count > 0) throw new ResidencyViolationException("Residency: " + string.Join("; ", findings.Select(x => x.Message)));
+        foreach (var (id, region) in list) if (id != "default") Pin(id, region);
+    }
+
     /// <summary>The audit of the policy itself: regions exist and are pairwise separate, tenants are pinned to defined regions, provider regions belong to one zone each. Empty = clean.</summary>
     public IReadOnlyList<ResidencyFinding> Audit()
     {
@@ -138,7 +185,7 @@ public sealed partial class ResidencyPolicy
         if (_regions.Count == 0) f.Add(new("regions-defined", "Residency:Regions", "no region is defined"));
         if (Enabled && !_regions.ContainsKey(StackRegion)) f.Add(new("stack-region", "Residency:StackRegion", $"'{StackRegion}' is not a defined region"));
         if (!_regions.ContainsKey(DefaultRegion)) f.Add(new("default-region", "Residency:DefaultRegion", $"'{DefaultRegion}' is not a defined region"));
-        foreach (var (tenant, region) in _tenants)
+        foreach (var (tenant, region) in TenantRegions)
         {
             if (!SafeId().IsMatch(tenant)) f.Add(new("tenant-id", tenant, "not a safe tenant id"));
             if (!_regions.ContainsKey(region)) f.Add(new("tenant-region", tenant, $"pinned to '{region}', which is not a defined region"));

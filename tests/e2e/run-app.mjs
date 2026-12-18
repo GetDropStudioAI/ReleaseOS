@@ -9,7 +9,7 @@ const data = join(root, 'data', 'e2e')
 rmSync(data, { recursive: true, force: true })
 mkdirSync(data, { recursive: true })
 
-const env = { ...process.env, Db__Path: join(data, 'app.db'), Backup__Directory: join(data, 'backups'), Seed__Demo: 'true' }
+const env = { ...process.env, Db__Path: join(data, 'app.db'), Backup__Directory: join(data, 'backups'), Seed__Demo: 'true', Provisioning__Enabled: 'true' }
 const py = process.platform === 'win32' ? ['python'] : ['python3']
 const child = spawn(py[0], [join(root, 'start.py'), '--no-browser'], { cwd: root, env, stdio: 'inherit' })
 // Playwright sends SIGTERM when the run ends. Ask the supervisor to stop both processes and exit only when it has, so no port is left

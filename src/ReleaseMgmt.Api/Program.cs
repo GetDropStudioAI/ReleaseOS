@@ -50,7 +50,25 @@ if (args is ["residency-audit"])
 {
     var cfg = new ConfigurationBuilder().AddJsonFile("appsettings.json", optional: true).AddEnvironmentVariables().AddCommandLine(args).Build();
     var policy = ReleaseMgmt.Infrastructure.Residency.ResidencyPolicy.From(cfg);
-    var findings = policy.Enabled ? policy.AuditStack(ReleaseMgmt.Infrastructure.Residency.ResidencyPolicy.EffectiveLocations(cfg)) : [new("enabled", "Residency:Enabled", "residency is not enabled on this host")];
+    var findings = (policy.Enabled ? policy.AuditStack(ReleaseMgmt.Infrastructure.Residency.ResidencyPolicy.EffectiveLocations(cfg)) : [new("enabled", "Residency:Enabled", "residency is not enabled on this host")]).ToList();
+    // REOS-221: the tenants stored in this stack's database must all be of this stack's region (read-only; a missing database has none to check).
+    if (policy.Enabled)
+    {
+        var dbFile = Path.GetFullPath(cfg["Db:Path"] ?? "data/releasemgmt.db");
+        if (File.Exists(dbFile))
+        {
+            try
+            {
+                using var conn = new Microsoft.Data.Sqlite.SqliteConnection($"Data Source={dbFile};Mode=ReadOnly");
+                conn.Open();
+                using var cmd = conn.CreateCommand(); cmd.CommandText = "SELECT Id, Region FROM Tenants";
+                using var rd = cmd.ExecuteReader();
+                var stored = new List<(string, string)>(); while (rd.Read()) stored.Add((rd.GetString(0), rd.GetString(1)));
+                findings.AddRange(policy.AuditTenants(stored));
+            }
+            catch (Microsoft.Data.Sqlite.SqliteException ex) { findings.Add(new("tenants-readable", "Db:Path", $"the tenants of {dbFile} could not be read ({ex.Message}); run the upgrades first")); }
+        }
+    }
     foreach (var f in findings) Console.WriteLine($"FINDING [{f.Rule}] {f.Subject}: {f.Message}");
     if (findings.Count == 0) Console.WriteLine($"residency audit clean: stack '{policy.StackRegion}', {policy.Regions.Count} regions, {policy.TenantRegions.Count} pinned tenants");
     return findings.Count == 0 ? 0 : 1;
@@ -211,6 +229,7 @@ ReleaseMgmt.Api.GitHubProtection.GitHubProtectionRegistration.AddGitHubProtectio
 ReleaseMgmt.Api.Slack.SlackRegistration.AddSlackApp(builder.Services, config);   // REOS-173: Slack app (off until Slack:Enabled and a workspace connects and enables it)   // REOS-201: the durable job queue; the email sender and export renderer move onto it with Jobs:Queue:Email / Jobs:Queue:Exports (off by default)
 ReleaseMgmt.Api.Billing.BillingRegistration.AddBilling(builder.Services, config);   // REOS-203 (D57): plans, entitlements and billing: Billing:* (off by default), the sandbox provider, the plan limits, the maintenance worker
 ReleaseMgmt.Api.Offboarding.OffboardingRegistration.AddOffboarding(builder.Services, config);   // REOS-205: tenant export, deletion and offboarding: Offboarding:* (off by default), the export, deletion and maintenance jobs on the durable queue
+ReleaseMgmt.Api.Offboarding.ProvisioningRegistration.AddProvisioning(builder.Services, config);   // REOS-221: creating a tenant with a region (US or EU): Provisioning:Enabled (off by default)
 builder.Services.AddProxyHeaders(config);   // SEC-E5: X-Forwarded-For/Proto from trusted proxies only
 builder.Services.AddExceptionHandler<DbRuleExceptionHandler>();
 builder.Services.AddProblemDetails();
@@ -297,6 +316,9 @@ await using (var scope = app.Services.CreateAsyncScope())
     }
     // REOS-104 (Q-090e): the default workspace's name and region come from configuration when set.
     await scope.ServiceProvider.GetRequiredService<WorkspaceService>().ApplyDefaultSettingsAsync(config["Workspace:DefaultName"], config["Workspace:Region"]);
+    // REOS-221: with Residency:Enabled a database that holds a tenant of another region does not start (fail fast); every stored tenant is pinned to its stored region.
+    using (ReleaseMgmt.Domain.Common.TenantScope.HostWide())
+        scope.ServiceProvider.GetRequiredService<ReleaseMgmt.Infrastructure.Residency.ResidencyPolicy>().EnforceStoredTenants(await ReleaseMgmt.Infrastructure.Provisioning.TenantProvisioningService.StoredRegionsAsync(db));
     var seed = scope.ServiceProvider.GetRequiredService<SeedService>();
     await seed.SeedReferenceDataAsync();
     // REOS-107 / RT1 (REOS-116, D46): Beta, CERT, PenTest Cert and Production for a workspace that has no types, and Production for a release that has none.
@@ -405,6 +427,7 @@ api.MapSlack();   // REOS-173: the Slack app (connection, channels, links, annou
 api.MapGitHubProtection();   // REOS-171: the deployment protection rule, behind RequireModule("deployment-gate")
 api.MapBilling();   // REOS-203: the price list (public), the tenant's plan, usage, trial, subscription, add-ons, credit packs
 api.MapOffboarding();   // REOS-205: the tenant's offboarding, its export, a recorded deletion request (never a delete), and the operator's legal holds
+api.MapProvisioning();   // REOS-221: the operator creates a tenant in a chosen region; the region is fixed at creation
 api.MapGitHub();   // REOS-170: the read-only GitHub App (installations, linked repositories, release manifests)
 app.MapGitHubProtectionReceiver();   // REOS-171: anonymous on purpose, GitHub's signature is the credential
 app.MapSlackReceiver();   // REOS-173: anonymous on purpose, Slack's signature is the credential

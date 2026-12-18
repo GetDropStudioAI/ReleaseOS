@@ -3000,3 +3000,27 @@ Not done: a restore from a backup older than a deletion resurrects the tenant's 
 - The human checks (real Jira, mail clients, ServiceNow, GitHub test repository, Entra and Okta, KMS, Microsoft 365, Slack) are listed in the report and no longer hold a story; they remain open work for a person.
 - Epics (REOS-90, 157, 158, 159, 160) and the pilot (REOS-9) are never closed by this rule.
 - The rule is written into `.claude/skills/start-sprint/SKILL.md` Phase 5.
+
+<!-- >>> REOS-221 >>> -->
+## Q-221 · REOS-221 · Tenant provisioning with a region (US or EU), upgrade 037
+
+**Built to the following; say if any is wrong.** Resolves Q-204a and Q-204f: the region is now a column, and provisioning exists.
+
+### Q-221a: who may create a tenant, and where
+Built to: the **operator** (an administrator, RTE or Release Manager, of the *default* tenant, the convention legal holds already use, REOS-205) calls `POST /api/v1/tenants`, and only when the host has `Provisioning:Enabled=true` (default false). Anyone else: 403 `NotOperator`. There is no host-level operator role yet, so "an administrator of the default tenant" is the stand-in; a real operator role, or self-service sign-up with a payment step, would replace it. The operator names the tenant's first administrator (email and name); that person becomes an RTE in the tenant's first workspace (named like the tenant, same short name). They sign in the way the tenant's people do (a local account until the tenant configures single sign-on). **Decide:** who the operator is for a hosted SaaS (a separate admin console and role?), and whether the first administrator gets an invitation email (none is sent: the operator tells them).
+
+### Q-221b: the region is a column that never changes
+Built to: `Tenants.Region` (`us` or `eu`, NOT NULL, default `us`), the trigger `trg_Tenant_RegionFixed` refuses any edit, and no endpoint edits it. Every existing tenant, the default one included, takes `us` when upgrade 037 runs; a self-hosted install is unaffected (residency off: nothing is enforced, the value is a label). Only two regions exist in the column because the story says US or EU; a third region is a CHECK change (a rebuild of `Tenants`, which is a blue/green contract step, `docs/BLUE_GREEN.md`) plus an entry in `Residency:Regions`. Moving a tenant between regions is an export and an import into a new tenant (the offboarding export, REOS-205), never an edit.
+
+### Q-221c: a stack only creates its own region's tenants
+Built to: with `Residency:Enabled`, the US stack refuses an EU tenant (422 `WrongRegionStack`, nothing written) and the reverse. There is no cross-stack call: the operator uses the stack of the region. The **short name must be unique per stack**, not across stacks: nothing checks that `acme` does not exist on the other stack (the control plane's directory would, Q-204: not built). **Decide:** whether a directory of tenant names across stacks is needed before a second stack is real.
+
+### Q-221d: what the start-up guard and the audit do with a database that holds the wrong region
+Built to: fail fast. With residency on, a database containing a tenant of another region does not start, and `residency-audit` names the tenant. This also stops a restore of a US backup onto an EU stack from serving. A deliberately mixed database (a migration in progress) is not supported on a residency-enabled stack.
+
+### Q-221e: not done, not pretended
+- **No real two-stack run.** A US and an EU stack were never started side by side; the residency proof is the policy, the folders it creates, the guard and the audit, on SQLite and temp directories. Backups and logs "resolve only inside the region" means every path comes from `PathFor` and the folders exist only under the region's roots (walk of the other region's roots finds nothing); a running backup job and log shipper in the EU stack were proven by REOS-204's drill for the default tenant, not per provisioned tenant.
+- **The per-tenant folders are created but nothing writes tenant data into them yet** except offboarding exports: the database is still one SQLite file per stack holding all of that stack's tenants.
+- **No invitation email, no tenant rename or suspend screen, no billing at creation** (a new tenant has no subscription until the billing story's trial path runs for it).
+- **Postgres track** (`test_parity.py`, `test_migration.py`): needs `psycopg2` and a server, not run in this session. The new rule is proven on SQLite by `test_schema.py` and `test_upgrades.py`.
+<!-- <<< REOS-221 <<< -->

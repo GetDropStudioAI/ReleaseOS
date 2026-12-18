@@ -67,6 +67,7 @@ public sealed class AiActionService(IDbContextFactory<ReleaseDbContext> dbf, Tim
         var actor = row.RequestedByUserId is { } u ? new Actor(u) : null;
         var def = AiFeatures.Find(row.Feature);
         var cls = def?.CappedFirst == true ? "Chat" : "Standard";
+        await SerializeAsync(db, AiAllowanceService.LockKey(row.WorkspaceId), ct);   // REOS-224: the period's counters are read, changed and written back; Postgres needs the lock SQLite's BEGIN IMMEDIATE gives
         var period = await db.Set<AiAllowancePeriods>().SingleAsync(p => p.Id == m.PeriodId, ct);
         var u0 = result.Usage;
 

@@ -48,6 +48,17 @@ public abstract class ServiceBase(IDbContextFactory<ReleaseDbContext> dbf, TimeP
         }
     }
 
+    /// <summary>
+    /// REOS-224: SQLite runs every service write as <c>BEGIN IMMEDIATE</c>, so a read-check-write sequence (a cap, a counter, "reclaim once") is serialised for free. Postgres runs READ COMMITTED and does not: two
+    /// transactions read the same row and both write a value computed from it. A sequence that depends on being alone takes this first, as its first statement: a transaction-scoped advisory lock on a named key,
+    /// released by the commit or rollback, held for the few milliseconds of the sequence. A no-op on SQLite, whose own write lock already is this.
+    /// </summary>
+    protected static async Task SerializeAsync(ReleaseDbContext db, string key, CancellationToken ct)
+    {
+        if (!db.Database.IsNpgsql()) return;
+        await db.Database.ExecuteSqlInterpolatedAsync($"SELECT pg_advisory_xact_lock(hashtextextended({key}, 0))", ct);
+    }
+
     private async Task PublishAsync(HashSet<string> trainIds, CancellationToken ct)
     {
         if (realtime is null || trainIds.Count == 0) return;

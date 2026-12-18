@@ -34,6 +34,8 @@ public sealed class JobQueueMultiWorkerTests(TriggerSuiteFixture fx) : IClassFix
         public ConcurrentDictionary<string, int> DeadLetters { get; } = new();
         public ConcurrentDictionary<string, int> InFlightByTenant { get; } = new();
         public int MaxInFlight, MaxTenantInFlight;
+        // REOS-224: a Postgres claim (advisory lock, several queries over the wire) takes longer than 3 ms, so a 3 ms handler is gone before the next worker claims and nothing ever overlaps: the test would prove nothing about racing.
+        private static readonly int HandlerMillis = TestDb.IsPostgres ? 60 : 3;
         private int _inFlight;
 
         public async Task RunAsync(JobContext job, CancellationToken ct)
@@ -43,7 +45,7 @@ public sealed class JobQueueMultiWorkerTests(TriggerSuiteFixture fx) : IClassFix
             var tenant = InFlightByTenant.AddOrUpdate(job.TenantId, 1, (_, n) => n + 1);
             int Raise(ref int max, int v) { int seen; while ((seen = Volatile.Read(ref max)) < v && Interlocked.CompareExchange(ref max, v, seen) != seen) { } return v; }
             Raise(ref MaxInFlight, now); Raise(ref MaxTenantInFlight, tenant);
-            try { await Task.Delay(3, ct); if (body is not null) await body(job); }
+            try { await Task.Delay(HandlerMillis, ct); if (body is not null) await body(job); }
             finally { Interlocked.Decrement(ref _inFlight); InFlightByTenant.AddOrUpdate(job.TenantId, 0, (_, n) => n - 1); }
         }
 

@@ -3078,3 +3078,11 @@ Built to: one hostname per zone under a domain the owner holds, an ACM certifica
 ### Q-220i: not done, not pretended
 No account, plan, apply, measured cost or restore drill on real infrastructure exists; those are the story's acceptance lines and remain open until the owner funds them. REOS-220 stays To Do.
 <!-- <<< REOS-220 <<< -->
+
+## REOS-227: the Playwright suite on Postgres
+
+Built to (say if wrong): **one switch, `E2E_DB=postgres`.** `tests/e2e/run-app.mjs` then drops and creates a database `reos_e2e` on the admin URL `E2E_PG_DSN` (default `postgresql://postgres:postgres@localhost:5432/postgres`, through the `psql` client, which ubuntu runners have) and starts the host through `start.py` with `Db__Provider=Postgres` and `Db__Postgres__ConnectionString`. Unset or any other value is the SQLite path, unchanged.
+
+Built to (say if wrong): SQLite-only specs are skipped with `sqliteOnly(test, reason)` from `tests/e2e/db-provider.ts` (a `test.skip` whose description starts `[sqlite-only]`), and `tests/e2e/skip-reporter.ts` (added to the reporters only on Postgres) prints every such test with its reason at the end of the run. A skip is never inferred from a failure: a spec is tagged only when its 501 `NotSupportedOnProvider` is the cause.
+
+Built to (say if wrong): the workflow `.github/workflows/e2e-postgres.yml` is **not** a required check and not part of `build-test`'s `needs`; it runs on pull requests touching `src/`, `db/` or `tests/e2e/`, on pushes to main and nightly. Ubuntu, chromium only, 3 shards, `fail-fast: false`. Make it required only after REOS-226 has fixed the failures in `docs/reviews/REOS-227.md`.

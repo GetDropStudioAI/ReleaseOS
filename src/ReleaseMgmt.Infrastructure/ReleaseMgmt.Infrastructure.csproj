@@ -12,13 +12,11 @@
     </PackageReference>
     <PackageReference Include="Microsoft.EntityFrameworkCore.Sqlite" Version="10.0.12" />
     <PackageReference Include="Npgsql.EntityFrameworkCore.PostgreSQL" Version="10.0.4" />   <!-- REOS-198: the Postgres provider behind Db:Provider=Postgres (SQLite stays the default) -->
-    <PackageReference Include="Microsoft.Bcl.Cryptography" Version="10.0.16" />   <!-- NU1903: Npgsql pulls a vulnerable transitive version; pinned like the Api project -->
     <PackageReference Include="QuestPDF" Version="2026.9.1" />
     <PackageReference Include="Sep" Version="0.17.1" />
     <PackageReference Include="Ical.Net" Version="5.2.3" />
     <PackageReference Include="ClosedXML" Version="0.105.1" />
     <PackageReference Include="Microsoft.IdentityModel.JsonWebTokens" Version="8.19.2" />   <!-- REOS-200: per-tenant OIDC ID-token validation (the version the OpenID Connect handler already brings) -->
-    <PackageReference Include="Microsoft.Bcl.Cryptography" Version="10.0.16" />   <!-- NU1903: pin the patched transitive version -->
   </ItemGroup>
 
   <ItemGroup>

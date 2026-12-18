@@ -35,7 +35,7 @@ public enum FailOutcome { Lost, Retrying, DeadLetter }
 public sealed record ReclaimResult(int Retrying, IReadOnlyList<string> DeadLettered);
 
 /// <summary>
-/// REOS-201: the durable job queue (docs/JOB_QUEUE.md). Jobs are rows of <c>Jobs</c>, owned by a tenant. A worker CLAIMS the next job under a lease (one write transaction: BEGIN IMMEDIATE, so two hosts cannot take the same
+/// REOS-201: the durable job queue (docs/JOB_QUEUE.md). Jobs are rows of <c>Jobs</c>, owned by a tenant. A worker CLAIMS the next job under a lease (one write transaction: BEGIN IMMEDIATE on SQLite; on Postgres an advisory lock plus FOR UPDATE SKIP LOCKED, so two hosts cannot take the same
 /// row); a job whose lease runs out (the worker died) is taken back by the next worker that looks (<see cref="ReclaimExpiredAsync"/>) and counts as a used attempt; a failed try is retried with exponential backoff
 /// (<see cref="FailAsync"/>, a Retry-After only lengthens it); a job out of attempts becomes a DEAD LETTER that raises a SyncAlerts row and its live push (rule 8), and waits for a person to requeue or discard it.
 /// Fairness: among the tenants that have work due, the one served longest ago goes next (a flood from one tenant waits its turn behind everybody else's first job), and each tenant and each job type has a ceiling on
@@ -174,6 +174,10 @@ public sealed class JobQueueService(IDbContextFactory<ReleaseDbContext> dbf, Tim
         }
         var r = await RunAsync<ClaimedJob?>(async db =>
         {
+            var postgres = db.Database.IsNpgsql();
+            // Postgres (REOS-198, Q-201j): READ COMMITTED has no write lock to serialise claims, so the ceilings (counted over every host) are decided under a transaction-scoped advisory lock: two hosts cannot both see
+            // "one slot left". The lock is held for the few milliseconds of the claim and released by the commit; it is the Postgres counterpart of SQLite's BEGIN IMMEDIATE. The row itself is then taken with FOR UPDATE SKIP LOCKED.
+            if (postgres) await db.Database.ExecuteSqlRawAsync("SELECT pg_advisory_xact_lock(hashtextextended('releaseos:job-claim', 0))", ct);
             var now = Now;
             var running = await db.Set<Jobs>().AsNoTracking().Where(j => j.Status == "Running").Select(j => new { j.TenantId, j.Type, j.Payload }).ToListAsync(ct);
             var perType = running.GroupBy(x => x.Type).ToDictionary(g => g.Key, g => g.Count());
@@ -200,7 +204,12 @@ public sealed class JobQueueService(IDbContextFactory<ReleaseDbContext> dbf, Tim
             {
                 var mine = await db.Set<Jobs>().Where(j => j.TenantId == tenant && (j.Status == "Queued" || j.Status == "Retrying") && j.RunAt <= now && openTypes.Contains(j.Type))
                     .OrderByDescending(j => j.Priority).ThenBy(j => j.RunAt).ThenBy(j => j.Id).Take(options.ClaimWindow).ToListAsync(ct);
-                job = mine.FirstOrDefault(j => keyed.Count == 0 || InstallationKeyOf(keyed, j.Type, j.TenantId, j.Payload) is not { } k || perInstallation.GetValueOrDefault(k) < options.InstallationMax);
+                foreach (var candidate in mine.Where(j => keyed.Count == 0 || InstallationKeyOf(keyed, j.Type, j.TenantId, j.Payload) is not { } k || perInstallation.GetValueOrDefault(k) < options.InstallationMax))
+                {
+                    if (postgres && !await TryLockPostgresAsync(db, candidate, ct)) continue;   // locked by another writer or no longer waiting: the next candidate, never a wait
+                    job = candidate;
+                    break;
+                }
                 if (job is not null) break;
             }
             if (job is null) return ServiceResult<ClaimedJob?>.Ok(null);
@@ -210,6 +219,19 @@ public sealed class JobQueueService(IDbContextFactory<ReleaseDbContext> dbf, Tim
         }, ct);
         return r.IsOk ? r.Value : throw new InvalidOperationException("Could not claim a job: " + Describe(r));
     });
+
+    /// <summary>
+    /// Postgres only: takes the row lock on a candidate with <c>FOR UPDATE SKIP LOCKED</c> (a row another transaction is changing is skipped, not waited for) and re-reads the row, because the copy read a moment ago may be stale
+    /// under READ COMMITTED. False when the row is locked elsewhere or is no longer waiting (requeued, discarded, claimed): the caller tries the next candidate.
+    /// </summary>
+    private static async Task<bool> TryLockPostgresAsync(ReleaseDbContext db, Jobs candidate, CancellationToken ct)
+    {
+        var id = candidate.Id;
+        var locked = await db.Database.SqlQuery<string>($"SELECT \"Id\" AS \"Value\" FROM \"Jobs\" WHERE \"Id\" = {id} AND \"Status\" IN ('Queued', 'Retrying') FOR UPDATE SKIP LOCKED").ToListAsync(ct);
+        if (locked.Count == 0) return false;
+        await db.Entry(candidate).ReloadAsync(ct);
+        return candidate.Status is "Queued" or "Retrying";
+    }
 
     /// <summary>Extends the lease of a job this worker still holds. False when it no longer does (the lease ran out and another worker has it): the caller stops.</summary>
     public Task<bool> RenewAsync(string jobId, string workerId, CancellationToken ct = default) => HostWide(async () =>

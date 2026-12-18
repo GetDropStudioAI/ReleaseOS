@@ -1,6 +1,10 @@
 import AxeBuilder from '@axe-core/playwright'
 import { expect, test, type Page } from '@playwright/test'
 import { openPage, signIn } from './support'
+import { sqliteOnly } from '../db-provider'
+
+// REOS-227: every test in this file needs a SQLite-only feature; skipped on Postgres (E2E_DB=postgres), with the reason, never silently.
+sqliteOnly(test, 'Analytics (db/analytics.sql) is SQLite SQL: on Postgres the API answers 501 NotSupportedOnProvider (REOS-198) (the Gates tab reads it)')
 
 // REOS-215: the Gates tab of Analytics. The e2e app runs the demo seed, so this asserts SHAPES (the tab is core and always there, each metric prints its definition and the list it ties out to,
 // a figure with too little data is a dash with its reason, the lists open their gate, the Export menu offers a CSV per metric plus PDF and HTML, axe clean in both themes); the exact figures are

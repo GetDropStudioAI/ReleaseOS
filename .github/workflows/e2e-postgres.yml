@@ -1,0 +1,85 @@
+name: E2E on Postgres
+
+# REOS-227 (REOS-198 follow-up): the Playwright suite (tests/e2e) against a host on Postgres (Db:Provider=Postgres), chromium only, in 3 shards like ci.yml's e2e parts.
+# One switch selects it: E2E_DB=postgres (tests/e2e/run-app.mjs creates a fresh reos_e2e database on the service container and starts the host through start.py).
+# NOT a required check yet: the first full runs list product failures (docs/reviews/REOS-227.md), which REOS-226 fixes. fail-fast is off so every shard reports.
+# Specs that need a SQLite-only feature (analytics, tenant export, built-in backup answer 501 NotSupportedOnProvider) are skipped loudly with the reason (tests/e2e/db-provider.ts).
+on:
+  pull_request:
+    paths:
+      - 'tests/e2e/**'
+      - 'src/**'
+      - 'db/**'
+      - '.github/workflows/e2e-postgres.yml'
+  push:
+    branches: [main]
+  schedule:
+    - cron: '47 3 * * *'   # nightly, UTC
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  e2e-postgres:
+    name: e2e-postgres (shard ${{ matrix.shard }} of 3)
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3]
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_PASSWORD: postgres
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    env:
+      E2E_DB: postgres
+      E2E_PG_DSN: postgresql://postgres:postgres@localhost:5432/postgres
+      Pdf__QuestPdfLicense: Evaluation   # test runs only: accepted in Development, refused in production (OI-2)
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262   # v4
+      - uses: actions/setup-dotnet@67a3573c9a986a3f9c594539f4ab511d57bb3ce9   # v4
+        with:
+          dotnet-version: 10.0.x
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020   # v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: src/ReleaseMgmt.Web/package-lock.json
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065   # v5
+        with:
+          python-version: '3.12'
+      - name: Build web
+        working-directory: src/ReleaseMgmt.Web
+        run: |
+          npm ci
+          npm run build
+      - name: Build
+        run: dotnet build ReleaseMgmt.sln --configuration Release
+      - name: Install e2e dependencies (chromium only)
+        working-directory: tests/e2e
+        run: |
+          npm ci
+          npx playwright install --with-deps chromium
+      - name: "E2E shard ${{ matrix.shard }} of 3 on Postgres (Playwright drives the real app, started through start.py)"
+        working-directory: tests/e2e
+        run: npx playwright test --shard="${{ matrix.shard }}/3" --project=chromium
+      - name: Keep the Playwright report
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02   # v4
+        with:
+          name: playwright-postgres-shard-${{ matrix.shard }}
+          path: |
+            tests/e2e/playwright-report
+            tests/e2e/test-results
+            logs
+          if-no-files-found: ignore

@@ -19,7 +19,8 @@ public static class AiProviderFactory
         {
             // No logging handler on this client: the framework's HttpClient logging can record headers, and one of them carries the key.
             var http = new HttpClient(new SocketsHttpHandler { PooledConnectionLifetime = TimeSpan.FromMinutes(5) }) { Timeout = Timeout.InfiniteTimeSpan };
-            return new AnthropicAiClient(http, sp.GetRequiredService<IAiKeyStore>(), o, sp.GetRequiredService<TimeProvider>());
+            return new AnthropicAiClient(http, sp.GetRequiredService<IAiKeyStore>(), o, sp.GetRequiredService<TimeProvider>(),
+                u => ReleaseMgmt.Infrastructure.Residency.ResidencyPolicy.From(config).EnsureEndpointAllowed(ReleaseMgmt.Infrastructure.Residency.EndpointServices.AiAnthropic, u));   // REOS-222
         });
         return new RuntimeAiProvider(anthropic, new FakeAiClient(), config, sp.GetService<RuntimeSettingsStore>());
     }

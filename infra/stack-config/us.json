@@ -25,6 +25,24 @@
     "Objectives": {
       "RpoSeconds": 1200,
       "RtoSeconds": 1800
+    },
+    "Endpoints": {
+      "us": {
+        "Email": {
+          "SendGrid": "api.sendgrid.com"
+        },
+        "Ai": {
+          "Anthropic": "api.anthropic.com"
+        }
+      },
+      "eu": {
+        "Email": {
+          "SendGrid": "api.eu.sendgrid.com"
+        },
+        "Ai": {
+          "Anthropic": ""
+        }
+      }
     }
   },
   "Tenancy": {
@@ -52,5 +70,10 @@
   },
   "Logging": {
     "File": "/mnt/reos/us/logs/releasemgmt-.log"
+  },
+  "Notifications": {
+    "Email": {
+      "ApiBase": "https://api.sendgrid.com"
+    }
   }
 }

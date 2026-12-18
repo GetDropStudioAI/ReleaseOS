@@ -442,6 +442,17 @@ def config_findings(root: Path) -> list[Finding]:
                 f.append(Finding("stack-config", w, f"{key} is not set")); continue
             if not under(own.get(root_key, "\0"), cur):
                 f.append(Finding("stack-config", w, f"{key} = {cur} is not under this region's {root_key} ({own.get(root_key)})"))
+        # REOS-222: the endpoints this stack's email and AI providers are set to must be hosts its own region approves (the host refuses to start otherwise; this finds it before deploy)
+        allowed = r.get("Endpoints", {}).get(zone, {})
+        for key, service, path in (("Notifications:Email:ApiBase", ("Email", "SendGrid"), ("Notifications", "Email", "ApiBase")), ("Ai:Anthropic:BaseUrl", ("Ai", "Anthropic"), ("Ai", "Anthropic", "BaseUrl"))):
+            cur = c
+            for part in path:
+                cur = cur.get(part) if isinstance(cur, dict) else None
+            if isinstance(cur, str) and cur:
+                host = re.sub(r"^https?://", "", cur).split("/")[0].lower()
+                ok = [h.strip().lower() for h in str(allowed.get(service[0], {}).get(service[1], "")).split(",") if h.strip()]
+                if host not in ok:
+                    f.append(Finding("stack-config", w, f"{key} = {cur}: host {host} is not approved for the {zone} region in Residency:Endpoints:{zone}:{service[0]}:{service[1]}"))
         for key, value in leaves({k: v for k, v in c.items() if k != "Residency"}):
             for other, rd in regions.items():
                 if other != zone and any(under(rd.get(x, "\0"), value) for x in ("DataRoot", "BackupRoot", "LogRoot", "SupportRoot")):
@@ -450,6 +461,8 @@ def config_findings(root: Path) -> list[Finding]:
         a, b = cfg["us"].get("Residency", {}), cfg["eu"].get("Residency", {})
         if a.get("Regions") != b.get("Regions"):
             f.append(Finding("stack-config", "stack-config", "the two stacks carry different region tables: a region would be defined differently on each side"))
+        if a.get("Endpoints") != b.get("Endpoints"):
+            f.append(Finding("stack-config", "stack-config", "the two stacks carry different provider endpoint tables (Residency:Endpoints)"))
         if a.get("Objectives") != b.get("Objectives"):
             f.append(Finding("stack-config", "stack-config", "the two stacks state different recovery objectives"))
     return f
@@ -457,7 +470,7 @@ def config_findings(root: Path) -> list[Finding]:
 
 SUBPROCESSOR_HOSTS = {   # a host literal in the source -> the word the sub-processor list must contain
     "graph.microsoft.com": "Microsoft 365", "login.microsoftonline.com": "Microsoft 365", "api.github.com": "GitHub", "slack.com": "Slack",
-    "api.atlassian.com": "Jira", "auth.atlassian.com": "Jira", "api.sendgrid.com": "SendGrid", "api.anthropic.com": "AI features",
+    "api.atlassian.com": "Jira", "auth.atlassian.com": "Jira", "api.sendgrid.com": "SendGrid", "api.eu.sendgrid.com": "SendGrid", "api.anthropic.com": "AI features",
 }
 HOST_IGNORED = re.compile(r"(^|\.)(example\.com|example\.org|invalid|localhost|atlassian\.net|docs\.github\.com|ghe\.example\.com)$")
 

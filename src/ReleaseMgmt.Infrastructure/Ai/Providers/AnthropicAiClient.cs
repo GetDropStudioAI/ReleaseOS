@@ -14,13 +14,19 @@ namespace ReleaseMgmt.Infrastructure.Ai.Providers;
 /// and is never put in a log, an exception or a result. The HttpClient is built with no logging handler, so no header can be logged by the framework either.
 /// Failures are classified: timeouts, 429, 5xx and network errors are transient (the governed client retries them, bounded); everything else is final.
 /// </summary>
-public sealed class AnthropicAiClient(HttpClient http, IAiKeyStore keys, IOptionsMonitor<AiOptions> options, TimeProvider time) : IAiProvider
+public sealed class AnthropicAiClient(HttpClient http, IAiKeyStore keys, IOptionsMonitor<AiOptions> options, TimeProvider time, Action<Uri>? endpointGuard = null) : IAiProvider
 {
     public string Name => "anthropic";
     public bool RequiresKey => true;
 
     private AnthropicOptions Cfg => options.CurrentValue.Anthropic;
-    private Uri Url(string path) => new(new Uri(Cfg.BaseUrl.TrimEnd('/') + "/"), path.TrimStart('/'));
+    private Uri Url(string path)
+    {
+        var baseUri = new Uri(Cfg.BaseUrl.TrimEnd('/') + "/");
+        try { endpointGuard?.Invoke(baseUri); }   // REOS-222: residency; an EU stack refuses a non-EU endpoint before any prompt leaves
+        catch (ReleaseMgmt.Infrastructure.Residency.ResidencyViolationException ex) { throw new AiProviderException(ex.Message, transient: false); }
+        return new(baseUri, path.TrimStart('/'));
+    }
 
     private async Task<HttpRequestMessage> BuildAsync(HttpMethod method, string path, HttpContent? content, CancellationToken ct)
     {

@@ -3000,3 +3000,35 @@ Not done: a restore from a backup older than a deletion resurrects the tenant's 
 - The human checks (real Jira, mail clients, ServiceNow, GitHub test repository, Entra and Okta, KMS, Microsoft 365, Slack) are listed in the report and no longer hold a story; they remain open work for a person.
 - Epics (REOS-90, 157, 158, 159, 160) and the pilot (REOS-9) are never closed by this rule.
 - The rule is written into `.claude/skills/start-sprint/SKILL.md` Phase 5.
+
+<!-- >>> REOS-222 >>> -->
+## Q-222 · REOS-222 · Sub-processor agreements and EU endpoints for email and AI providers
+
+No schema change. This story is a human and legal one; the code and documents below are only what can be built without a decision. **No agreement is signed and none is claimed to be.** Inventory: `docs/SUBPROCESSORS.md`. Endpoint rules: `ResidencyPolicy.EnsureEndpointAllowed` and `EndpointServices` (`src/ReleaseMgmt.Infrastructure/Residency/ResidencyPolicy.cs`), keys `Residency:Endpoints:<region>:<Email:SendGrid|Ai:Anthropic>` (comma-separated hosts), `Notifications:Email:ApiBase`, `Ai:Anthropic:BaseUrl`.
+
+**Built to the following; say if any is wrong.**
+- The US keeps today's endpoints as defaults. EU email defaults to `api.eu.sendgrid.com`; EU AI has **no** approved host, so an EU stack refuses AI calls (off is the safe state).
+- The check is on the host name, https only, no credentials in the address. A start-up guard covers email and an explicitly set AI address; the AI client checks at call time (the provider can change from the settings screen without a restart).
+- An SMTP relay and the customer-directed connectors are not endpoint-checked.
+
+### Q-222a: SendGrid EU
+Open: is SendGrid the email provider you want for EU tenants? The EU host only serves an EU-regional account (Twilio SendGrid's regional setup), which I could not verify from here. Decide: keep SendGrid (and who creates the EU account and signs the DPA), or make an operator-run EU SMTP relay the only EU option (then `Provider=SendGrid` should be refused on an EU stack outright).
+
+### Q-222b: the EU AI path
+Open: which route keeps EU prompts in the EU: the model vendor's own regional offering, or a cloud provider's EU region? Until you name a host, EU stacks have no AI. When you do, set `Residency:Endpoints:eu:Ai:Anthropic` in both `infra/stack-config/*.json` (the audit requires identical tables) and `Ai:Anthropic:BaseUrl`. A different API shape (not this adapter) would also need a new adapter. Also: whether prompts are stored or logged by the vendor, and the retention terms.
+
+### Q-222c: SMTP relays
+Open: who operates the EU SMTP relay, in which region, under which contract? Code cannot tell a relay's location from its host name.
+
+### Q-222d: are the connectors sub-processors?
+Open (legal): for Jira, ServiceNow, GitHub, Slack and Microsoft 365 the customer connects its own account. Is ReleaseOS a processor for the customer's data there, a sub-processor of the customer's vendor, or neither? The answer decides whether those rows stay on the published list.
+
+### Q-222e: contracts and DPAs
+Not done, human task: a signed agreement with every row in `docs/SUBPROCESSORS.md` (AWS, SendGrid or the relay operator, the AI vendor, and each connector vendor where Q-222d says one is needed), with the vendor's region commitments and its own sub-processor list. Who signs, and for the SCC or equivalent transfer terms.
+
+### Q-222f: publishing the list
+Open: where is the published sub-processor list hosted (a public page, or the customer portal), who is notified of a change and how much notice customers get? `docs/RESIDENCY.md` section 5 is the source; no publishing mechanism exists.
+
+### Q-222g: prerequisites
+The story depends on tenant provisioning (Q-204f) and real regional stacks (Q-204h). Neither exists, so "EU tenants' email and AI traffic stays in the EU" is shown by tests and the configuration audit only, not by an observed EU stack. The story must stay open.
+<!-- <<< REOS-222 <<< -->

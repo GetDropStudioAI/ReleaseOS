@@ -47,12 +47,21 @@ public static class PgSchemaMigrator
         return null;
     }
 
+    /// <summary>
+    /// REOS-224: SQLite sorts and compares text by bytes (BINARY); Postgres by the database's collation. On a database made with a locale (en_US.UTF-8, the usual default) <c>ORDER BY Name</c> lists in a different order than
+    /// SQLite and than the <c>StringComparer.Ordinal</c> the services use in memory. Null when the collation is byte ordered (C, POSIX, C.UTF-8); otherwise the warning the host logs at every start.
+    /// </summary>
+    public static string? CollationWarning(string? datCollate) =>
+        datCollate is null || datCollate is "C" or "POSIX" || datCollate.StartsWith("C.", StringComparison.OrdinalIgnoreCase) ? null
+        : $"This Postgres database sorts text by the locale '{datCollate}', not by bytes as SQLite does: lists ordered by a name, title or slug can appear in a different order than on SQLite. Create the database with LC_COLLATE 'C' (CREATE DATABASE ... LC_COLLATE 'C' LC_CTYPE 'C.UTF-8' TEMPLATE template0) to match";
+
     /// <summary>Applies <paramref name="ddl"/> to an empty database. Returns true when it applied, false when the database already carries exactly this schema.</summary>
     public static async Task<bool> ApplyAsync(string connectionString, string ddl, ILogger log, CancellationToken ct = default)
     {
         var sha = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(ddl))).ToLowerInvariant();
         await using var c = new NpgsqlConnection(new NpgsqlConnectionStringBuilder(connectionString) { Pooling = false }.ConnectionString);
         await c.OpenAsync(ct);
+        if (CollationWarning((string?)await ScalarAsync(c, "SELECT datcollate FROM pg_database WHERE datname = current_database()", ct)) is { } collation) log.LogWarning("{Collation}", collation);
         await ExecAsync(c, $"SELECT pg_advisory_lock({LockKey})", ct);
         try
         {

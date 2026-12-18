@@ -108,6 +108,49 @@ public class ProviderPortabilityTests : IDisposable
         if (refused) { Assert.Contains("restore", why); Assert.Contains("Not supported on Postgres", why); }
     }
 
+    [Theory]
+    [InlineData("C", false)]
+    [InlineData("POSIX", false)]
+    [InlineData("C.UTF-8", false)]
+    [InlineData("c.utf8", false)]
+    [InlineData(null, false)]
+    [InlineData("en_US.UTF-8", true)]
+    [InlineData("de_DE.utf8", true)]
+    [InlineData("Czech_Czechia.1250", true)]
+    public void A_locale_collated_postgres_database_is_warned_about_at_start(string? collate, bool warned)
+    {
+        var w = PgSchemaMigrator.CollationWarning(collate);
+        Assert.Equal(warned, w is not null);
+        if (warned) Assert.Contains(collate!, w);
+    }
+
+    [Fact]
+    public async Task The_start_up_check_reads_the_collation_of_the_postgres_database_it_runs_on()
+    {
+        if (!TestDb.IsPostgres) return;   // the warning belongs to the Postgres start (PgSchemaMigrator.ApplyAsync); SQLite has nothing to read
+        var db = NewDb();
+        var log = new CapturingLogger();
+        Assert.False(await PgSchemaMigrator.ApplyAsync(TestDb.Settings(db).ConnectionString, RawSql.PostgresSchema, log));   // already carries this schema: false, and the collation was read first
+        var datcollate = (string)(await Scalar(db, "SELECT datcollate FROM pg_database WHERE datname = current_database()"))!;
+        Assert.Equal(PgSchemaMigrator.CollationWarning(datcollate) is not null, log.Warnings.Count > 0);
+    }
+
+    private static async Task<object?> Scalar(string db, string sql)
+    {
+        await using var c = (System.Data.Common.DbConnection)TestDb.Open(db);
+        await using var cmd = c.CreateCommand(); cmd.CommandText = sql;
+        return await cmd.ExecuteScalarAsync();
+    }
+
+    private sealed class CapturingLogger : Microsoft.Extensions.Logging.ILogger
+    {
+        public List<string> Warnings { get; } = [];
+        public IDisposable? BeginScope<TState>(TState state) where TState : notnull => null;
+        public bool IsEnabled(Microsoft.Extensions.Logging.LogLevel logLevel) => true;
+        public void Log<TState>(Microsoft.Extensions.Logging.LogLevel logLevel, Microsoft.Extensions.Logging.EventId eventId, TState state, Exception? exception, Func<TState, Exception?, string> formatter)
+        { if (logLevel == Microsoft.Extensions.Logging.LogLevel.Warning) Warnings.Add(formatter(state, exception)); }
+    }
+
     private static string RepoRoot()
     {
         var dir = new DirectoryInfo(AppContext.BaseDirectory);

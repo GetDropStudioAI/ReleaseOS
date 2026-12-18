@@ -3000,3 +3000,11 @@ Not done: a restore from a backup older than a deletion resurrects the tenant's 
 - The human checks (real Jira, mail clients, ServiceNow, GitHub test repository, Entra and Okta, KMS, Microsoft 365, Slack) are listed in the report and no longer hold a story; they remain open work for a person.
 - Epics (REOS-90, 157, 158, 159, 160) and the pilot (REOS-9) are never closed by this rule.
 - The rule is written into `.claude/skills/start-sprint/SKILL.md` Phase 5.
+
+## Q-223: Container image (REOS-223, no schema change)
+**Built to the following; say if any is wrong.**
+- The Dockerfile sits at the repository root with the context at the root (the web build imports `docs/ui/tokens.css` and `redesign-tokens.json`, outside the Web project). `.dockerignore` is deny-by-default.
+- Runtime base is the Debian `mcr.microsoft.com/dotnet/aspnet:10.0` with `curl` installed for the `HEALTHCHECK`, not a chiseled image: a chiseled one has no shell or curl and the app has no health-check verb. Say if you would rather add a `healthcheck` verb to the host and go distroless.
+- Non-root user uid/gid 10001; `ASPNETCORE_URLS=http://+:6080` (matches the ECS port in `infra/modules/region`); default `Db__Path=/app/data/releasemgmt.db`, `Backup__Directory=/app/data/backups`, volume on `/app/data`.
+- `db/upgrades` goes to `/app/db/upgrades` (the migrator's default) and `db/schema.sql` beside it.
+- Not done: a CI build step and the smoke test in CI (the brief was CI-free); the smoke run in `tools/build_image.py --smoke` is written but has never run (no docker daemon here). The image tag/registry for `var.image` is unchanged.

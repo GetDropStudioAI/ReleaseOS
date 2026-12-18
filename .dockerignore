@@ -1,0 +1,31 @@
+# REOS-223: keep the build context small and free of secrets. Everything is excluded, then what the image needs is allowed back.
+**
+!ReleaseMgmt.sln
+!Dockerfile
+!src/ReleaseMgmt.Domain/**
+!src/ReleaseMgmt.Infrastructure/**
+!src/ReleaseMgmt.Api/**
+!src/ReleaseMgmt.Web/**
+!db/schema.sql
+!db/analytics.sql
+!db/upgrades/**
+!docs/ui/tokens.css
+!docs/ui/redesign-tokens.json
+# build output, local state and secrets inside the allowed folders
+**/bin
+**/obj
+**/node_modules
+src/ReleaseMgmt.Api/wwwroot
+src/ReleaseMgmt.Api/data
+src/ReleaseMgmt.Api/logs
+**/*.db
+**/*.db-wal
+**/*.db-shm
+**/*.pfx
+**/*.p12
+**/*.pem
+**/*.key
+**/.env
+**/.env.*
+**/appsettings.*.local.json
+**/secrets.json

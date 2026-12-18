@@ -45,6 +45,7 @@ step upgrades python3 tests/reference/test_upgrades.py
 step seed python3 tests/reference/seed_and_query.py
 step start python3 tests/tools/test_start.py
 step workflows python3 tests/tools/test_workflows.py
+step dockerfile python3 tests/tools/test_dockerfile.py   # REOS-223: lint offline; builds the image only when a docker daemon answers
 # No ( ... ) subshell around steps: FAILED=1 set inside one is lost and the script would print GREEN over a red step (it did, for the Playwright shards).
 pushd src/ReleaseMgmt.Web > /dev/null
 step webinstall npm ci

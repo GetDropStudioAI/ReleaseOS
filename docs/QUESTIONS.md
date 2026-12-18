@@ -2547,6 +2547,14 @@ Built to ..., say if wrong:
 - **Claim cost.** Per-tenant look: one distinct-tenant query, one "last served" query per tenant with work, one bounded read per tenant until a job is found. With many tenants all held back, a claim reads up to `ClaimWindow` rows for each; fine at today's tenant counts, say if the tenant count is expected in the hundreds.
 - **Not done:** the Postgres claim (REOS-198); a handler that registers a key.
 
+### Q-201o: installation keys for the integration handlers (REOS-228, 2026-12-18)
+Built to ..., say if wrong:
+- **Keys registered** for `jira.writeback`, `servicenow.writeback`, `github.protection` (the GitHub write-back: it answers held deployments) and `webhook.out.send`, in `AddJobQueue` (`IntegrationInstallationKeys.All`), so they exist whichever `Jobs:Queue:*` switch is on. One class, `PayloadInstallationKey(type, provider)`.
+- **Payload shape:** `{"installation":"<id>"}`; key = `<provider>:<id>` trimmed and lower-cased; the tenant is not part of it, so two tenants naming one installation share the `Jobs:InstallationMax` ceiling. Providers are separate namespaces. Missing, non-string or blank means no installation (unlimited).
+- **IMPORTANT, what this does not yet do:** today's four handlers are host-wide passes queued for the default tenant with an EMPTY payload (one job visits every workspace and its installation itself), so no real job names an installation and `Jobs:InstallationMax` still limits nothing in production. The ceiling of one per type already serialises those passes. To make the quota bite, the schedule must fan out one job per installation (payload `installation` = Jira site host, ServiceNow instance host, GitHub org, webhook receiver host) and the pass must run for that one installation. That changes how the passes are scheduled and how a failed pass alerts, so I did not do it here. Say if it should be a follow-up story.
+- **Installation id per provider (when fanned out), proposed:** Jira and ServiceNow the connector base URL host, GitHub the App installation's account login, webhooks the subscription URL host. Not decided.
+- **No schema change.**
+
 ### Q-201l: single-process mode
 Built to: the same code, `Jobs:Worker:Enabled` on, one host: nothing else to run (SQLite, no broker). That is the "single-process mode for local and self-hosted use".
 

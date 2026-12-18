@@ -48,3 +48,32 @@ public sealed record JobWorkerIdentity(string Id)
         return new(id.Length <= 100 ? id : id[^100..]);
     }
 }
+
+/// <summary>
+/// REOS-228 / Q-201n: the installation key of the integration handlers. A job of <see cref="Type"/> names the external installation it talks to in its payload as <c>{"installation":"&lt;id&gt;"}</c> (a Jira site, a ServiceNow
+/// instance, a GitHub organisation, a webhook receiver host); the key is <c>&lt;provider&gt;:&lt;id&gt;</c>, trimmed and lower-cased so two tenants that spell one installation differently still share its <c>Jobs:InstallationMax</c>
+/// ceiling. The tenant is deliberately NOT part of the key. A payload that names none (today's host-wide passes, payload empty) is unlimited by this rule.
+/// </summary>
+public sealed class PayloadInstallationKey(string type, string provider) : IJobInstallationKey
+{
+    public const string Property = "installation";
+    public string Type => type;
+    public string? KeyFor(string tenantId, JsonElement payload)
+    {
+        if (payload.ValueKind != JsonValueKind.Object || !payload.TryGetProperty(Property, out var p) || p.ValueKind != JsonValueKind.String) return null;
+        var id = p.GetString()?.Trim().ToLowerInvariant();
+        return string.IsNullOrEmpty(id) ? null : provider + ":" + id;
+    }
+}
+
+/// <summary>REOS-228: the installation keys of the Jira, ServiceNow, GitHub write-back and webhook delivery handlers, one per job type. Providers are separate namespaces, so a Jira site and a GitHub org never share a ceiling.</summary>
+public static class IntegrationInstallationKeys
+{
+    public static IReadOnlyList<IJobInstallationKey> All { get; } =
+    [
+        new PayloadInstallationKey("jira.writeback", "jira"),
+        new PayloadInstallationKey("servicenow.writeback", "servicenow"),
+        new PayloadInstallationKey("github.protection", "github"),
+        new PayloadInstallationKey("webhook.out.send", "webhook"),
+    ];
+}

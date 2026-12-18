@@ -3,8 +3,10 @@
 
     python3 tools/infra_audit.py [infra-dir]        exit 0 = clean, 1 = findings
 
-This is NOT `terraform validate`: Terraform could not be installed in the build environment (a binary download was refused), so nothing here type-checks
-provider schemas. It does two things Terraform does not:
+The default run is NOT `terraform validate`: it needs no binary. `--validate` additionally runs the real Terraform on a COPY of infra/ in a temporary directory
+(`terraform fmt -check`, then per environment `init -backend=false` and `validate`): no backend, no credentials, no state, nothing planned or applied; the only network use
+is downloading the two public provider plugins. Without a `terraform`/`tofu` binary, or without a route to the plugin registry, it says so and does not pretend. The audit
+does two things Terraform does not:
   1. a structural lint: balanced braces, brackets, parentheses and quotes in every .tf file, and every resource / variable / output block well-formed;
   2. the residency and safety audit, as rules over the parsed blocks:
        - each environment (infra/envs/<zone>) has exactly one aws provider, with no alias, whose region is its own zone's;
@@ -17,8 +19,12 @@ Run `terraform fmt -check` and `terraform validate` with the real binary whereve
 """
 from __future__ import annotations
 
+import os
 import re
+import shutil
+import subprocess
 import sys
+import tempfile
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -263,6 +269,9 @@ def audit(root: Path, repo: Path | None = None) -> list[Finding]:
             if attr(c.body, a) != "true":
                 findings.append(Finding("bucket", f"{c.file}:{c.name}", f"{a} must be true"))
     for c in types.get("aws_s3_bucket_server_side_encryption_configuration", []):
+        # The one exception: ALB access-log delivery cannot write to a KMS bucket (AWS supports SSE-S3 only), so that bucket alone may use AES256.
+        if c.labels[1] == "alb_logs" and '"AES256"' in c.body:
+            continue
         if '"aws:kms"' not in c.body:
             findings.append(Finding("bucket", f"{c.file}:{c.name}", "server-side encryption must use aws:kms (the region's own key)"))
     for b in types.get("aws_db_instance", []):
@@ -337,6 +346,18 @@ def scope_audit(root: Path, blocks: list[Block], texts: dict[Path, str], repo: P
     for purpose in ("logs", "backups"):
         if f'aws_s3_bucket.this["{purpose}"]' not in lifecycle_for:
             f.append(Finding("retention", "modules/region", f"the {purpose} bucket has no lifecycle rule: versioned objects would be kept forever"))
+    if "aws_s3_bucket.alb_logs" not in lifecycle_for:
+        f.append(Finding("retention", "modules/region", "the alb_logs bucket has no lifecycle rule: versioned objects would be kept forever"))
+    # REOS-204 F4: the edge keeps a request log, in this region, in a bucket only the load balancer log-delivery service may write to
+    for lb in (b for b in res if b.type == "aws_lb"):
+        m = re.search(r"access_logs\s*\{([^{}]*)\}", lb.body)
+        if not m or attr(m.group(1), "enabled") != "true" or "aws_s3_bucket.alb_logs" not in m.group(1):
+            f.append(Finding("access-logs", f"{lb.file}:{lb.name}", "the load balancer has no enabled access_logs block writing to the stack's own alb_logs bucket"))
+    policies = " ".join(b.body for b in res if b.type == "aws_s3_bucket_policy")
+    if "aws_s3_bucket.alb_logs" not in policies or "logdelivery.elasticloadbalancing.amazonaws.com" not in policies:
+        f.append(Finding("access-logs", "modules/region", "the alb_logs bucket has no policy granting the load balancer log-delivery service (the logs could not be written)"))
+    elif re.search(r'Principal\s*=\s*(?:"\*"|\{\s*AWS\s*=\s*"\*")', policies):
+        f.append(Finding("access-logs", "modules/region", "a bucket policy grants access to every principal"))
 
     # ---- backups: automated, retained for a stated time, in the region only
     days = num(variable_default(blocks, "db_backup_retention_days"))
@@ -508,16 +529,57 @@ def subprocessor_findings(root: Path, repo: Path, blocks: list[Block]) -> list[F
     return f
 
 
+def terraform_binary() -> str | None:
+    return shutil.which("terraform") or shutil.which("tofu")
+
+
+def terraform_validate(root: Path) -> tuple[list[Finding], str]:
+    """Real `terraform fmt -check` and `terraform validate` on a temporary copy of `root`. Returns (findings, note); note is non-empty when the check could not run
+    (no binary, or the provider plugins could not be downloaded): that is reported, never treated as a pass."""
+    exe = terraform_binary()
+    if exe is None:
+        return [], "terraform/tofu is not installed: validate NOT run"
+    findings: list[Finding] = []
+    env = {**os.environ, "TF_IN_AUTOMATION": "1", "TF_INPUT": "0", "CHECKPOINT_DISABLE": "1"}
+    for k in [k for k in env if k.startswith("AWS_")]:
+        del env[k]   # no credentials of any kind reach the run
+    with tempfile.TemporaryDirectory(prefix="reos-tf-") as d:
+        copy = Path(d) / "infra"
+        shutil.copytree(root, copy, ignore=shutil.ignore_patterns(".terraform", "*.tfstate*", "backend.hcl"))
+        fmt = subprocess.run([exe, "fmt", "-check", "-recursive", "-diff", "-no-color", str(copy)], capture_output=True, text=True, env=env)
+        if fmt.returncode != 0:
+            out = (fmt.stdout or fmt.stderr).strip()
+            findings.append(Finding("terraform-fmt", "infra", "terraform fmt would change: " + (out.splitlines()[0] if out else "terraform fmt failed")))
+        for zone in ZONES:
+            env_dir = copy / "envs" / zone
+            init = subprocess.run([exe, "init", "-backend=false", "-input=false", "-no-color"], cwd=env_dir, capture_output=True, text=True, env=env)
+            if init.returncode != 0:
+                if "registry" in init.stderr.lower() or "dial tcp" in init.stderr or "Failed to query available provider packages" in init.stderr:
+                    return findings, f"providers could not be downloaded (no route to the registry): validate NOT run for {zone}"
+                findings.append(Finding("terraform-init", f"envs/{zone}", init.stderr.strip()[:400]))
+                continue
+            val = subprocess.run([exe, "validate", "-no-color"], cwd=env_dir, capture_output=True, text=True, env=env)
+            if val.returncode != 0:
+                findings.append(Finding("terraform-validate", f"envs/{zone}", " ".join((val.stdout + val.stderr).split())[:600]))
+    return findings, ""
+
+
 def main(argv: list[str]) -> int:
+    validate = "--validate" in argv
+    argv = [a for a in argv if a != "--validate"]
     root = Path(argv[1]) if len(argv) > 1 else Path(__file__).resolve().parent.parent / "infra"
     findings = audit(root, root.parent)
+    if validate:
+        more, note = terraform_validate(root)
+        findings += more
+        print(f"terraform validate: {note}" if note else "terraform validate: ran (fmt -check and validate on both environments)")
     for f in findings:
         print(f)
     files = len(list(root.rglob("*.tf")))
     if findings:
         print(f"{len(findings)} finding(s) in {files} file(s)")
         return 1
-    print(f"infra audit clean: {files} .tf file(s), zones {', '.join(ZONES)} (offline lint and residency rules; not terraform validate)")
+    print(f"infra audit clean: {files} .tf file(s), zones {', '.join(ZONES)} (offline lint and residency rules)" + ("" if validate else "; terraform validate not requested (--validate)"))
     # the online-migration half of the story: the upgrade scripts are additive and chain in order (docs/BLUE_GREEN.md)
     sys.path.insert(0, str(Path(__file__).resolve().parent))
     import upgrade_audit

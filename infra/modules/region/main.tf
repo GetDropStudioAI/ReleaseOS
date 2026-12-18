@@ -305,6 +305,71 @@ resource "aws_s3_bucket_lifecycle_configuration" "backups" {
   }
 }
 
+# Load balancer access logs (REOS-204 F4): the edge's request log stays in this region. ALB log delivery cannot write to a KMS-encrypted bucket (AWS
+# supports SSE-S3 only), so these logs have their own bucket with SSE-S3, which is the one deliberate exception to "every bucket uses the region's key".
+# The bucket is private, versioned, expires with log_retention_days, and only the regional load balancer log-delivery service of this account may write.
+data "aws_caller_identity" "this" {}
+
+resource "aws_s3_bucket" "alb_logs" {
+  bucket = "${var.name}-alb-logs"
+  tags   = merge(local.tags, { Purpose = "alb-logs" })
+}
+
+resource "aws_s3_bucket_public_access_block" "alb_logs" {
+  bucket                  = aws_s3_bucket.alb_logs.id
+  block_public_acls       = true
+  block_public_policy     = true
+  ignore_public_acls      = true
+  restrict_public_buckets = true
+}
+
+resource "aws_s3_bucket_server_side_encryption_configuration" "alb_logs" {
+  bucket = aws_s3_bucket.alb_logs.id
+  rule {
+    apply_server_side_encryption_by_default {
+      sse_algorithm = "AES256"
+    }
+  }
+}
+
+resource "aws_s3_bucket_versioning" "alb_logs" {
+  bucket = aws_s3_bucket.alb_logs.id
+  versioning_configuration {
+    status = "Enabled"
+  }
+}
+
+resource "aws_s3_bucket_lifecycle_configuration" "alb_logs" {
+  bucket = aws_s3_bucket.alb_logs.id
+  rule {
+    id     = "expire-alb-logs"
+    status = "Enabled"
+    filter {}
+    expiration {
+      days = var.log_retention_days
+    }
+    noncurrent_version_expiration {
+      noncurrent_days = 7
+    }
+  }
+}
+
+resource "aws_s3_bucket_policy" "alb_logs" {
+  bucket = aws_s3_bucket.alb_logs.id
+  policy = jsonencode({
+    Version = "2012-10-17"
+    Statement = [{
+      Sid       = "AlbLogDelivery"
+      Effect    = "Allow"
+      Principal = { Service = "logdelivery.elasticloadbalancing.amazonaws.com" }
+      Action    = "s3:PutObject"
+      Resource  = "${aws_s3_bucket.alb_logs.arn}/alb/AWSLogs/${data.aws_caller_identity.this.account_id}/*"
+      Condition = { StringEquals = { "aws:SourceAccount" = data.aws_caller_identity.this.account_id } }
+    }]
+  })
+  depends_on = [aws_s3_bucket_public_access_block.alb_logs]
+}
+
 # ---------------------------------------------------------------------------------------------------------------------------- secrets and logs
 resource "aws_secretsmanager_secret" "app" {
   name                    = "${var.name}/app"
@@ -335,7 +400,7 @@ resource "aws_ecs_cluster" "this" {
 resource "aws_iam_role" "task_execution" {
   name_prefix = "${var.name}-exec-"
   assume_role_policy = jsonencode({
-    Version = "2012-10-17"
+    Version   = "2012-10-17"
     Statement = [{ Effect = "Allow", Principal = { Service = "ecs-tasks.amazonaws.com" }, Action = "sts:AssumeRole" }]
   })
   tags = local.tags
@@ -349,7 +414,7 @@ resource "aws_iam_role_policy_attachment" "task_execution" {
 resource "aws_iam_role" "task" {
   name_prefix = "${var.name}-task-"
   assume_role_policy = jsonencode({
-    Version = "2012-10-17"
+    Version   = "2012-10-17"
     Statement = [{ Effect = "Allow", Principal = { Service = "ecs-tasks.amazonaws.com" }, Action = "sts:AssumeRole" }]
   })
   tags = local.tags
@@ -411,9 +476,9 @@ resource "aws_ecs_task_definition" "api" {
   execution_role_arn       = aws_iam_role.task_execution.arn
   task_role_arn            = aws_iam_role.task.arn
   container_definitions = jsonencode([{
-    name      = "api"
-    image     = var.image
-    essential = true
+    name         = "api"
+    image        = var.image
+    essential    = true
     portMappings = [{ containerPort = 6080 }]
     environment = [
       { name = "Residency__Enabled", value = "true" },
@@ -442,7 +507,13 @@ resource "aws_lb" "this" {
   subnets                    = aws_subnet.public[*].id
   security_groups            = [aws_security_group.alb.id]
   drop_invalid_header_fields = true
-  tags                       = local.tags
+  access_logs {
+    bucket  = aws_s3_bucket.alb_logs.id
+    prefix  = "alb"
+    enabled = true
+  }
+  tags       = local.tags
+  depends_on = [aws_s3_bucket_policy.alb_logs]
 }
 
 resource "aws_lb_target_group" "color" {

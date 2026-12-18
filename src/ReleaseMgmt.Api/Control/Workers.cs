@@ -18,6 +18,7 @@ public sealed class AuditChainWorker(AuditChainService chain, SyncAlertWriter al
     protected override async Task ExecuteAsync(CancellationToken stop)
     {
         if (!config.GetValue("Audit:Seal:Enabled", true)) return;
+        if (ReleaseMgmt.Infrastructure.JobQueue.DeliveryQueue.On(config, ReleaseMgmt.Infrastructure.JobQueue.DeliveryQueue.AuditSeal)) return;   // REOS-201: the durable queue seals and verifies, one sealer at a time (Jobs:Queue:AuditSeal)
         var interval = TimeSpan.FromSeconds(Math.Clamp(config.GetValue("Audit:Seal:IntervalSeconds", 5), 1, 3600));
         var verifyEvery = TimeSpan.FromMinutes(Math.Clamp(config.GetValue("Audit:Verify:IntervalMinutes", 60), 1, 24 * 60));
         var nextVerify = time.GetUtcNow();
@@ -167,4 +168,65 @@ public sealed class TelemetryJobSchedules(IConfiguration config) : IJobScheduleS
     public IEnumerable<ScheduleSpec> Schedules() => TelemetryJobs.OnQueue(config) && config.GetValue("Telemetry:Maintenance:Enabled", true)
         ? [new(TenantIds.Default, TelemetryJobs.SweepType, TelemetryJobs.SweepType, TimeSpan.FromSeconds(Math.Clamp(config.GetValue("Control:SweepSeconds", 60), 1, 3600))),
            new(TenantIds.Default, TelemetryJobs.RetentionType, TelemetryJobs.RetentionType, TimeSpan.FromMinutes(Math.Clamp(config.GetValue("Telemetry:MaintenanceMinutes", 60), 1, 24 * 60)))] : [];
+}
+
+/// <summary>
+/// REOS-201: the audit-chain sealer and verifier on the durable queue (<c>Jobs:Queue:AuditSeal</c>, default off). The chain has ONE writer: <c>audit.seal</c> (every <c>Audit:Seal:IntervalSeconds</c>, 5) is the only thing that
+/// writes chain hashes, its type ceiling is one across all hosts (a host start FAILS NAMING <c>Jobs:Concurrency:audit.seal</c> if it is set above one, rather than run two sealers), and the seal itself takes the write lock up front
+/// (<c>BEGIN IMMEDIATE</c>, reading the head and writing the next rows in one transaction), so even a lease taken back from a slow sealer cannot interleave two writers. <c>audit.verify</c> (every <c>Audit:Verify:IntervalMinutes</c>, 60)
+/// only reads the chain and records the result on the head. The payload is empty. A failed pass raises the loop's own <c>Audit/IntegrityFailed</c> alert, is rethrown for the queue's backoff and dead letter, and a clean seal resolves it.
+/// What changes from the loop: a commit does not wake the sealer on another host (the signal is in-process), so a row is sealed at most one interval after it is written (5 s by default); <c>Audit:Seal:Enabled</c> false schedules nothing.
+/// </summary>
+public sealed class AuditSealJobHandler : IJobHandler, IJobScheduleSource
+{
+    public const string SealType = "audit.seal", VerifyType = "audit.verify";
+    private readonly AuditChainService _chain; private readonly SyncAlertWriter _alerts; private readonly IConfiguration _config; private readonly ILogger<AuditSealJobHandler> _log;
+    private readonly SemaphoreSlim _oneHere = new(1, 1);   // belt and braces on this host; across hosts the type ceiling and the sealer's write lock are the guard
+
+    public AuditSealJobHandler(AuditChainService chain, SyncAlertWriter alerts, JobOptions jobs, IConfiguration config, ILogger<AuditSealJobHandler> log)
+    {
+        _chain = chain; _alerts = alerts; _config = config; _log = log;
+        if (DeliveryQueue.On(config, DeliveryQueue.AuditSeal) && jobs.LimitFor(SealType) != 1)
+            throw new InvalidOperationException($"Jobs:Concurrency:{SealType} must be 1 (or unset) while Jobs:Queue:AuditSeal is on: the audit chain has one writer (it is {jobs.LimitFor(SealType)})");
+    }
+
+    public string Type => SealType;
+    public IEnumerable<ScheduleSpec> Schedules() => DeliveryQueue.On(_config, DeliveryQueue.AuditSeal) && _config.GetValue("Audit:Seal:Enabled", true)
+        ? [new(TenantIds.Default, SealType, SealType, TimeSpan.FromSeconds(Math.Clamp(_config.GetValue("Audit:Seal:IntervalSeconds", 5), 1, 3600)))] : [];
+
+    public async Task RunAsync(JobContext job, CancellationToken ct)
+    {
+        if (!await _oneHere.WaitAsync(0, ct)) throw new JobRetryException("A sealer is already running on this host", TimeSpan.FromSeconds(1));
+        try
+        {
+            await _chain.SealPendingAsync(ct);
+            using (WorkspaceScope.HostWide()) await _alerts.ResolveAsync("Audit", "IntegrityFailed", "worker", ct);
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException and not JobRetryException)
+        {
+            _log.LogError(ex, "Audit chain sealing failed");
+            using (WorkspaceScope.HostWide()) await _alerts.RaiseAsync("Audit", "IntegrityFailed", "worker", $"The audit chain could not be sealed or verified: {ex.GetType().Name}: {ex.Message}", ct: ct);
+            throw;
+        }
+        finally { _oneHere.Release(); }
+    }
+}
+
+/// <summary>The verification half of <see cref="AuditSealJobHandler"/>: recomputes every chain and raises (or resolves) <c>Audit/IntegrityFailed</c> through the chain service, as the loop's hourly pass does.</summary>
+public sealed class AuditVerifyJobHandler(AuditChainService chain, SyncAlertWriter alerts, IConfiguration config, ILogger<AuditVerifyJobHandler> log) : IJobHandler, IJobScheduleSource
+{
+    public string Type => AuditSealJobHandler.VerifyType;
+    public IEnumerable<ScheduleSpec> Schedules() => DeliveryQueue.On(config, DeliveryQueue.AuditSeal) && config.GetValue("Audit:Seal:Enabled", true)
+        ? [new(TenantIds.Default, Type, Type, TimeSpan.FromMinutes(Math.Clamp(config.GetValue("Audit:Verify:IntervalMinutes", 60), 1, 24 * 60)))] : [];
+
+    public async Task RunAsync(JobContext job, CancellationToken ct)
+    {
+        try { await chain.VerifyAllAsync(ct); }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            log.LogError(ex, "Audit chain verification failed");
+            using (WorkspaceScope.HostWide()) await alerts.RaiseAsync("Audit", "IntegrityFailed", "worker", $"The audit chain could not be sealed or verified: {ex.GetType().Name}: {ex.Message}", ct: ct);
+            throw;
+        }
+    }
 }

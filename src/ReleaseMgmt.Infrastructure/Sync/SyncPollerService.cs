@@ -5,6 +5,7 @@ using Microsoft.Extensions.Logging;
 using ReleaseMgmt.Domain.Common;
 using ReleaseMgmt.Domain.Entities;
 using ReleaseMgmt.Domain.Sync;
+using ReleaseMgmt.Infrastructure.JobQueue;
 using ReleaseMgmt.Infrastructure.Persistence;
 using ReleaseMgmt.Infrastructure.Reminders;
 
@@ -66,6 +67,11 @@ public sealed class SyncPollerService : BackgroundService
     protected override async Task ExecuteAsync(CancellationToken stop)
     {
         if (!_o.Enabled) { _log.LogWarning("Sync:Enabled is false; the sync poller is not running"); return; }
+        if (OnQueue)   // REOS-201: the durable queue runs the cycles (Jobs:Queue:SyncPoller); this host only mirrors their finish times for /healthz
+        {
+            await QueueLiveness.MirrorAsync(_dbf, _time, SchedulerQueueKeys.SyncPollType, Heartbeat, _o.Watchdog, _log, stop);
+            return;
+        }
         Heartbeat.Started();
         try
         {
@@ -96,6 +102,31 @@ public sealed class SyncPollerService : BackgroundService
             var results = new List<ConnectorCycleResult>();
             await WorkspaceLoop.ForEachAsync(_dbf, async _ =>
             {
+                foreach (var source in ExternalKeys.Sources) results.Add(await RunConnectorCoreAsync(source, ct));
+            }, ct);
+            return results;
+        }
+        finally { _running.Release(); }
+    }
+
+    /// <summary>True with <c>Jobs:Queue:SyncPoller</c>: the cycles are queued jobs (<see cref="SyncPollJobHandler"/>) and the timer loop does not run.</summary>
+    public bool OnQueue => SchedulerQueueKeys.On(_config, SchedulerQueueKeys.SyncPoller);
+
+    /// <summary>
+    /// REOS-201: one scheduled pass on the durable queue. The loop's cadence (every <c>Sync:PollSeconds</c>, every <c>Sync:WindowPollSeconds</c> while a deployment window is open) becomes two schedules, so the pass is split by
+    /// workspace: the <b>window</b> pass visits only workspaces with an open window, the <b>regular</b> pass only the others. Each workspace is therefore polled at its own cadence and never by both. A failure outside a connector's
+    /// own cycle (the store, the workspace list) is thrown to the queue, which retries it and, out of attempts, raises its dead-letter alert; a connector failing against the ITSM is the cycle's own alert, as before.
+    /// </summary>
+    public async Task<IReadOnlyList<ConnectorCycleResult>> RunPassAsync(bool windowPass, CancellationToken ct = default)
+    {
+        await _running.WaitAsync(ct);
+        try
+        {
+            var results = new List<ConnectorCycleResult>();
+            await WorkspaceLoop.ForEachAsync(_dbf, async _ =>
+            {
+                var open = await SyncSupport.WindowOpenSinceAsync(_dbf, Now, ct) is not null;
+                if (open != windowPass) return;
                 foreach (var source in ExternalKeys.Sources) results.Add(await RunConnectorCoreAsync(source, ct));
             }, ct);
             return results;

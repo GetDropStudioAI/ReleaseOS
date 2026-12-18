@@ -1,5 +1,7 @@
 # REOS-204 review: regional stacks and data residency (US and EU), backups and restore per region
 
+> **Superseded in part by `docs/reviews/REOS-204-finish.md`** (terraform validate now runs and passes, F2 and F3 and F4 are fixed, the owner list is in its section 5). The text below is the state before that pass.
+
 Mode: review, then close the gaps that need no cloud account, no Postgres and no money. **The story is not done and this review does not say it is.** No schema change (`db/schema.sql` and `db/upgrades/` untouched). Judgement calls are written "Built to ..., say if wrong".
 
 ## 1. Acceptance, line by line

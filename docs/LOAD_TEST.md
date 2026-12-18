@@ -111,3 +111,25 @@ The push ingest API (`POST /api/v1/ingest/events`, one event per call) is checke
 
 `REOS_INGEST_LOAD_SECONDS=60 dotnet test tests/ReleaseMgmt.Api.Tests --filter Fifty_events` makes it a longer sustained run (30 seconds, 1 500 events, passed on the development container). Each event call is one transaction with a deployment lookup, the inserts, one parent update and one audit row; SQLite takes thousands of those a second, and the per-key limit (100 calls/s) is above the acceptance rate, so the API's own limit does not get in the way of 50 events/s from one tool (batch up to 100 events a call for more).
 
+
+## 7. Several real processes on one SQLite file: the durable job queue (REOS-201, finish C)
+
+`tests/ReleaseMgmt.DrDrill.Tests/MultiProcessJobQueueTests.cs` starts 3 (or more) real `ReleaseMgmt.Api.dll` processes (`AppProcess`, the same helper the DR drill uses) on **one** database file (`Db__Path`), with the queue on (`Jobs:Worker:Enabled`, poll 1 s, 8 jobs per host, lease 20 s), and an outside writer inserts the jobs. The job type is `loadtest.probe`, registered only when `Jobs:LoadProbe:LogPath` is set: each run appends a start line and an end line to a log file of its own process, so "ran once" is observed from the jobs themselves and not inferred from the queue's rows. Every process also serves ordinary API traffic during the run (jobs summary, job list, trains, me, and a sign-in that writes a session row) from its own client.
+
+```
+dotnet test tests/ReleaseMgmt.DrDrill.Tests --filter MultiProcessJobQueueTests                     # 300 jobs, 3 processes, about 50 s
+REOS_MP_JOBS=2000 REOS_MP_PROCESSES=4 REOS_MP_REPORT=mp.md dotnet test tests/ReleaseMgmt.DrDrill.Tests --filter MultiProcessJobQueueTests
+```
+
+What it proves (all asserted): (1) every job has exactly one start line and one end line, `AttemptCount` 1, no `LeaseExpired` audit row, and more than one process did work; (2) one process is SIGKILLed while it holds leases: the survivors take its jobs back after the lease ends, each runs a second attempt and completes once (one `LeaseExpired` audit row, one end line, nothing dead-lettered); (3) no API call answered 5xx and no `SQLITE_BUSY`, `SQLITE_LOCKED` or "database is locked" appears in any process output or log file. The first process starts alone (it applies the schema); starting several against an empty database at once is not a case the product promises.
+
+Measured on the development container (4 logical cores, Ubuntu, .NET 10.0.405, generator, test and all processes sharing those cores; 2026-12-16). **A bound, not a benchmark**: the jobs hold the lease for 20 ms and the machine is saturated by the processes' own start-up and API traffic.
+
+| Run | Start (first healthy process to last) | Insert | Drain, exactly once | Jobs/s | Kill: leased at SIGKILL | Kill: all of the second batch done | API requests | 5xx | BUSY/locked |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| 300 jobs, 3 processes | 20.4 s | 43 ms | 4.7 s | 63 | 8 | 60 jobs 23.6 s after the kill (4 s hold, lease 20 s) | 13 751 | 0 | 0 |
+| 2 000 jobs, 4 processes | 27.0 s | 97 ms | 22.8 s | 88 | 2 | 400 jobs 68.4 s after the kill | 50 426 | 0 | 0 |
+
+Start-up is the schema (143 tables, 576 triggers) applied by the first process; the others start in about 3 s each. The requests refused by the killed process (5 550 and 16 136) are the other half of the "API requests" column and are not errors: that process was gone on purpose.
+
+**A finding that shaped the test: a 5 s lease is too short for a busy host.** The first 2 000-job / 4-process run used the minimum lease (5 s) and one job, of 2 000, ran twice with nobody killed: its handler had finished (end line written) but the worker's `Complete` reached the database more than 5 s later, after another process had reclaimed the lease (`LeaseExpired` audit row, "finished but its lease was no longer this worker's" warning, the second run completed, the late `Complete` wrote nothing). That is the queue behaving as documented (at-least-once execution, exactly-once completion), and it was logged, not silent; but it shows that a lease must be longer than the worst stall of a worker's own write (here a 4-core box running four processes and the generator at once). The default is 60 s; the multi-process test uses 20 s so that a stall does not turn a correctness test into a timing test, and asserts no lease expired in the flood. Cause of the stall not isolated (SQLite's single writer, thread-pool or CPU starvation are all possible on this box); treat 5 s as unsafe under load until it is.

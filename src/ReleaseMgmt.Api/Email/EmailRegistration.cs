@@ -39,11 +39,19 @@ public static class EmailRegistration
         services.AddSingleton<ExecDigestBuilder>();
         services.AddSingleton<ExecDigestService>();
         services.AddSingleton<ReleaseMgmt.Infrastructure.Dashboard.ExecDashboardService>();   // REOS-219: the read-only Leadership page over the same builder
+        services.AddSingleton<ExecDigestPass>();
+        services.AddSingleton<ExecDigestJobHandler>();   // REOS-201 (group A): the digest clock on the durable queue with Jobs:Queue:ExecDigest (off by default; the loop then does not run)
+        services.AddSingleton<ReleaseMgmt.Infrastructure.JobQueue.IJobHandler>(sp => sp.GetRequiredService<ExecDigestJobHandler>());
+        services.AddSingleton<ReleaseMgmt.Infrastructure.JobQueue.IJobScheduleSource>(sp => sp.GetRequiredService<ExecDigestJobHandler>());
         services.AddHostedService<ExecDigestWorker>();
         // REOS-217: scheduled reports (any export on a schedule; opt-in per schedule, nothing happens while email is off)
         services.AddSingleton(ScheduledReportOptions.From(config));
         services.TryAddSingleton<IScheduledReportSource, ScheduledReportSource>();
         services.AddSingleton<ScheduledReportService>();
+        services.AddSingleton<ScheduledReportPass>();
+        services.AddSingleton<ScheduledReportJobHandler>();   // REOS-201 (group A): the reports clock on the durable queue with Jobs:Queue:ScheduledReports (off by default; the loop then does not run)
+        services.AddSingleton<ReleaseMgmt.Infrastructure.JobQueue.IJobHandler>(sp => sp.GetRequiredService<ScheduledReportJobHandler>());
+        services.AddSingleton<ReleaseMgmt.Infrastructure.JobQueue.IJobScheduleSource>(sp => sp.GetRequiredService<ScheduledReportJobHandler>());
         services.AddHostedService<ScheduledReportWorker>();
         return services;
     }

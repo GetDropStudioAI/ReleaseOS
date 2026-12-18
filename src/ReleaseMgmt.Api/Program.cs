@@ -27,6 +27,7 @@ using Serilog;
 // CLI verb: `ReleaseMgmt.Api restore <backupFile> <targetDb>` (D3). Runs before the host is built.
 if (args is ["restore", var backupFile, var targetDb])
 {
+    if (DbSettings.SqliteOnlyVerbRefusal(new ConfigurationBuilder().AddEnvironmentVariables().Build(), "restore") is { } restoreRefusal) { Console.Error.WriteLine(restoreRefusal); return 2; }
     BackupRunner.Restore(backupFile, targetDb);
     Console.WriteLine($"Restored {backupFile} -> {targetDb}; integrity_check: {BackupRunner.IntegrityCheck(targetDb)}");
     return 0;
@@ -36,6 +37,7 @@ if (args is ["restore", var backupFile, var targetDb])
 // Prints each chain and, for a broken one, the first row that does not verify; exit code 0 when every chain verifies, 1 when one does not.
 if (args is ["verify-audit", var auditDb])
 {
+    if (DbSettings.SqliteOnlyVerbRefusal(new ConfigurationBuilder().AddEnvironmentVariables().Build(), "verify-audit") is { } verifyRefusal) { Console.Error.WriteLine(verifyRefusal); return 2; }
     var chains = await ReleaseMgmt.Infrastructure.Services.AuditChainService.VerifyFileAsync(auditDb);
     foreach (var c in chains)
         Console.WriteLine(c.Status == "Verified"
@@ -54,20 +56,11 @@ if (args is ["residency-audit"])
     // REOS-221: the tenants stored in this stack's database must all be of this stack's region (read-only; a missing database has none to check).
     if (policy.Enabled)
     {
-        var dbFile = Path.GetFullPath(cfg["Db:Path"] ?? "data/releasemgmt.db");
-        if (File.Exists(dbFile))
-        {
-            try
-            {
-                using var conn = new Microsoft.Data.Sqlite.SqliteConnection($"Data Source={dbFile};Mode=ReadOnly");
-                conn.Open();
-                using var cmd = conn.CreateCommand(); cmd.CommandText = "SELECT Id, Region FROM Tenants";
-                using var rd = cmd.ExecuteReader();
-                var stored = new List<(string, string)>(); while (rd.Read()) stored.Add((rd.GetString(0), rd.GetString(1)));
-                findings.AddRange(policy.AuditTenants(stored));
-            }
-            catch (Microsoft.Data.Sqlite.SqliteException ex) { findings.Add(new("tenants-readable", "Db:Path", $"the tenants of {dbFile} could not be read ({ex.Message}); run the upgrades first")); }
-        }
+        // REOS-224: the tenants are read from this stack's own database on either provider; a failure to read is a finding, never a skipped check.
+        var settings = DbSettings.From(cfg);
+        try { findings.AddRange(policy.AuditTenants(await ReleaseMgmt.Infrastructure.Residency.TenantRegionReader.ReadAsync(settings))); }
+        catch (Exception ex) when (ex is Npgsql.NpgsqlException or Microsoft.Data.Sqlite.SqliteException or InvalidOperationException)
+        { findings.Add(new("tenants-readable", settings.IsPostgres ? "Db:Postgres:ConnectionString" : "Db:Path", $"the tenants of the database could not be read ({ex.Message}); run the upgrades (SQLite) or start the host once (Postgres) first")); }
     }
     foreach (var f in findings) Console.WriteLine($"FINDING [{f.Rule}] {f.Subject}: {f.Message}");
     if (findings.Count == 0) Console.WriteLine($"residency audit clean: stack '{policy.StackRegion}', {policy.Regions.Count} regions, {policy.TenantRegions.Count} pinned tenants");
@@ -80,6 +73,7 @@ if (args is ["residency-audit"])
 if (args is ["migrate", ..])
 {
     var cfg = new ConfigurationBuilder().AddJsonFile("appsettings.json", optional: true).AddEnvironmentVariables().Build();   // the two flags are read by hand: a bare --expand-only must not swallow the next argument
+    if (DbSettings.SqliteOnlyVerbRefusal(cfg, "migrate --expand-only") is { } migrateRefusal) { Console.Error.WriteLine(migrateRefusal); return 2; }
     if (!args.Contains("--expand-only"))
     {
         Console.Error.WriteLine("migrate runs only with --expand-only: a contract step (a table rebuild or a drop) is never run by this verb; see docs/BLUE_GREEN.md.");

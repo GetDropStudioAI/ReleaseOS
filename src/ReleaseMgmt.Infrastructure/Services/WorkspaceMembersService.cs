@@ -86,7 +86,7 @@ public sealed partial class WorkspaceMembersService(IDbContextFactory<ReleaseDbC
             Audit(db, actor, null, "Workspace", w.Id, "Create", null, new { w.Name, w.Slug, w.Region, w.Version }).WorkspaceId = w.Id;
             Audit(db, actor, null, "WorkspaceMember", actor.UserId, "Add", null, new { workspaceId = w.Id, role = mine, creator = true }).WorkspaceId = w.Id;
             try { await db.SaveChangesAsync(ct); }
-            catch (DbUpdateException ex) when (ex.InnerException?.Message.Contains("UNIQUE", StringComparison.OrdinalIgnoreCase) == true)   // a race past the check above
+            catch (DbUpdateException ex) when (ReleaseMgmt.Infrastructure.Services.DbRules.IsUniqueViolation(ex))   // a race past the check above
             {
                 return ServiceResult<WorkspaceChoice>.Fail(new GuardFailure(SlugTaken, $"The short name “{slug}” is already used by a workspace on this server. Choose another"));
             }

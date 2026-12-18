@@ -1,4 +1,4 @@
-import { useEffect, useId, useRef, type KeyboardEvent, type ReactNode, type Ref } from 'react'
+import { useEffect, useId, useLayoutEffect, useRef, type KeyboardEvent, type ReactNode, type Ref } from 'react'
 import { X } from 'lucide-react'
 import type { Tone } from './tone.ts'
 
@@ -122,7 +122,9 @@ export function TabPanel({ id, group, children }: { id: string; group: string; c
  */
 export function ScrollRegion({ label, children }: { label: string; children: ReactNode }) {
   const wrap = useRef<HTMLDivElement>(null)
-  useEffect(() => {
+  // A layout effect, not an effect: it runs before the browser paints, so the tab stop is already on a scrolling region the first time it is visible. With a plain effect a scan
+  // (axe scrollable-region-focusable) could land between the first paint and the effect on a loaded runner (seen on Imports & exports, 2026-12-18, again after the 12-16 fix).
+  useLayoutEffect(() => {
     const el = wrap.current
     if (!el) return
     // The tab stop is set on the element itself, in the same task as the measurement. It used to go through React state, and a scan (axe scrollable-region-focusable) that ran between the

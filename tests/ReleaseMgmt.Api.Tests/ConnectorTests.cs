@@ -301,7 +301,7 @@ public class ConnectorTests
         var readiness = await Json(await c.Rte.GetAsync("/api/v1/trains/t1/readiness"));
         Assert.True(readiness.GetProperty("ready").GetBoolean());                  // the readiness line does not list it either
         var advance = await Send(c.Rte, HttpMethod.Post, "/api/v1/trains/t1:advance", new { to = "Executing" }, c.V());
-        Assert.Equal(HttpStatusCode.OK, advance.StatusCode);
+        Assert.True(advance.StatusCode == HttpStatusCode.OK, $"advance to Executing answered {(int)advance.StatusCode}: {await advance.Content.ReadAsStringAsync()}");   // an intermittent 500 under load (2026-12-18): the body says what threw
         Assert.Equal("Executing", Scalar(c.F, "SELECT CurrentStatus FROM ReleaseTrains WHERE Id='t1'"));
 
         // now Executing with the change still Scheduled: a second warning, still no effect on the train

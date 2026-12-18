@@ -19,6 +19,7 @@ public sealed class ServiceNowWritebackWorker(ServiceNowWritebackService service
     protected override async Task ExecuteAsync(CancellationToken stop)
     {
         if (!ServiceNowWritebackConfig.HostEnabled(config)) { log.LogInformation("ServiceNow write-back is off for the host; the worker is not running"); return; }
+        if (JobQueue.DeliveryQueue.On(config, JobQueue.DeliveryQueue.ServiceNow)) return;   // REOS-201: the durable queue runs the pass (Jobs:Queue:ServiceNow)
         var failing = false;
         try
         {

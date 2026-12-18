@@ -45,6 +45,13 @@ public static class DeploymentControlRegistration
         services.AddSingleton<ExceptionService>();
         services.AddSingleton<AuditChainService>();
         services.AddHostedService<AuditChainWorker>();
+        // REOS-201: on the durable queue (default off: the loop runs and the schedules list nothing)
+        services.AddSingleton<AuditSealJobHandler>();
+        services.AddSingleton<ReleaseMgmt.Infrastructure.JobQueue.IJobHandler>(sp => sp.GetRequiredService<AuditSealJobHandler>());
+        services.AddSingleton<ReleaseMgmt.Infrastructure.JobQueue.IJobScheduleSource>(sp => sp.GetRequiredService<AuditSealJobHandler>());
+        services.AddSingleton<AuditVerifyJobHandler>();
+        services.AddSingleton<ReleaseMgmt.Infrastructure.JobQueue.IJobHandler>(sp => sp.GetRequiredService<AuditVerifyJobHandler>());
+        services.AddSingleton<ReleaseMgmt.Infrastructure.JobQueue.IJobScheduleSource>(sp => sp.GetRequiredService<AuditVerifyJobHandler>());
         services.AddSingleton<TelemetryMaintenancePass>();
         services.AddHostedService<TelemetryMaintenanceWorker>();
         // REOS-201: on the durable queue with Jobs:Queue:Telemetry (default off: the loop above runs and the schedules list nothing)

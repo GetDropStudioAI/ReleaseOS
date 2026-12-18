@@ -25,6 +25,8 @@ public sealed class ServiceHeartbeat(TimeProvider time, bool enabled, TimeSpan s
 
     public void Started() => Interlocked.Exchange(ref _startedTicks, time.GetUtcNow().UtcDateTime.Ticks);
     public void Beat() => Interlocked.Exchange(ref _lastTicks, time.GetUtcNow().UtcDateTime.Ticks);
+    /// <summary>A pass that finished at <paramref name="utc"/> (REOS-201: on the durable queue another host may have run it; <see cref="QueueLiveness"/> reads it from the Jobs table).</summary>
+    public void BeatAt(DateTime utc) => Interlocked.Exchange(ref _lastTicks, utc.Ticks);
     public void Exited() => _exited = true;
 
     public HeartbeatSnapshot Read()

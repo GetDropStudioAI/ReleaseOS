@@ -5,6 +5,7 @@ using Microsoft.Extensions.Logging;
 using ReleaseMgmt.Domain.Common;
 using ReleaseMgmt.Domain.Entities;
 using ReleaseMgmt.Domain.Services;
+using ReleaseMgmt.Infrastructure.JobQueue;
 using ReleaseMgmt.Infrastructure.Persistence;
 using ReleaseMgmt.Infrastructure.Services;
 
@@ -48,7 +49,8 @@ public sealed class NotificationScheduler : BackgroundService
 
     protected override async Task ExecuteAsync(CancellationToken stop)
     {
-        var every = TimeSpan.FromSeconds(Math.Max(1, int.TryParse(_config["Notifications:ScanSeconds"], out var secs) ? secs : 30));
+        if (OnQueue) return;   // REOS-201: the durable queue runs the scans (Jobs:Queue:Notifications)
+        var every = ScanInterval(_config);
         using var timer = new PeriodicTimer(every, _time);
         try
         {
@@ -57,6 +59,11 @@ public sealed class NotificationScheduler : BackgroundService
         }
         catch (OperationCanceledException) { /* shutting down */ }
     }
+
+    /// <summary>True with <c>Jobs:Queue:Notifications</c>: a queued <c>notifications.scan</c> job (<see cref="NotificationScanHandler"/>) runs each scan and the timer loop does not.</summary>
+    public bool OnQueue => SchedulerQueueKeys.On(_config, SchedulerQueueKeys.Notifications);
+
+    public static TimeSpan ScanInterval(IConfiguration config) => TimeSpan.FromSeconds(Math.Max(1, int.TryParse(config["Notifications:ScanSeconds"], out var secs) ? secs : 30));
 
     /// <summary>One pass over every rule in every workspace, each inside its workspace (REOS-105). Returns how many new in-app notifications it wrote.</summary>
     public async Task<int> ScanAsync(CancellationToken ct = default)
@@ -280,4 +287,17 @@ public sealed class NotificationScheduler : BackgroundService
 
     private static async Task<HashSet<string>> RoleRecipientsAsync(ReleaseDbContext db, string role, CancellationToken ct) =>
         (await Services.Memberships.ActiveWithRole(db, role).Select(u => u.Id).ToListAsync(ct)).ToHashSet();   // in the workspace being scanned (REOS-105)
+}
+
+/// <summary>
+/// REOS-201, the reminder and escalation scan on the durable queue (<c>Jobs:Queue:Notifications</c>, default off): one <c>notifications.scan</c> job per <c>Notifications:ScanSeconds</c> slot (30), default tenant (host-wide: the scan
+/// visits every workspace itself), ceiling one, so two hosts never scan at the same time. A notice is identified by (recipient, kind, entity, level) and the Notifications row is the record that it was sent, so a repeated scan
+/// (at-least-once) writes nothing twice. A rule that fails raises its own alert and the other rules still run, as in the loop; a scan that fails as a whole (the store, the workspace list) is thrown to the queue: retried with
+/// backoff and, out of attempts, a dead-letter alert (rule 8). The loop waited one interval before its first scan; a new schedule's first slot is due at once, which only brings forward a scan that is idempotent.
+/// </summary>
+public sealed class NotificationScanHandler(NotificationScheduler scheduler, IConfiguration config) : IJobHandler, IJobScheduleSource
+{
+    public string Type => SchedulerQueueKeys.NotificationScanType;
+    public async Task RunAsync(JobContext job, CancellationToken ct) => await scheduler.ScanAsync(ct);
+    public IEnumerable<ScheduleSpec> Schedules() => scheduler.OnQueue ? [new(TenantIds.Default, Type, Type, NotificationScheduler.ScanInterval(config))] : [];
 }

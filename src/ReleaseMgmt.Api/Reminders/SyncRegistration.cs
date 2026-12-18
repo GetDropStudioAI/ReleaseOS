@@ -65,12 +65,20 @@ public static class SyncRegistration
             sp.GetRequiredService<IHostEnvironment>(), sp.GetRequiredService<IConfiguration>(), sp.GetRequiredService<JiraOAuth>(), sp.GetRequiredService<OutboundAddressPolicy>().IsBlocked));
         services.AddSingleton<JiraWritebackService>();
         services.AddHostedService<JiraWritebackWorker>();
+        // REOS-201: on the durable queue with Jobs:Queue:Jira / Jobs:Queue:ServiceNow (default off: the loops run and the schedules list nothing)
+        services.AddSingleton<ReleaseMgmt.Infrastructure.Sync.WritebackPass>();
+        services.AddSingleton<ReleaseMgmt.Infrastructure.Sync.JiraWritebackJobHandler>();
+        services.AddSingleton<ReleaseMgmt.Infrastructure.JobQueue.IJobHandler>(sp => sp.GetRequiredService<ReleaseMgmt.Infrastructure.Sync.JiraWritebackJobHandler>());
+        services.AddSingleton<ReleaseMgmt.Infrastructure.JobQueue.IJobScheduleSource>(sp => sp.GetRequiredService<ReleaseMgmt.Infrastructure.Sync.JiraWritebackJobHandler>());
         services.AddSingleton<JiraInboundSync>();
         // REOS-169 (D61, D64): ServiceNow write-back (opt-in, approval by default, an explicit change model), its OAuth client-credentials writer, the worker, and the CAB approval read back as a gate input.
         services.AddSingleton<IServiceNowWriterFactory>(sp => new ServiceNowWriterFactory(sp.GetRequiredService<IHttpClientFactory>(), sp.GetRequiredService<ICredentialStore>(), options, sp.GetRequiredService<TimeProvider>(),
             sp.GetRequiredService<IHostEnvironment>(), sp.GetRequiredService<IConfiguration>(), sp.GetRequiredService<OutboundAddressPolicy>().IsBlocked));
         services.AddSingleton<ServiceNowWritebackService>();
         services.AddHostedService<ServiceNowWritebackWorker>();
+        services.AddSingleton<ReleaseMgmt.Infrastructure.Sync.ServiceNowWritebackJobHandler>();
+        services.AddSingleton<ReleaseMgmt.Infrastructure.JobQueue.IJobHandler>(sp => sp.GetRequiredService<ReleaseMgmt.Infrastructure.Sync.ServiceNowWritebackJobHandler>());
+        services.AddSingleton<ReleaseMgmt.Infrastructure.JobQueue.IJobScheduleSource>(sp => sp.GetRequiredService<ReleaseMgmt.Infrastructure.Sync.ServiceNowWritebackJobHandler>());
         // REOS-172 (D61): Microsoft 365 write-back (Outlook calendar events and Teams posts), opt-in with approval by default, delegated Entra permissions, secrets in the per-tenant store. The pass runs in the
         // in-process worker, or on the durable queue with Jobs:Queue:Microsoft365 (the worker then does not start).
         services.AddSingleton<Microsoft365OAuth>();
@@ -105,6 +113,13 @@ public static class SyncRegistration
         services.AddHostedService(sp => sp.GetRequiredService<SyncPollerService>());
         services.AddSingleton<SyncWatchdogService>();
         services.AddHostedService(sp => sp.GetRequiredService<SyncWatchdogService>());
+        // REOS-201 (group A): the poller and the watchdog on the durable queue with Jobs:Queue:SyncPoller / Jobs:Queue:SyncWatchdog (off by default; the loops then do not run)
+        services.AddSingleton<SyncPollJobHandler>();
+        services.AddSingleton<ReleaseMgmt.Infrastructure.JobQueue.IJobHandler>(sp => sp.GetRequiredService<SyncPollJobHandler>());
+        services.AddSingleton<ReleaseMgmt.Infrastructure.JobQueue.IJobScheduleSource>(sp => sp.GetRequiredService<SyncPollJobHandler>());
+        services.AddSingleton<SyncWatchdogJobHandler>();
+        services.AddSingleton<ReleaseMgmt.Infrastructure.JobQueue.IJobHandler>(sp => sp.GetRequiredService<SyncWatchdogJobHandler>());
+        services.AddSingleton<ReleaseMgmt.Infrastructure.JobQueue.IJobScheduleSource>(sp => sp.GetRequiredService<SyncWatchdogJobHandler>());
         services.AddSingleton(sp => new ConnectorService(sp.GetRequiredService<Microsoft.EntityFrameworkCore.IDbContextFactory<ReleaseMgmt.Infrastructure.Persistence.ReleaseDbContext>>(),
             sp.GetRequiredService<TimeProvider>(), sp.GetRequiredService<ICredentialStore>(), sp.GetRequiredService<IConnectorFactory>(), sp.GetRequiredService<SyncAlertWriter>(),
             options, sp.GetRequiredService<IHostEnvironment>(), sp.GetRequiredService<OutboundAddressPolicy>().IsBlocked, sp.GetService<ReleaseMgmt.Domain.Services.IRealtimePublisher>()));

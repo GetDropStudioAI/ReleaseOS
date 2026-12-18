@@ -9,11 +9,12 @@ namespace ReleaseMgmt.Api.Webhooks;
 /// REOS-166: once an hour, prunes the inbound delivery record (handled deliveries older than <c>Webhooks:In:RetentionDays</c>, dead letters older than <c>Webhooks:In:DeadLetterRetentionDays</c>) in every workspace.
 /// A failed pass is logged and raised as a host-wide <c>Webhook/RetentionFailed</c> alert keyed "inbound-retention", then retried: never silent (rule 8); a clean pass resolves it. <c>Webhooks:In:Worker:Enabled</c> false stops it.
 /// </summary>
-public sealed class InboundWebhookWorker(InboundWebhookService service, IDbContextFactory<ReleaseDbContext> dbf, SyncAlertWriter alerts, InboundWebhookOptions options, ILogger<InboundWebhookWorker> log) : BackgroundService
+public sealed class InboundWebhookWorker(InboundWebhookService service, IDbContextFactory<ReleaseDbContext> dbf, SyncAlertWriter alerts, InboundWebhookOptions options, ILogger<InboundWebhookWorker> log, IConfiguration? config = null) : BackgroundService
 {
     protected override async Task ExecuteAsync(CancellationToken stop)
     {
         if (!options.WorkerEnabled) return;
+        if (config is not null && ReleaseMgmt.Infrastructure.JobQueue.DeliveryQueue.On(config, ReleaseMgmt.Infrastructure.JobQueue.DeliveryQueue.WebhooksIn)) return;   // REOS-201: the durable queue prunes (Jobs:Queue:WebhooksIn)
         var failing = false;
         try
         {

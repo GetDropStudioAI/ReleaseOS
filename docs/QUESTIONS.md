@@ -2528,13 +2528,24 @@ Built to: a payload with `workspaceId` (exports) files the alert in that workspa
 Built to: dead letters, lease reclaims, requeues, discards and pruning write an audit row in the same transaction (rule 3); **enqueue, claim, retry and done do not** (a schedule enqueues every poll; they would bury the audit chain). Those transitions are the job row's own history (`Version`, `AttemptCount`, `StartedAt`, `FinishedAt`, `LastError`). Say if enqueue should be audited for jobs queued by a person.
 
 ### Q-201i: fairness is "served longest ago", not weighted
-Built to: the tenant with the oldest `StartedAt` among those with eligible work goes next (never-served first), under per-tenant and per-type ceilings. No per-tenant weights or rate limits yet. **Per-installation integration quotas** (a Jira/GitHub/ServiceNow installation's own rate limit shared across tenants' jobs) are not built: a handler that is rate-limited says so with `JobRetryException(retryAfter)`, which lengthens that job's backoff, but nothing yet slows the installation's other jobs.
+Built to: the tenant with the oldest `StartedAt` among those with eligible work goes next (never-served first), under per-tenant and per-type ceilings. No per-tenant weights or rate limits yet. **Per-installation integration quotas** are now built (REOS-201 finish D, see Q-201n). Before that a handler that is rate-limited says so with `JobRetryException(retryAfter)`, which lengthens that job's backoff, but nothing yet slows the installation's other jobs.
 
 ### Q-201j: the claim is a write transaction (SQLite) and the Postgres claim is not written
 Built to: a claim is one `BEGIN IMMEDIATE` transaction (EF's SQLite default), so two hosts cannot take one row; an idle poll does a read first and takes no write lock. The Postgres edition needs `FOR UPDATE SKIP LOCKED`; the schema and its rules are generated and proven (oracle, parity), the claim query is not ported (the app does not run on Postgres yet, Q-199f).
 
 ### Q-201k: the load test is a bound, not a benchmark
-Built: a 200-job flood from one tenant against one job from another with the one-turn bound asserted (`JobQueueTests`). Not built: the multi-process, thousands-of-jobs load run (`docs/LOAD_TEST.md`'s harness) and a measured claim rate; the claim reads up to `Jobs:ClaimWindow` (500) due rows per call, so a queue far deeper than that with one tenant ahead of everyone could starve a tenant whose jobs are beyond the window (the window is ordered oldest first). A per-tenant claim query would remove that; say if the depth is expected.
+Built: a 200-job flood from one tenant against one job from another with the one-turn bound asserted (`JobQueueTests`). **Update (finish D):** the starvation this entry feared was real (a tenant at its ceiling filled the window and hid everybody else's work) and is fixed: the claim looks per tenant and applies the ceilings in the query; the bound and a measurement are in `docs/JOB_QUEUE.md`. The multi-process run is in `docs/LOAD_TEST.md` section 7.
+
+### Q-201n: per-installation quotas, built to the schema-free design (REOS-201 finish D, 2026-12-16)
+Built to ..., say if wrong:
+- **Mechanism.** `IJobInstallationKey` (per handler type: `string? KeyFor(tenantId, payload)`), resolved from DI. The claim counts Running jobs per key across all tenants and hosts (from the running rows' payloads, read in the same claim transaction) and skips a job whose key is at the ceiling; no schema change, no new column.
+- **Config key `Jobs:InstallationMax`, provisional default 2** (1 to 64; a bad value stops the start naming it). 2 is a guess at a safe parallelism for a shared SaaS rate limit; it is global, not per provider or per installation. Say if it should be per type (`Jobs:InstallationMax:<type>`) or stored with the installation.
+- **No handler registers a key yet.** Existing Jira, GitHub and ServiceNow jobs have empty payloads (one host-wide pass over all installations), so nothing changes in behaviour today; the first per-installation job type registers its key.
+- **A held-back job is simply not claimed** (it stays Queued/Retrying and is looked at again at the next poll); it does not consume an attempt or lengthen its backoff, and it never blocks another job of the same tenant, which is still tried.
+- **A malformed payload or a key that throws on parse** (JSON errors only) means "no installation": the job runs unrestricted rather than stuck. A key function that throws anything else fails the claim loudly (rule 8).
+- **Fairness interaction.** The tenant order is unchanged (served longest ago first); a tenant whose only due jobs are all held back by installation ceilings is passed over for that claim, not charged a turn.
+- **Claim cost.** Per-tenant look: one distinct-tenant query, one "last served" query per tenant with work, one bounded read per tenant until a job is found. With many tenants all held back, a claim reads up to `ClaimWindow` rows for each; fine at today's tenant counts, say if the tenant count is expected in the hundreds.
+- **Not done:** the Postgres claim (REOS-198); a handler that registers a key.
 
 ### Q-201l: single-process mode
 Built to: the same code, `Jobs:Worker:Enabled` on, one host: nothing else to run (SQLite, no broker). That is the "single-process mode for local and self-hosted use".
@@ -2545,7 +2556,7 @@ Built to: the same code, `Jobs:Worker:Enabled` on, one host: nothing else to run
 ### Not done (REOS-201)
 - **Services not yet on the queue** (each keeps its in-process loop, unchanged): the sync poller and watchdog (`SyncPollerService`, `SyncWatchdogService`), the notification scheduler (`NotificationScheduler`), the executive digest and scheduled report schedulers (`ExecDigestWorker`, `ScheduledReportWorker`), outbound webhook delivery (`WebhookDeliveryWorker`) and inbound (`InboundWebhookWorker`), the Jira and ServiceNow write-back workers, the backup (`BackupService`), the audit-chain sealer (`AuditChainWorker`), telemetry maintenance (`TelemetryMaintenanceWorker`), the session state janitor, and GitHub event sync (inside the poller). The three per-process ones (`ServerTimeBroadcaster`, `HubSessionMonitor`, `SessionStateJanitor`) are about this process's own SignalR connections and should stay in-process. Each needs its loop body extracted and its own once-only claim replaced or kept as a second line (`docs/JOB_QUEUE.md`, "Adding a service").
 - **The SignalR backplane and tenant-scoped groups** (the story's scope): not built. With more than one host a push reaches only the clients of the host that made it. Needs a shared channel (Redis or the Postgres edition's `LISTEN/NOTIFY`).
-- **Per-installation quotas** (Q-201i), the **Postgres claim** (Q-201j) and the **large load test** (Q-201k).
+- The **Postgres claim** (Q-201j, REOS-198). Per-installation quotas (Q-201i, Q-201n) and the fairness load test (Q-201k) were finished in REOS-201 finish D.
 - **Running a second real host against one SQLite file** is covered in tests by two service instances over one database, not by two OS processes.
 
 ## Q-s12-ci: Sprint 12 CI notes (2026-12-04)

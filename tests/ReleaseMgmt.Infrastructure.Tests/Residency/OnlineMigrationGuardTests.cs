@@ -5,11 +5,10 @@ using ReleaseMgmt.Infrastructure.Persistence;
 namespace ReleaseMgmt.Infrastructure.Tests.Residency;
 
 /// <summary>
-/// REOS-204, docs/BLUE_GREEN.md. An expand step re-chains the two EF migration ids in __EFMigrationsHistory, so the OLD build no longer recognises them.
-/// <see cref="UpgradeGuard"/> refuses to start on such a database (and words it as "created by an older build", which is the wrong way round here). Tasks that
-/// are already running are not affected, but any old-colour task that has to restart after the expand step (a crash, a health-check replacement, a rollback
-/// that needs a fresh task) cannot come up. This pins that fact so the procedure's rule "keep the old colour's tasks running until the contract step, and roll
-/// back by switching the listener only" cannot be forgotten, and so a future fix (a guard that tolerates NEWER migrations) shows up as a deliberate test change.
+/// REOS-204 F2, docs/BLUE_GREEN.md. An expand step re-chains the two EF migration ids in __EFMigrationsHistory, so the OLD build no longer recognises them. Before this
+/// fix <see cref="UpgradeGuard"/> refused to start on such a database ("created by an older build", the wrong way round), so an old-colour task that had to restart after
+/// the expand step (a crash, a replaced task, a rollback that needs a fresh task) could not come up. Now a database that is AHEAD of the build (every unknown migration sorts
+/// after the newest known one) starts without migrating, and a database an OLDER build created is still refused.
 /// </summary>
 public sealed class OnlineMigrationGuardTests : IDisposable
 {
@@ -20,14 +19,14 @@ public sealed class OnlineMigrationGuardTests : IDisposable
         .UseSqlite($"Data Source={path};Pooling=False").AddInterceptors(new SqliteConnectionInterceptor()).Options);
 
     [Fact]
-    public async Task A_build_refuses_to_start_on_a_database_an_expand_step_from_a_newer_build_has_advanced()
+    public async Task A_build_starts_without_migrating_on_a_database_a_newer_builds_expand_step_has_advanced()
     {
         var path = Path.Combine(_dir, "releasemgmt.db");
         await using (var db = Open(path))
         {
-            await UpgradeGuard.EnsureNoManualUpgradePendingAsync(db);   // a fresh database: nothing foreign
+            Assert.Equal(UpgradeState.Current, await UpgradeGuard.EnsureNoManualUpgradePendingAsync(db));   // a fresh database: nothing foreign
             await db.Database.MigrateAsync();
-            await UpgradeGuard.EnsureNoManualUpgradePendingAsync(db);   // migrated by this build: still fine
+            Assert.Equal(UpgradeState.Current, await UpgradeGuard.EnsureNoManualUpgradePendingAsync(db));   // migrated by this build: still fine
         }
         using (var c = new SqliteConnection($"Data Source={path};Pooling=False"))
         {
@@ -37,7 +36,26 @@ public sealed class OnlineMigrationGuardTests : IDisposable
             cmd.ExecuteNonQuery();
         }
         await using var after = Open(path);
-        var e = await Assert.ThrowsAsync<InvalidOperationException>(() => UpgradeGuard.EnsureNoManualUpgradePendingAsync(after));
-        Assert.Contains("29990101000000_Schema", e.Message);
+        Assert.Equal(UpgradeState.AheadOfThisBuild, await UpgradeGuard.EnsureNoManualUpgradePendingAsync(after));
+    }
+
+    [Theory]
+    [InlineData("A,B", "A,B", UpgradeState.Current)]                       // up to date
+    [InlineData("A,B", "A", UpgradeState.Current)]                         // something pending: the normal migration applies it
+    [InlineData("A,B", "C,D", UpgradeState.AheadOfThisBuild)]              // an expand step replaced both ids with newer ones
+    [InlineData("A,B", "A,B,C", UpgradeState.AheadOfThisBuild)]            // a newer migration appended
+    [InlineData("C,D", "A,B", null)]                                       // created by an OLDER build: its script is due
+    [InlineData("A,C", "A,B", null)]                                       // an unknown id older than the newest known one: not a newer build's
+    [InlineData("A,C", "B,D", null)]                                       // interleaved: refused rather than guessed
+    public void Classify_decides_by_where_the_unknown_migrations_sort(string known, string applied, UpgradeState? expected)
+    {
+        var k = known.Split(','); var a = applied.Split(',');
+        if (expected is null)
+        {
+            var e = Assert.Throws<InvalidOperationException>(() => UpgradeGuard.Classify(k, a));
+            Assert.Contains("older build", e.Message);
+            Assert.Contains("db/upgrades/", e.Message);
+        }
+        else Assert.Equal(expected, UpgradeGuard.Classify(k, a));
     }
 }

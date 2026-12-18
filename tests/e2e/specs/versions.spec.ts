@@ -216,6 +216,7 @@ test('a Viewer reads the chain and cannot change it', async ({ page }) => {
   const ids = await makeChain(page, name)
   await page.getByRole('button', { name: /account and appearance/ }).click()
   await page.getByRole('button', { name: 'Sign out', exact: true }).click()
+  await expect(page.locator('input[type=email]')).toBeVisible({ timeout: 30000 })   // the sign-out has finished before the next sign-in navigates
   await signIn(page, 'ver-viewer@example.com', 'Viewer')
   await openDependencies(page, ids.b2)
   await expect(chain(page, name).first().locator('li')).toHaveCount(3)

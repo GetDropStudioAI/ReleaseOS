@@ -56,6 +56,22 @@ if (args is ["residency-audit"])
     return findings.Count == 0 ? 0 : 1;
 }
 
+// CLI verb: `ReleaseMgmt.Api migrate --expand-only [--upgrades <dir>]` (REOS-204, docs/BLUE_GREEN.md) applies the db/upgrades scripts that bring the database to THIS build's
+// schema, in order, each in its own transaction with its guard, and only scripts that are additive (the old colour keeps running against them). It refuses a table rebuild
+// or a drop. The database is Db:Path (Db__Path). Exit 0 = done or nothing to do, 1 = a step failed (the database is as before that step), 2 = refused.
+if (args is ["migrate", ..])
+{
+    var cfg = new ConfigurationBuilder().AddJsonFile("appsettings.json", optional: true).AddEnvironmentVariables().Build();   // the two flags are read by hand: a bare --expand-only must not swallow the next argument
+    if (!args.Contains("--expand-only"))
+    {
+        Console.Error.WriteLine("migrate runs only with --expand-only: a contract step (a table rebuild or a drop) is never run by this verb; see docs/BLUE_GREEN.md.");
+        return 2;
+    }
+    var dbFile = cfg["Db:Path"] ?? Path.Combine("data", "releasemgmt.db");
+    var upgradesDir = (Array.IndexOf(args, "--upgrades") is var ui and >= 0 && ui + 1 < args.Length ? args[ui + 1] : null) ?? cfg["Migrate:UpgradesDirectory"] ?? Path.Combine(AppContext.BaseDirectory, "db", "upgrades");
+    return ReleaseMgmt.Infrastructure.Persistence.ExpandOnlyMigrator.Run(dbFile, upgradesDir, Console.Out, Console.Error);
+}
+
 var builder = WebApplication.CreateBuilder(args);
 // REOS-70: preserveStaticLogger gives each host its own logger (disposed with the host) and leaves the static Log.Logger alone, so hosts in one process
 // (the in-process test servers) never write to each other's file. One production host behaves as before: same configuration, enrichers and file sink.
@@ -89,7 +105,9 @@ builder.Services.AddHostedService<ReleaseMgmt.Api.Observability.ObservabilityWor
 builder.Services.AddSignalR();
 builder.Services.AddSingleton<Microsoft.AspNetCore.SignalR.IUserIdProvider, ReleaseMgmt.Api.Realtime.UidUserIdProvider>();
 builder.Services.AddSingleton<IRealtimePublisher, ReleaseMgmt.Api.Realtime.SignalRPublisher>();   // services take it as an optional ctor argument
-builder.Services.AddSingleton<ReleaseMgmt.Api.Realtime.IRealtimeBackplane>(ReleaseMgmt.Api.Realtime.InProcessRealtimeBackplane.From(builder.Configuration));   // REOS-201: the backplane seam (Realtime:Backplane, only InProcess is built; a bad value stops the start)
+builder.Services.AddSingleton<ReleaseMgmt.Api.Realtime.IRealtimeBackplane>(sp => ReleaseMgmt.Api.Realtime.RealtimeBackplanes.From(builder.Configuration, sp.GetRequiredService<ILoggerFactory>(), sp.GetRequiredService<IAlertSink>()));   // REOS-201: Realtime:Backplane = InProcess (default) | Redis; a bad value or an unreachable Redis stops the start (the relay below resolves it)
+builder.Services.AddSingleton<ReleaseMgmt.Api.Realtime.RealtimeFanout>();
+builder.Services.AddHostedService<ReleaseMgmt.Api.Realtime.RealtimeBackplaneRelay>();
 builder.Services.AddHostedService<ReleaseMgmt.Api.Realtime.ServerTimeBroadcaster>();
 builder.Services.AddSingleton<ReleaseMgmt.Api.Realtime.HubConnections>();   // REOS-63: live connections by user and session
 builder.Services.AddHostedService<ReleaseMgmt.Api.Realtime.HubSessionMonitor>();   // REOS-63: Realtime:SessionRecheckSeconds (default 30)
@@ -191,6 +209,7 @@ builder.Services.AddSingleton<AdvisoryService>(); builder.Services.AddSingleton<
 builder.Services.AddSingleton<OverviewService>();   // REOS-108 overview (B2)
 builder.Services.AddPdfExports(config, builder.Environment.IsDevelopment());   // REOS-50: PDF export jobs + worker (QuestPDF)
 ReleaseMgmt.Api.Jobs.JobQueueRegistration.AddJobQueue(builder.Services, config);
+ReleaseMgmt.Api.Jobs.LoadProbeRegistration.AddJobLoadProbe(builder.Services, config);   // REOS-201 finish C: the load run's observable job type, only when Jobs:LoadProbe:LogPath is set (docs/LOAD_TEST.md section 7)
 ReleaseMgmt.Api.GitHubProtection.GitHubProtectionRegistration.AddGitHubProtection(builder.Services, config);   // REOS-171: the deployment protection rule (behind the deployment-gate module)
 ReleaseMgmt.Api.Slack.SlackRegistration.AddSlackApp(builder.Services, config);   // REOS-173: Slack app (off until Slack:Enabled and a workspace connects and enables it)   // REOS-201: the durable job queue; the email sender and export renderer move onto it with Jobs:Queue:Email / Jobs:Queue:Exports (off by default)
 ReleaseMgmt.Api.Billing.BillingRegistration.AddBilling(builder.Services, config);   // REOS-203 (D57): plans, entitlements and billing: Billing:* (off by default), the sandbox provider, the plan limits, the maintenance worker
@@ -201,6 +220,10 @@ builder.Services.AddProblemDetails();
 builder.Services.AddSingleton(new BackupOptions(connectionString, config["Backup:Directory"] ?? "data/backups", BackupOptions.DefaultInterval, dbSettings.Provider));
 builder.Services.AddSingleton<BackupService>();
 builder.Services.AddHostedService(sp => sp.GetRequiredService<BackupService>());
+// REOS-201: backups on the durable queue with Jobs:Queue:Backup (default off: the loop above runs and the schedule lists nothing)
+builder.Services.AddSingleton<ReleaseMgmt.Infrastructure.Backup.BackupJobHandler>();
+builder.Services.AddSingleton<ReleaseMgmt.Infrastructure.JobQueue.IJobHandler>(sp => sp.GetRequiredService<ReleaseMgmt.Infrastructure.Backup.BackupJobHandler>());
+builder.Services.AddSingleton<ReleaseMgmt.Infrastructure.JobQueue.IJobScheduleSource>(sp => sp.GetRequiredService<ReleaseMgmt.Infrastructure.Backup.BackupJobHandler>());
 builder.Services.AddNotificationScheduling(config);   // REOS-37: reminders, escalation, inbox, My work, team webhooks
 builder.Services.AddCommDispatch(config);   // REOS-45: comm dispatch service, webhook sender, fail-closed default renderer
 builder.Services.AddSingleton<ReleaseMgmt.Infrastructure.Comms.ICommDispatchRenderer, ReleaseMgmt.Api.Comms.CommHydrationAdapter>();   // dispatch renders through the REOS-44 hydrator (wins over the fail-closed default)
@@ -265,8 +288,11 @@ await using (var scope = app.Services.CreateAsyncScope())
         await PgSchemaMigrator.ApplyAsync(connectionString, PgSchemaMigrator.LoadSchema(config), app.Logger);   // REOS-198: the generated Postgres schema, once, under an advisory lock (the SQLite migrations are SQLite DDL)
     else
     {
-        await UpgradeGuard.EnsureNoManualUpgradePendingAsync(db);   // Q-SEC-B8m: an older database needs its db/upgrades script first
-        await db.Database.MigrateAsync();
+        var upgradeState = await UpgradeGuard.EnsureNoManualUpgradePendingAsync(db);   // Q-SEC-B8m: an older database needs its db/upgrades script first
+        if (upgradeState == UpgradeState.AheadOfThisBuild)
+            app.Logger.LogWarning("The database is ahead of this build: a newer build's expand step has run (docs/BLUE_GREEN.md). Starting without migrating. This is expected for the old colour during a blue/green deploy, and only until it is replaced.");
+        else
+            await db.Database.MigrateAsync();
         // REOS-73 (Q-053e): webhook addresses stored before the change are encrypted now; idempotent, and before anything reads WebhookDestinations.
         // (Postgres starts from an empty schema built after that change, so there is nothing legacy to upgrade there.)
         await ReleaseMgmt.Infrastructure.Comms.WebhookUrlProtectionUpgrade.RunAsync(connectionString, scope.ServiceProvider.GetRequiredService<ReleaseMgmt.Infrastructure.Comms.IWebhookUrlVault>(),

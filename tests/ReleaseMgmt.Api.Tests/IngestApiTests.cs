@@ -398,6 +398,7 @@ public class IngestApiTests
         // Generous bounds for a shared CI runner; the 50/s figure is the sustained rate above, and docs/LOAD_TEST.md has the long run.
         Assert.True(during < Math.Max(baseline * 6, 750), $"GET /trains p95 went from {baseline:F0} ms to {during:F0} ms while 50 events/s were ingested");
         var sorted = ingestTimes.Order().ToArray();
-        Assert.True(sorted[(int)Math.Ceiling(sorted.Length * 0.95) - 1] < 1000, "ingest p95 over a second");
+        var ingestP95 = sorted[(int)Math.Ceiling(sorted.Length * 0.95) - 1];
+        Assert.True(ingestP95 < 1000, $"ingest p95 over a second: {ingestP95:F0} ms over {sorted.Length} events (median {sorted[sorted.Length / 2]:F0} ms, max {sorted[^1]:F0} ms); GET /trains p95 {during:F0} ms against a baseline of {baseline:F0} ms");
     }
 }

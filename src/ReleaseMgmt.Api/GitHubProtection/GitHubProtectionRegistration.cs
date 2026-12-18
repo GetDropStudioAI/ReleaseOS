@@ -21,6 +21,10 @@ public static class GitHubProtectionRegistration
         services.AddSingleton<GitHubProtectionReceiver>();
         services.AddSingleton<GitHubProtectionPass>();
         services.AddHostedService<GitHubProtectionWorker>();
+        // REOS-201: on the durable queue (default off: the loop runs and the schedules list nothing)
+        services.AddSingleton<ReleaseMgmt.Infrastructure.GitHub.Protection.GitHubProtectionJobHandler>();
+        services.AddSingleton<ReleaseMgmt.Infrastructure.JobQueue.IJobHandler>(sp => sp.GetRequiredService<ReleaseMgmt.Infrastructure.GitHub.Protection.GitHubProtectionJobHandler>());
+        services.AddSingleton<ReleaseMgmt.Infrastructure.JobQueue.IJobScheduleSource>(sp => sp.GetRequiredService<ReleaseMgmt.Infrastructure.GitHub.Protection.GitHubProtectionJobHandler>());
         return services;
     }
 }

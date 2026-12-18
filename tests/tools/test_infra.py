@@ -76,6 +76,36 @@ class InfraAudit(unittest.TestCase):
         self.assertIn("no-cross-region", self.rules(self.mutated("modules/region/main.tf", "", 'resource "aws_db_snapshot_copy" "x" {\n  source_db_snapshot_identifier = "a"\n}\n'.replace("\\n", "\n"), append=True)))
 
     # ------------------------------------------------------------------------------------------------------------------------ support paths
+    def test_a_load_balancer_without_access_logs_in_the_regions_own_bucket_is_found(self):
+        main = "modules/region/main.tf"
+        f = self.mutated(main, "    enabled = true\n  }\n  tags       = local.tags", "    enabled = false\n  }\n  tags       = local.tags")
+        self.assertIn("access-logs", self.rules(f))
+        f = self.mutated(main, "logdelivery.elasticloadbalancing.amazonaws.com", "someone.else.example.com")
+        self.assertIn("access-logs", self.rules(f))
+        f = self.mutated(main, 'bucket = aws_s3_bucket.alb_logs.id\n  rule {\n    id     = "expire-alb-logs"', 'bucket = aws_s3_bucket.this["static"].id\n  rule {\n    id     = "expire-alb-logs"')
+        self.assertIn("retention", self.rules(f))
+        f = self.mutated(main, "aws_s3_bucket_server_side_encryption_configuration\" \"this\" {\n  for_each = local.buckets\n  bucket   = aws_s3_bucket.this[each.key].id\n  rule {\n    apply_server_side_encryption_by_default {\n      sse_algorithm     = \"aws:kms\"", "aws_s3_bucket_server_side_encryption_configuration\" \"this\" {\n  for_each = local.buckets\n  bucket   = aws_s3_bucket.this[each.key].id\n  rule {\n    apply_server_side_encryption_by_default {\n      sse_algorithm     = \"AES256\"")
+        self.assertIn("bucket", self.rules(f), "AES256 is allowed for the alb_logs bucket only")
+
+    @unittest.skipUnless(infra_audit.terraform_binary(), "no terraform/tofu binary on this machine: install one to run the real validate")
+    def test_terraform_validate_and_fmt_pass_on_both_environments(self):
+        findings, note = infra_audit.terraform_validate(ROOT / "infra")
+        if note:
+            self.skipTest(note)   # the plugin registry is unreachable: reported as a skip, never as a pass
+        self.assertEqual([], [str(x) for x in findings])
+
+    @unittest.skipUnless(infra_audit.terraform_binary(), "no terraform/tofu binary on this machine")
+    def test_terraform_validate_finds_a_type_error_the_lint_cannot(self):
+        with tempfile.TemporaryDirectory() as d:
+            copy = Path(d) / "infra"
+            shutil.copytree(ROOT / "infra", copy)
+            f = copy / "modules/region/main.tf"
+            f.write_text(f.read_text() + '\nresource "aws_sqs_queue" "bad" {\n  nonexistent_argument = 1\n}\n', encoding="utf-8")   # lints clean, fails the provider schema
+            findings, note = infra_audit.terraform_validate(copy)
+            if note:
+                self.skipTest(note)
+            self.assertIn("terraform-validate", {x.rule for x in findings})
+
     def test_a_second_way_in_for_support_is_found(self):
         ssh = 'resource "aws_security_group" "ops" {\n  ingress {\n    from_port   = 22\n    to_port     = 22\n    protocol    = "tcp"\n    cidr_blocks = ["0.0.0.0/0"]\n  }\n}\n'
         self.assertIn("support-path", self.rules(self.mutated("modules/region/main.tf", "", ssh.replace("\\n", "\n"), append=True)))
@@ -160,6 +190,10 @@ class UpgradeScripts(unittest.TestCase):
     def test_the_checked_in_scripts_are_clean_and_the_online_ones_were_judged(self):
         self.assertEqual([], [str(f) for f in self.findings])
         self.assertGreaterEqual(len(self.notes), 8, "scripts 028 and later must each have been applied and compared")
+
+    def test_the_expand_only_verb_and_the_audit_draw_the_online_line_in_the_same_place(self):
+        src = (ROOT / "src/ReleaseMgmt.Infrastructure/Persistence/ExpandOnlyMigrator.cs").read_text(encoding="utf-8")
+        self.assertIn(f"ExpandOnlyFrom = {upgrade_audit.ONLINE_FROM};", src)
 
     def test_a_table_rebuild_in_a_new_script_is_found(self):
         def edit(u: Path):

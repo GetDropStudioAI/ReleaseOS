@@ -5,6 +5,7 @@ using System.Text.Json;
 using ReleaseMgmt.Api.Endpoints;
 using ReleaseMgmt.Api.Sync;
 using ReleaseMgmt.Domain.Services;
+using ReleaseMgmt.Infrastructure.Provisioning;
 using ReleaseMgmt.Infrastructure.Services;
 using ReleaseMgmt.Infrastructure.Sync;
 
@@ -152,6 +153,7 @@ public static class FieldLimits
         [typeof(MilestoneEndpoints.AddDependencyBody)] = new() { ["DependsOnMilestoneId"] = Id },   // REOS-216
         // REOS-83: add a user ahead of first sign-in (email as Users.Email, import limit)
         [typeof(WorkspaceAdminEndpoints.NewWorkspace)] = new() { ["Name"] = WorkspaceService.MaxNameLength, ["Slug"] = WorkspaceMembersService.MaxSlugLength, ["Region"] = WorkspaceService.MaxRegionLength },   // REOS-106
+        [typeof(ProvisionTenantRequest)] = new() { ["Name"] = TenantProvisioningService.MaxNameLength, ["Slug"] = TenantProvisioningService.MaxSlugLength, ["Region"] = 8, ["AdminEmail"] = UserCreationService.MaxEmailLength, ["AdminName"] = TenantProvisioningService.MaxNameLength },   // REOS-221: tenant provisioning
         [typeof(WorkspaceAdminEndpoints.NewMember)] = new() { ["Email"] = UserCreationService.MaxEmailLength, ["DisplayName"] = UserCreationService.MaxNameLength, ["Role"] = Code },
         [typeof(WorkspaceAdminEndpoints.RoleBody)] = new() { ["Role"] = Code },
         [typeof(UserCreationEndpoints.NewUser)] = new() { ["Email"] = UserCreationService.MaxEmailLength, ["DisplayName"] = UserCreationService.MaxNameLength, ["Role"] = Code, ["Handle"] = Handle },

@@ -9,7 +9,7 @@ const data = join(root, 'data', 'e2e')
 rmSync(data, { recursive: true, force: true })
 mkdirSync(data, { recursive: true })
 
-const env = { ...process.env, Db__Path: join(data, 'app.db'), Backup__Directory: join(data, 'backups'), Seed__Demo: 'true' }
+const env = { ...process.env, Db__Path: join(data, 'app.db'), Backup__Directory: join(data, 'backups'), Seed__Demo: 'true', Provisioning__Enabled: 'true' }
 
 // REOS-227: E2E_DB=postgres runs the same suite against a host on Postgres (Db:Provider=Postgres). E2E_PG_DSN is an admin postgresql:// URL (default: the local
 // postgres superuser); a fresh database, reos_e2e, is dropped and created on it every run, the way the SQLite file is deleted above. Needs the psql client on PATH.

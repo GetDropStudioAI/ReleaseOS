@@ -1139,6 +1139,36 @@ for sql, want, label in [
     except sqlite3.DatabaseError as e:
         check(want is not None and want in str(e), label + f" ({e})")
 # <<< UPGRADE 036 <<<
+# >>> UPGRADE 037 (REOS-221): Tenants gains Region (every existing tenant takes 'us'), one trigger fixes it, and nothing else changes >>>
+t37 = baseline_db()
+for s in SCRIPTS:
+    if s.name[:3] >= "037":
+        break
+    t37.executescript(s.read_text())
+t37.execute("INSERT INTO Tenants (Id, Name, Slug, CreatedAt) VALUES ('acme', 'Acme', 'acme', '2026-12-05T00:00:00Z')")
+before37 = shape(t37)
+rows37 = {t: t37.execute(f"SELECT COUNT(*) FROM {t}").fetchone()[0] for t in ("Users", "ReleaseTrains", "AuditEvents", "Tenants", "Workspaces")}
+for s in SCRIPTS:
+    if s.name.startswith("037_"):
+        t37.executescript(s.read_text())
+check({t: t37.execute(f"SELECT COUNT(*) FROM {t}").fetchone()[0] for t in rows37} == rows37, "037: existing rows are untouched")
+check(t37.execute("SELECT group_concat(Id || '=' || Region) FROM (SELECT Id, Region FROM Tenants ORDER BY Id)").fetchone() == ("acme=us,default=us",), "037: every existing tenant, the default one included, is in region 'us'")
+check(t37.execute("SELECT COUNT(*) FROM sqlite_master WHERE type='trigger' AND name = 'trg_Tenant_RegionFixed'").fetchone() == (1,), "037: the region-fixed trigger exists")
+check({k: v for k, v in shape(t37).items() if k in before37 and k != ("table", "Tenants")} == {k: v for k, v in before37.items() if k != ("table", "Tenants")}, "037: no other table, index or trigger changes")
+t37.execute("PRAGMA foreign_keys=ON")
+for sql, want, label in [
+    ("INSERT INTO Tenants (Id, Name, Slug, CreatedAt, Region) VALUES ('eu1', 'Eu One', 'eu-one', '2026-12-05T00:00:00Z', 'eu')", None, "037: a tenant can be created in the EU"),
+    ("INSERT INTO Tenants (Id, Name, Slug, CreatedAt, Region) VALUES ('ap1', 'Ap One', 'ap-one', '2026-12-05T00:00:00Z', 'apac')", "CHECK", "037: only 'us' and 'eu' are regions"),
+    ("UPDATE Tenants SET Region = 'us' WHERE Id = 'eu1'", "fixed at creation", "037: a tenant's region never changes"),
+    ("UPDATE Tenants SET Region = 'eu' WHERE Id = 'eu1'", None, "037: writing the same region back is not a change"),
+    ("UPDATE Tenants SET Name = 'Eu Renamed' WHERE Id = 'eu1'", None, "037: other columns of a tenant still change"),
+]:
+    try:
+        t37.execute(sql)
+        check(want is None, label)
+    except sqlite3.DatabaseError as e:
+        check(want is not None and want in str(e), label + f" ({e})")
+# <<< UPGRADE 037 <<<
 again = baseline_db()
 for s in SCRIPTS:
     again.executescript(s.read_text())

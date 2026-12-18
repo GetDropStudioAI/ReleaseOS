@@ -7,7 +7,7 @@ import { Button, ConfirmDialog, DataTable, DisabledAction, EmptyState, ErrorStat
 import { Field, Problem, SelectInput, TextInput, When } from './mgmt/forms'
 import { usePlanLimit } from './billing/PlanLimit'   // REOS-203: a refused add of a person or a workspace names the limit and links to Billing
 import { slugFromName, slugProblem } from './mgmt/membersLogic'
-import { addMember, createWorkspace, removeMember, roleLabel, ROLE_OPTIONS, setMemberRole, type MemberRow } from './workspaceApi'
+import { addMember, createWorkspace, getTenantRegions, provisionTenant, removeMember, roleLabel, ROLE_OPTIONS, setMemberRole, type MemberRow } from './workspaceApi'
 import { switchTo } from './workspace'
 import { useWorkspaces } from './shell/WorkspaceGate'
 import { errMsg } from './format'
@@ -276,6 +276,7 @@ function WorkspaceTab({ myId }: { myId: string }) {
         </Panel>
         <AddMemberPanel workspaceName={current?.name ?? 'this workspace'} onAdded={m => { reload(); setSelected(m.userId); setRole(m.role) }} />
         <CreateWorkspacePanel myId={myId} onCreated={reloadWorkspaces} />
+        <CreateTenantPanel />
       </div>
       <ConfirmDialog open={!!confirm} title={`Remove ${confirm?.displayName ?? ''} from ${current?.name ?? 'this workspace'}?`} confirmLabel="Remove from workspace" pendingLabel="Removing…" destructive pending={!!pending}
         onCancel={() => setConfirm(null)} onConfirm={() => remove(confirm!)}>
@@ -354,6 +355,64 @@ function CreateWorkspacePanel({ myId, onCreated }: { myId: string; onCreated: ()
         {made && (
           <Notice tone="success" title={`${made.name} created`} live action={<Button onClick={() => switchTo(made.slug, myId)}>Switch to it</Button>}>
             You are its first member. It starts empty: add its people, then its connectors and releases.
+          </Notice>
+        )}
+      </div>
+    </Panel>
+  )
+}
+
+/**
+ * REOS-221: create a tenant in a region (US or EU). Shown only to the operator of a host that has switched provisioning on (GET /tenants/regions answers enabled). The region is a
+ * select with the two words spelled out, never a colour or an icon, and the hint says it cannot be changed afterwards. A stack that is pinned to one region says which, so the operator
+ * is told before pressing the button (the server refuses the other region either way).
+ */
+function CreateTenantPanel() {
+  const [form, setForm] = useState<{ enabled: boolean; regions: { id: string; label: string }[]; stackRegion: string | null } | null>(null)
+  const [name, setName] = useState('')
+  const [slug, setSlug] = useState('')
+  const [slugEdited, setSlugEdited] = useState(false)
+  const [region, setRegion] = useState('')
+  const [email, setEmail] = useState('')
+  const [adminName, setAdminName] = useState('')
+  const [problem, setProblem] = useState<string | null>(null)
+  const [made, setMade] = useState<{ name: string; region: string; email: string } | null>(null)
+  const { run, pending } = useAction()
+  useEffect(() => { getTenantRegions().then(setForm).catch(() => setForm(null)) }, [])
+  if (!form?.enabled) return null
+  const shownSlug = slugEdited ? slug : slugFromName(name)
+  const bad = shownSlug ? slugProblem(shownSlug) : null
+  const options = [{ value: '', label: 'Choose a region' }, ...form.regions.map(r => ({ value: r.id, label: r.label === 'US' ? 'US (United States)' : r.label === 'EU' ? 'EU (European Union)' : r.label }))]
+  const wrongStack = form.stackRegion && region && region !== form.stackRegion
+  const why = !name.trim() ? 'Enter a name.' : !shownSlug || bad ? 'Enter a valid short name.' : !region ? 'Choose a region.' : wrongStack ? `This stack holds ${form.stackRegion!.toUpperCase()} tenants only.` : !email.trim() || !adminName.trim() ? 'Enter the first administrator’s email and name.' : null
+  const create = () => run('Creating…', async () => {
+    setProblem(null); setMade(null)
+    try {
+      const t = await provisionTenant({ name, slug: shownSlug, region, adminEmail: email, adminName })
+      setMade({ name: t.name, region: t.region, email: t.adminEmail }); announce(`Tenant ${t.name} created in ${t.region.toUpperCase()}.`)
+      setName(''); setSlug(''); setSlugEdited(false); setRegion(''); setEmail(''); setAdminName('')
+    } catch (e) { setProblem(errMsg(e, 'The tenant could not be created.')) }
+  })
+  return (
+    <Panel title="Create a tenant" subtitle="A new customer with its own workspace and first administrator, kept in one region.">
+      <div className="mg-form" role="group" aria-label="Create a tenant">
+        <Field label="Tenant name"><TextInput value={name} onChange={e => setName(e.target.value)} maxLength={100} autoComplete="off" placeholder="Acme GmbH" /></Field>
+        <Field label="Tenant short name" hint="Lower case letters, digits and hyphens. Also the name of the tenant's folders.">
+          <TextInput value={shownSlug} onChange={e => { setSlug(e.target.value.toLowerCase()); setSlugEdited(true) }} maxLength={40} autoComplete="off" spellCheck={false} aria-invalid={bad ? 'true' : undefined} />
+        </Field>
+        <Field label="Data region" hint={form.stackRegion ? `Fixed when the tenant is created: it cannot be changed afterwards. This stack runs in ${form.stackRegion.toUpperCase()}; a tenant of the other region is created on that region’s stack.` : 'Fixed when the tenant is created: it cannot be changed afterwards.'}>
+          <SelectInput value={region} onChange={e => setRegion(e.target.value)} options={options} />
+        </Field>
+        <Field label="First administrator email"><TextInput type="email" value={email} onChange={e => setEmail(e.target.value)} maxLength={200} autoComplete="off" /></Field>
+        <Field label="First administrator name"><TextInput value={adminName} onChange={e => setAdminName(e.target.value)} maxLength={100} autoComplete="off" /></Field>
+        <Problem message={problem ?? bad} />
+        <div className="mg-actions">
+          {why ? <DisabledAction variant="primary" reason={why}>Create tenant</DisabledAction>
+            : <Button variant="primary" disabled={!!pending} onClick={create}>{pending ?? 'Create tenant'}</Button>}
+        </div>
+        {made && (
+          <Notice tone="success" title={`${made.name} created`} live>
+            Region {made.region.toUpperCase()}, fixed. {made.email} signs in as its first administrator.
           </Notice>
         )}
       </div>

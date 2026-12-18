@@ -28,7 +28,8 @@ CREATE TABLE Tenants (
     Slug TEXT NOT NULL UNIQUE COLLATE NOCASE CHECK (length(Slug) BETWEEN 1 AND 40 AND Slug NOT GLOB '*[^a-z0-9-]*'),
     Status TEXT NOT NULL DEFAULT 'Active' CHECK (Status IN ('Active','Suspended')),   -- a suspended tenant's people cannot sign in; its data is kept
     CreatedAt TEXT NOT NULL,
-    Version INTEGER NOT NULL DEFAULT 1
+    Version INTEGER NOT NULL DEFAULT 1,
+    Region TEXT NOT NULL DEFAULT 'us' CHECK (Region IN ('us','eu'))   -- UPGRADE 037 (REOS-221): the residency region the tenant was created in; never changes (trg_Tenant_RegionFixed). A self-hosted install keeps 'us' and is not enforced (Residency:Enabled=false)
 );
 -- The default tenant exists in every database: every workspace, user and root row written by raw SQL (fixtures, upgrades) lands in it through the column DEFAULT.
 -- SQLite's 'now' here: there is no service clock at schema time.
@@ -5106,6 +5107,12 @@ BEGIN SELECT RAISE(ABORT, 'A row must belong to an existing tenant'); END;
 CREATE TRIGGER trg_Tn_TenantDeletionCertificates_Update BEFORE UPDATE OF TenantId ON TenantDeletionCertificates WHEN NEW.TenantId IS NOT OLD.TenantId
 BEGIN SELECT RAISE(ABORT, 'A row cannot move to another tenant'); END;
 -- <<< UPGRADE 036 TRIGGERS <<<
+
+-- >>> UPGRADE 037 (REOS-221): tenant provisioning with a region. TRIGGERS, in file order (SQLite fires same-event triggers newest-first, so the rule written last is the one reported first). >>>
+-- The column Tenants.Region is the one change to an existing table (marked UPGRADE 037 in the Tenants definition); it adds no table and no index.
+CREATE TRIGGER trg_Tenant_RegionFixed BEFORE UPDATE OF Region ON Tenants WHEN NEW.Region IS NOT OLD.Region
+BEGIN SELECT RAISE(ABORT, 'A tenant region is fixed at creation: moving a tenant to another region is an export and an import, never an edit'); END;
+-- <<< UPGRADE 037 TRIGGERS <<<
 
 -- =====================================================================
 -- 11. Indexes

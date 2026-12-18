@@ -19,16 +19,21 @@ concurrency:
 
 jobs:
   cross-browser:
-    name: cross-browser (${{ matrix.browser }} on ${{ matrix.os }})
+    name: cross-browser (${{ matrix.browser }} on ${{ matrix.os }}, shard ${{ matrix.shard }}/${{ matrix.shards }})
     strategy:
       fail-fast: false   # a failing engine must not hide the others
       matrix:
         include:
-          - { browser: msedge,  os: windows-latest }   # Edge is preinstalled on the Windows runner
-          - { browser: firefox, os: macos-latest }
-          - { browser: webkit,  os: macos-latest }
+          # Each shard is its own job with its own app and database. WebKit on the macOS runner no longer fits in one job: it was cancelled at the 100-minute limit
+          # on the nightly of 2026-12-16 (REOS-211), so the browsers that are slow on macOS run in shards of about 35 minutes.
+          - { browser: msedge,  os: windows-latest, shard: 1, shards: 1 }   # Edge is preinstalled on the Windows runner
+          - { browser: firefox, os: macos-latest,   shard: 1, shards: 2 }
+          - { browser: firefox, os: macos-latest,   shard: 2, shards: 2 }
+          - { browser: webkit,  os: macos-latest,   shard: 1, shards: 3 }
+          - { browser: webkit,  os: macos-latest,   shard: 2, shards: 3 }
+          - { browser: webkit,  os: macos-latest,   shard: 3, shards: 3 }
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 100   # Edge takes about 35 minutes; WebKit and Firefox on the macOS runners took 71 and 63 (run 46297861168, REOS-152 round 3), so 75 left no room; 100 still stops a hang
+    timeout-minutes: 100   # a shard takes about 35 minutes (Edge, whole suite) or less; 100 still stops a hang
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262   # v4
       - uses: actions/setup-dotnet@67a3573c9a986a3f9c594539f4ab511d57bb3ce9   # v4
@@ -68,12 +73,12 @@ jobs:
         env:
           E2E_CROSS_BROWSER: '1'
           Pdf__QuestPdfLicense: Evaluation   # test runs only, as in ci.yml (OI-2)
-        run: npx playwright test --project=${{ matrix.browser }}
+        run: npx playwright test --project=${{ matrix.browser }} --shard=${{ matrix.shard }}/${{ matrix.shards }}
       - name: Keep the Playwright report
         if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02   # v4
         with:
-          name: playwright-${{ matrix.browser }}
+          name: playwright-${{ matrix.browser }}-${{ matrix.shard }}
           path: |
             tests/e2e/playwright-report
             tests/e2e/test-results

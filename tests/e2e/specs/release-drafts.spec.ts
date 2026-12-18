@@ -163,6 +163,7 @@ test('a Viewer can read drafts but cannot ask for one', async ({ page }) => {
   await page.goto('/')
   await page.getByRole('button', { name: /account and appearance/ }).click()
   await page.getByRole('button', { name: 'Sign out', exact: true }).click()
+  await expect(page.locator('input[type=email]')).toBeVisible({ timeout: 30000 })   // the sign-out has finished before the next sign-in navigates
   await signIn(page, 'drafts-viewer2@example.com', 'Viewer')
   await openDrafts(page)
   await expect(page.getByRole('button', { name: 'Draft with AI' })).toBeDisabled()

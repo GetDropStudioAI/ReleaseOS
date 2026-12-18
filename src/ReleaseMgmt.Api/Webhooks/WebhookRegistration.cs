@@ -41,6 +41,13 @@ public static class WebhookRegistration
         services.AddSingleton<WebhookSubscriptionService>();
         services.AddSingleton<WebhookDeliveryProcessor>();
         services.AddHostedService<WebhookDeliveryWorker>();
+        // REOS-201: on the durable queue (default off: the loop runs and the schedules list nothing)
+        services.AddSingleton<WebhookSendJobHandler>();
+        services.AddSingleton<ReleaseMgmt.Infrastructure.JobQueue.IJobHandler>(sp => sp.GetRequiredService<WebhookSendJobHandler>());
+        services.AddSingleton<ReleaseMgmt.Infrastructure.JobQueue.IJobScheduleSource>(sp => sp.GetRequiredService<WebhookSendJobHandler>());
+        services.AddSingleton<WebhookOutPruneJobHandler>();
+        services.AddSingleton<ReleaseMgmt.Infrastructure.JobQueue.IJobHandler>(sp => sp.GetRequiredService<WebhookOutPruneJobHandler>());
+        services.AddSingleton<ReleaseMgmt.Infrastructure.JobQueue.IJobScheduleSource>(sp => sp.GetRequiredService<WebhookOutPruneJobHandler>());
         return services;
     }
 
@@ -56,6 +63,10 @@ public static class WebhookRegistration
         services.AddSingleton<InboundWebhookService>();
         services.AddSingleton<InboundWebhookReceiver>();
         services.AddHostedService<InboundWebhookWorker>();
+        // REOS-201: on the durable queue (default off: the loop runs and the schedules list nothing)
+        services.AddSingleton<InboundPruneJobHandler>();
+        services.AddSingleton<ReleaseMgmt.Infrastructure.JobQueue.IJobHandler>(sp => sp.GetRequiredService<InboundPruneJobHandler>());
+        services.AddSingleton<ReleaseMgmt.Infrastructure.JobQueue.IJobScheduleSource>(sp => sp.GetRequiredService<InboundPruneJobHandler>());
         return services;
     }
 }

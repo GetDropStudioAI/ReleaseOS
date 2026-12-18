@@ -32,12 +32,13 @@ public sealed class GitHubProtectionPass(GitHubProtectionDecisionService service
 }
 
 /// <summary>Every <c>GitHubProtection:IntervalSeconds</c> (30) looks at held deployments again, so a deployment is approved soon after its gate is Certified. A pass that throws is logged and raised as a host-wide <c>SyncEngine/Stalled</c> alert keyed "github-protection" and tried again; a clean pass resolves it.</summary>
-public sealed class GitHubProtectionWorker(GitHubProtectionPass pass, SyncAlertWriter alerts, TimeProvider time, GitHubProtectionOptions options, ILogger<GitHubProtectionWorker> log) : BackgroundService
+public sealed class GitHubProtectionWorker(GitHubProtectionPass pass, SyncAlertWriter alerts, TimeProvider time, GitHubProtectionOptions options, ILogger<GitHubProtectionWorker> log, Microsoft.Extensions.Configuration.IConfiguration? config = null) : BackgroundService
 {
     public const string StallKey = "github-protection";
 
     protected override async Task ExecuteAsync(CancellationToken stop)
     {
+        if (config is not null && JobQueue.DeliveryQueue.On(config, JobQueue.DeliveryQueue.GitHub)) return;   // REOS-201: the durable queue runs the pass (Jobs:Queue:GitHub)
         var failing = false;
         try
         {

@@ -20,7 +20,10 @@ export default defineConfig({
   workers: 1,                       // one shared demo database; specs sign in as distinct users but change the same trains
   fullyParallel: false,
   retries: 0,
-  reporter: process.env.CI ? [['list'], ['html', { open: 'never' }]] : 'list',
+  reporter: [
+    ...(process.env.CI ? [['list'], ['html', { open: 'never' }]] as const : [['list']] as const),
+    ...(process.env.E2E_DB === 'postgres' ? [['./skip-reporter.ts']] as const : []),   // REOS-227: SQLite-only specs are skipped on Postgres; this lists them with their reasons
+  ],
   use: {
     baseURL: base,
     trace: 'retain-on-failure',

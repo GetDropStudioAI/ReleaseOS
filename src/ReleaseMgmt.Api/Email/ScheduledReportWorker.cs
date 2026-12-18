@@ -1,6 +1,7 @@
 using ReleaseMgmt.Domain.Common;
 using Microsoft.EntityFrameworkCore;
 using ReleaseMgmt.Infrastructure.Email;
+using ReleaseMgmt.Infrastructure.JobQueue;
 using ReleaseMgmt.Infrastructure.Persistence;
 using ReleaseMgmt.Infrastructure.Reminders;
 
@@ -12,35 +13,17 @@ namespace ReleaseMgmt.Api.Email;
 /// <b>With email off it does nothing at all</b> (no query, no alert), as with <c>Notifications:ScheduledReports:Worker:Enabled</c> false (tests that drive the service with a frozen clock). Two hosts may both run it: the claim row's unique key decides
 /// who builds a send, and a lease lets the other take over a dead host's.
 /// </summary>
-public sealed class ScheduledReportWorker(ScheduledReportService reports, IDbContextFactory<ReleaseDbContext> dbf, SyncAlertWriter alerts, EmailOptions email, ScheduledReportOptions options, TimeProvider time, ILogger<ScheduledReportWorker> log) : BackgroundService
+public sealed class ScheduledReportWorker(ScheduledReportPass pass, EmailOptions email, ScheduledReportOptions options, IConfiguration config, TimeProvider time) : BackgroundService
 {
     protected override async Task ExecuteAsync(CancellationToken stop)
     {
         if (!email.Enabled || !options.WorkerEnabled) return;
-        var failing = new HashSet<string>();
+        if (SchedulerQueueKeys.On(config, SchedulerQueueKeys.ScheduledReports)) return;   // REOS-201: the durable queue runs the pass (Jobs:Queue:ScheduledReports); this loop is not started
         try
         {
             while (!stop.IsCancellationRequested)
             {
-                IReadOnlyList<string> workspaces;
-                try { workspaces = await WorkspaceLoop.ActiveAsync(dbf, stop); }
-                catch (Exception ex) when (ex is not OperationCanceledException) { log.LogError(ex, "Scheduled reports could not list the workspaces"); workspaces = []; }
-                foreach (var ws in workspaces)
-                {
-                    using var scope = WorkspaceScope.Enter(ws);
-                    try
-                    {
-                        await reports.RunDueAsync(stop);
-                        if (failing.Remove(ws)) await alerts.ResolveAsync("Notifications", "DeliveryFailed", "scheduled-report-worker:" + ws, stop);
-                    }
-                    catch (Exception ex) when (ex is not OperationCanceledException)
-                    {
-                        failing.Add(ws);
-                        log.LogError(ex, "The scheduled report pass failed in workspace {Workspace}", ws);
-                        try { await alerts.RaiseAsync("Notifications", "DeliveryFailed", "scheduled-report-worker:" + ws, $"Scheduled reports stopped a pass: {ex.GetType().Name}: {ex.Message}", ct: stop); }
-                        catch (Exception inner) when (inner is not OperationCanceledException) { log.LogError(inner, "The scheduled report failure could not be raised as an alert"); }
-                    }
-                }
+                await pass.RunAsync(durable: false, stop);   // a failing workspace is already logged and alerted by the pass; the next poll is the retry
                 try { await Task.Delay(options.Poll, time, stop); }
                 catch (OperationCanceledException) { break; }
             }

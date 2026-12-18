@@ -49,6 +49,16 @@ public sealed class JobQueueService(IDbContextFactory<ReleaseDbContext> dbf, Tim
     private readonly Lazy<Dictionary<string, IJobHandler>> _lazyHandlers = new(() => services.GetServices<IJobHandler>().ToDictionary(h => h.Type, StringComparer.Ordinal));
     private Dictionary<string, IJobHandler> _handlers => _lazyHandlers.Value;
     public JobOptions Options => options;
+    private readonly Lazy<Dictionary<string, IJobInstallationKey>> _lazyKeys = new(() => services.GetServices<IJobInstallationKey>().ToDictionary(k => k.Type, StringComparer.Ordinal));
+    private Dictionary<string, IJobInstallationKey> InstallationKeys => _lazyKeys.Value;
+
+    /// <summary>The installation a job of this type belongs to, or null (no key registered for the type, or the payload names none). A malformed payload is no installation: the job is not slowed by a quota it cannot be matched to.</summary>
+    private static string? InstallationKeyOf(Dictionary<string, IJobInstallationKey> keys, string type, string tenantId, string payload)
+    {
+        if (!keys.TryGetValue(type, out var k)) return null;
+        try { return k.KeyFor(tenantId, JsonDocument.Parse(payload).RootElement); }
+        catch (JsonException) { return null; }
+    }
 
     /// <summary>Adds a job in the caller's transaction (it never saves, so the job exists exactly when the change that caused it does). The tenant is left as the context stamps it unless one is given.</summary>
     public static Jobs Add(ReleaseDbContext db, DateTime now, string type, object? payload, string? tenantId = null, string? key = null, DateTime? runAt = null, int maxAttempts = 5, int priority = 0)
@@ -165,17 +175,35 @@ public sealed class JobQueueService(IDbContextFactory<ReleaseDbContext> dbf, Tim
         var r = await RunAsync<ClaimedJob?>(async db =>
         {
             var now = Now;
-            var running = await db.Set<Jobs>().AsNoTracking().Where(j => j.Status == "Running").Select(j => new { j.TenantId, j.Type }).ToListAsync(ct);
+            var running = await db.Set<Jobs>().AsNoTracking().Where(j => j.Status == "Running").Select(j => new { j.TenantId, j.Type, j.Payload }).ToListAsync(ct);
             var perType = running.GroupBy(x => x.Type).ToDictionary(g => g.Key, g => g.Count());
             var perTenant = running.GroupBy(x => x.TenantId).ToDictionary(g => g.Key, g => g.Count());
-            var due = await db.Set<Jobs>().Where(j => (j.Status == "Queued" || j.Status == "Retrying") && j.RunAt <= now && types.Contains(j.Type)).OrderBy(j => j.RunAt).ThenBy(j => j.Id).Take(options.ClaimWindow).ToListAsync(ct);
-            var eligible = due.Where(j => perType.GetValueOrDefault(j.Type) < options.LimitFor(j.Type) && perTenant.GetValueOrDefault(j.TenantId) < options.PerTenantMax).ToList();
-            if (eligible.Count == 0) return ServiceResult<ClaimedJob?>.Ok(null);
+            // The ceilings are applied in the query, not to a window of rows afterwards: a tenant at its ceiling (or a type at its own) must not fill the window and hide everybody else's due work (Q-201k).
+            var openTypes = types.Where(t => perType.GetValueOrDefault(t) < options.LimitFor(t)).ToList();
+            var fullTenants = perTenant.Where(kv => kv.Value >= options.PerTenantMax).Select(kv => kv.Key).ToList();
+            if (openTypes.Count == 0) return ServiceResult<ClaimedJob?>.Ok(null);
+            var tenants = await db.Set<Jobs>().AsNoTracking().Where(j => (j.Status == "Queued" || j.Status == "Retrying") && j.RunAt <= now && openTypes.Contains(j.Type) && !fullTenants.Contains(j.TenantId))
+                .Select(j => j.TenantId).Distinct().ToListAsync(ct);
+            if (tenants.Count == 0) return ServiceResult<ClaimedJob?>.Ok(null);
             var served = new Dictionary<string, DateTime?>();
-            foreach (var t in eligible.Select(j => j.TenantId).Distinct())
+            foreach (var t in tenants)
                 served[t] = await db.Set<Jobs>().AsNoTracking().Where(j => j.TenantId == t && j.StartedAt != null).OrderByDescending(j => j.StartedAt).Select(j => j.StartedAt).FirstOrDefaultAsync(ct);
-            var tenant = served.OrderBy(kv => kv.Value is null ? 0 : 1).ThenBy(kv => kv.Value).ThenBy(kv => eligible.Where(j => j.TenantId == kv.Key).Min(j => j.RunAt)).ThenBy(kv => kv.Key, StringComparer.Ordinal).First().Key;
-            var job = eligible.Where(j => j.TenantId == tenant).OrderByDescending(j => j.Priority).ThenBy(j => j.RunAt).ThenBy(j => j.Id, StringComparer.Ordinal).First();
+            // Per-installation ceiling (Q-201i): running jobs counted per installation key, across tenants. Only types with a registered key take part.
+            var keyed = InstallationKeys;
+            var perInstallation = new Dictionary<string, int>(StringComparer.Ordinal);
+            if (keyed.Count > 0)
+                foreach (var r0 in running)
+                    if (InstallationKeyOf(keyed, r0.Type, r0.TenantId, r0.Payload) is { } k0) perInstallation[k0] = perInstallation.GetValueOrDefault(k0) + 1;
+            Jobs? job = null;
+            // Tenants in fairness order (served longest ago first, never served first); the first with a job the installation ceiling lets through wins. Each tenant's own look is bounded by ClaimWindow, ordered as it will be served.
+            foreach (var tenant in served.OrderBy(kv => kv.Value is null ? 0 : 1).ThenBy(kv => kv.Value).ThenBy(kv => kv.Key, StringComparer.Ordinal).Select(kv => kv.Key))
+            {
+                var mine = await db.Set<Jobs>().Where(j => j.TenantId == tenant && (j.Status == "Queued" || j.Status == "Retrying") && j.RunAt <= now && openTypes.Contains(j.Type))
+                    .OrderByDescending(j => j.Priority).ThenBy(j => j.RunAt).ThenBy(j => j.Id).Take(options.ClaimWindow).ToListAsync(ct);
+                job = mine.FirstOrDefault(j => keyed.Count == 0 || InstallationKeyOf(keyed, j.Type, j.TenantId, j.Payload) is not { } k || perInstallation.GetValueOrDefault(k) < options.InstallationMax);
+                if (job is not null) break;
+            }
+            if (job is null) return ServiceResult<ClaimedJob?>.Ok(null);
             job.Status = "Running"; job.AttemptCount++; job.LeaseOwner = workerId; job.LeaseExpiresAt = now + options.Lease; job.StartedAt = now; job.LastChangedAt = now; job.Version++;
             await db.SaveChangesAsync(ct);
             return ServiceResult<ClaimedJob?>.Ok(new ClaimedJob(job.Id, job.TenantId, job.Type, job.Payload, job.AttemptCount, job.MaxAttempts, job.LeaseExpiresAt.Value));

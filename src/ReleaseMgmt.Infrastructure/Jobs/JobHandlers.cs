@@ -21,6 +21,17 @@ public interface IJobHandler
     Task OnDeadLetterAsync(JobContext job, string reason, CancellationToken ct) => Task.CompletedTask;
 }
 
+/// <summary>
+/// REOS-201 / Q-201i: names the external INSTALLATION a job of one type talks to (a Jira site, a GitHub org, a ServiceNow instance) from its payload, so the claim can keep the jobs of all tenants that share an installation within
+/// that installation's own rate limit (<c>Jobs:InstallationMax</c>, counted over all hosts). Register one per handler type that needs it (<c>services.AddSingleton&lt;IJobInstallationKey, ...&gt;</c>); a type without one is unlimited
+/// by this rule. Return null when the payload names no installation. Pure and cheap: it runs inside the claim transaction.
+/// </summary>
+public interface IJobInstallationKey
+{
+    string Type { get; }
+    string? KeyFor(string tenantId, JsonElement payload);
+}
+
 /// <summary>A failure the handler understands. <see cref="RetryAfter"/> (a provider's Retry-After) can only lengthen the queue's own backoff; <see cref="Permanent"/> goes straight to the dead letter.</summary>
 public sealed class JobRetryException(string message, TimeSpan? retryAfter = null, bool permanent = false, Exception? inner = null) : Exception(message, inner)
 {

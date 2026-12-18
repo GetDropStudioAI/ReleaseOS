@@ -1,3 +1,4 @@
+using System.Data.Common;
 using Microsoft.Data.Sqlite;
 using ReleaseMgmt.Domain.Common;
 using ReleaseMgmt.Domain.Services;
@@ -268,12 +269,12 @@ public sealed class ApprovalTests(TriggerSuiteFixture fx) : IClassFixture<Trigge
         var (k, _) = await Setup();
         var a = (await k.Approvals.RequestAsync(new("t1", "e1"), Rte)).Value!;
         var seat = k.Text("SELECT Id FROM ApprovalDecisions WHERE Label='SRE approver'");
-        string Try(string who, string decision = "Approved", string note = "NULL") => Assert.Throws<SqliteException>(() =>
+        string Try(string who, string decision = "Approved", string note = "NULL") => TestDb.ThrowsRule(() =>
             k.Sql($"UPDATE ApprovalDecisions SET Decision='{decision}', DecidedByUserId='{who}', DecidedAt='{Iso(T0)}', Note={note} WHERE Id='{seat}'")).Message;
         Assert.Contains("Not an eligible approver", Try("gov1"));
         Assert.Contains("you cannot approve a change you requested", Try("rte"));
         Assert.Contains("CHECK", Try("rte2", "ChangesRequested"));   // a note is required
-        Assert.Contains("Every required approver must approve first", Assert.Throws<SqliteException>(() => k.Sql("UPDATE Approvals SET Status='Approved', DecidedAt='2026-10-20T14:00:00Z'")).Message);
+        Assert.Contains("Every required approver must approve first", TestDb.ThrowsRule(() => k.Sql("UPDATE Approvals SET Status='Approved', DecidedAt='2026-10-20T14:00:00Z'")).Message);
         k.Sql($"UPDATE ApprovalDecisions SET Decision='Approved', DecidedByUserId='rte2', DecidedAt='{Iso(T0)}' WHERE Id='{seat}'");
         Assert.Contains("A decision is final", Try("rte2", "ChangesRequested", "'changed my mind'"));
         Assert.Equal(a.Id, k.Text("SELECT Id FROM Approvals"));

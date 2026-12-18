@@ -80,7 +80,7 @@ public class SecretsTests
         return rows;
     }
 
-    [Fact]
+    [SqliteOnlyFact("opens the SQLite database file directly (app.db); needs the provider-neutral SQL helper of REOS-225 step 2")]
     public async Task Planted_secrets_are_in_no_response_no_table_no_audit_row_no_alert_and_no_log()
     {
         using var f = new ApiFactory();
@@ -197,7 +197,7 @@ public class SecretsTests
             Assert.DoesNotContain(s, logText);
     }
 
-    [Fact]
+    [SqliteOnlyFact("opens the SQLite database file directly (app.db); needs the provider-neutral SQL helper of REOS-225 step 2")]
     public async Task A_webhook_address_is_never_stored_in_clear_and_only_the_senders_can_read_it_back()
     {
         using var f = new ApiFactory();
@@ -250,7 +250,7 @@ public class SecretsTests
         Assert.DoesNotContain("ecret", await f.CreateClient().GetStringAsync("/healthz"));
     }
 
-    [Fact]
+    [SqliteOnlyFact("opens the SQLite database file directly (app.db); needs the provider-neutral SQL helper of REOS-225 step 2")]
     public async Task An_unexpected_error_does_not_leak_details()
     {
         using var f = new ApiFactory();

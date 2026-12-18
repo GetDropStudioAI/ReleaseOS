@@ -97,8 +97,7 @@ internal static class SyncTestKit
 
     public sealed class DbFactory(string path) : IDbContextFactory<ReleaseDbContext>
     {
-        public ReleaseDbContext CreateDbContext() => new(new DbContextOptionsBuilder<ReleaseDbContext>()
-            .UseSqlite($"Data Source={path};Pooling=False").AddInterceptors(new SqliteConnectionInterceptor()).Options);
+        public ReleaseDbContext CreateDbContext() => TestDb.Context(path);
     }
 
     /// <summary>A migrated database (users rte/rm/gov1/gov2/dev, train t1 Planning target 2026-10-30) with the whole sync engine wired to fakes.</summary>

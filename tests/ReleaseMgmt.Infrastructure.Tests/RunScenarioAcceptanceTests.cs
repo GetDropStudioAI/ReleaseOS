@@ -21,8 +21,7 @@ public sealed class RunScenarioAcceptanceTests
 
     private sealed class Factory(string path) : IDbContextFactory<ReleaseDbContext>
     {
-        public ReleaseDbContext CreateDbContext() => new(new DbContextOptionsBuilder<ReleaseDbContext>()
-            .UseSqlite($"Data Source={path};Pooling=False").AddInterceptors(new SqliteConnectionInterceptor()).Options);
+        public ReleaseDbContext CreateDbContext() => TestDb.Context(path);
     }
 
     private sealed class RecordingPublisher : IRealtimePublisher
@@ -56,9 +55,8 @@ public sealed class RunScenarioAcceptanceTests
 
         // ---- a migrated database and the setup helper (direct inserts: the train is inserted as Executing, INSERT is not guarded) ----------------------------------
         var dir = Directory.CreateTempSubdirectory("reos-scn-").FullName;
-        var path = Path.Combine(dir, "app.db");
+        var path = TestDb.CreateMigrated(dir, "app.db");   // REOS-225: a migrated file on SQLite, a database with the generated schema on Postgres
         var db = new Factory(path);
-        await using (var ctx = db.CreateDbContext()) await ctx.Database.MigrateAsync();
 
         var users = setup.GetProperty("users").EnumerateArray().Select((u, i) => (Id: $"u{i}", Email: u.GetProperty("email").GetString()!, Name: u.GetProperty("displayName").GetString()!, Role: u.GetProperty("role").GetString()!)).ToList();
         var teams = setup.GetProperty("teams").EnumerateArray().Select((t, i) => (Id: $"team{i}", Handle: t.GetProperty("handle").GetString()!, Name: t.GetProperty("name").GetString()!)).ToList();

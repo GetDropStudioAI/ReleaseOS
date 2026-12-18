@@ -11,7 +11,8 @@
       <PrivateAssets>all</PrivateAssets>
     </PackageReference>
     <PackageReference Include="Microsoft.EntityFrameworkCore.Sqlite" Version="10.0.12" />
-    <PackageReference Include="Npgsql.EntityFrameworkCore.PostgreSQL" Version="10.0.4" />   <!-- REOS-198: the Postgres provider behind Db:Provider=Postgres (SQLite stays the default) -->
+    <PackageReference Include="Npgsql.EntityFrameworkCore.PostgreSQL" Version="10.0.4" />
+    <PackageReference Include="Microsoft.Bcl.Cryptography" Version="10.0.16" />   <!-- NU1903: the transitive 10.0.x is flagged; pin the patched version (as Api does) -->   <!-- REOS-198: the Postgres provider behind Db:Provider=Postgres (SQLite stays the default) -->
     <PackageReference Include="QuestPDF" Version="2026.9.1" />
     <PackageReference Include="Sep" Version="0.17.1" />
     <PackageReference Include="Ical.Net" Version="5.2.3" />

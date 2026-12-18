@@ -105,7 +105,7 @@ public class OutboundWebhookTests
         Assert.Equal(0, Count(e.F, "SELECT COUNT(*) FROM WebhookSubscriptions"));
     }
 
-    [Fact]
+    [SqliteOnlyFact("opens the SQLite database file directly (app.db); needs the provider-neutral SQL helper of REOS-225 step 2")]
     public async Task The_administrators_allow_list_decides_the_host_and_the_port()
     {
         using var e = await Start(("Webhooks:Out:AllowedHosts", "hooks.example.com, *.receivers.example.org, hooks.example.net:8443"));
@@ -151,7 +151,7 @@ public class OutboundWebhookTests
         Assert.Contains("Webhooks:Out:AllowedHosts", (await Json(r)).GetProperty("message").GetString());
     }
 
-    [Fact]
+    [SqliteOnlyFact("opens the SQLite database file directly (app.db); needs the provider-neutral SQL helper of REOS-225 step 2")]
     public async Task Name_events_duplicates_and_the_limit_are_checked()
     {
         using var e = await Start(("Webhooks:Out:MaxPerWorkspace", "2"));
@@ -169,7 +169,7 @@ public class OutboundWebhookTests
 
     // ---- the secret ----
 
-    [Fact]
+    [SqliteOnlyFact("opens the SQLite database file directly (app.db); needs the provider-neutral SQL helper of REOS-225 step 2")]
     public async Task The_secret_is_shown_once_and_is_nowhere_in_clear_not_the_database_the_audit_log_the_list_the_logs_or_the_key_files()
     {
         using var e = await Start();

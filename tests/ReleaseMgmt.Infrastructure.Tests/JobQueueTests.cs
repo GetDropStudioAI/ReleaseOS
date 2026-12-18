@@ -20,7 +20,7 @@ public sealed class JobQueueTests(TriggerSuiteFixture fx) : IClassFixture<Trigge
 
     private sealed class Factory(string path) : IDbContextFactory<ReleaseDbContext>
     {
-        public ReleaseDbContext CreateDbContext() => new(new DbContextOptionsBuilder<ReleaseDbContext>().UseSqlite($"Data Source={path};Pooling=False").AddInterceptors(new SqliteConnectionInterceptor()).Options);
+        public ReleaseDbContext CreateDbContext() => TestDb.Context(path);
     }
 
     private sealed class TestHandler(string type, Func<JobContext, CancellationToken, Task>? run = null) : IJobHandler

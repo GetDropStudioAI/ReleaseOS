@@ -146,7 +146,7 @@ public class AiArchitectureTests
         Assert.True(offenders.Count == 0, "AI code may open only the AI tables (AiActions, AiWorkspaceSettings, AiAllowancePeriods, AiUsageLedger, AiCreditPacks), AuditEvents and Users, and never assign a Status (D58):\n" + string.Join('\n', offenders));
     }
 
-    [Fact]
+    [SqliteOnlyFact("opens the SQLite database file directly (app.db); needs the provider-neutral SQL helper of REOS-225 step 2")]
     public void AI_output_is_stored_apart_from_status_data_no_foreign_key_leads_in_or_out_of_the_AI_tables_except_to_workspaces_people_and_each_other()
     {
         using var f = new ApiFactory();

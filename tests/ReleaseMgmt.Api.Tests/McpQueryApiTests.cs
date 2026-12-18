@@ -155,7 +155,7 @@ public class McpQueryApiTests
         Assert.Equal("Planning", Scalar(f, "SELECT CurrentStatus FROM ReleaseTrains WHERE Id='t1'"));
     }
 
-    [Fact]
+    [SqliteOnlyFact("opens the SQLite database file directly (app.db); needs the provider-neutral SQL helper of REOS-225 step 2")]
     public async Task Calling_every_tool_reads_data_and_changes_nothing_but_the_audit_trail()
     {
         using var f = Factory();

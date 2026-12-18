@@ -49,8 +49,7 @@ public sealed class ExpandOnlyMigratorTests : IDisposable
         using var cmd = c.CreateCommand(); cmd.CommandText = sql; return Convert.ToString(cmd.ExecuteScalar())!;
     }
 
-    private static ReleaseDbContext Open(string path) => new(new DbContextOptionsBuilder<ReleaseDbContext>()
-        .UseSqlite($"Data Source={path};Pooling=False").AddInterceptors(new SqliteConnectionInterceptor()).Options);
+    private static ReleaseDbContext Open(string path) => TestDb.Context(path);
 
     /// <summary>The database the old build left: the baseline plus every script up to <paramref name="upTo"/>, read from <paramref name="scriptsDir"/>, one user in it.</summary>
     private string DatabaseAt(int upTo, string name = "releasemgmt.db", string? scriptsDir = null)
@@ -84,7 +83,7 @@ public sealed class ExpandOnlyMigratorTests : IDisposable
         return (code, o.ToString(), e.ToString());
     }
 
-    [Fact]
+    [SqliteOnlyFact("the expand/contract migrator rewrites the SQLite schema")]
     public void The_plan_from_the_old_builds_schema_is_exactly_scripts_028_to_036_in_order()
     {
         var scripts = ExpandOnlyMigrator.LoadScripts(UpgradesDir);
@@ -96,7 +95,7 @@ public sealed class ExpandOnlyMigratorTests : IDisposable
         Assert.Empty(ExpandOnlyMigrator.Plan(scripts, known, known));   // at this build's schema: nothing to do
     }
 
-    [Fact]
+    [SqliteOnlyFact("the expand/contract migrator rewrites the SQLite schema")]
     public async Task The_old_build_keeps_reading_and_writing_after_the_expand_steps_and_can_restart()
     {
         // first, the writes are really what the old schema accepts (a probe that fails on the old database proves nothing about the new one)
@@ -162,7 +161,7 @@ public sealed class ExpandOnlyMigratorTests : IDisposable
         return result;
     }
 
-    [Fact]
+    [SqliteOnlyFact("the expand/contract migrator rewrites the SQLite schema")]
     public void A_database_at_this_builds_schema_has_nothing_to_do()
     {
         var path = DatabaseAt(36);
@@ -171,7 +170,7 @@ public sealed class ExpandOnlyMigratorTests : IDisposable
         Assert.Contains("Nothing to do", @out);
     }
 
-    [Fact]
+    [SqliteOnlyFact("the expand/contract migrator rewrites the SQLite schema")]
     public void A_maintenance_window_script_is_refused_before_anything_runs()
     {
         var path = DatabaseAt(0);   // the baseline: the chain starts with the table-rebuilding 001
@@ -182,7 +181,7 @@ public sealed class ExpandOnlyMigratorTests : IDisposable
         Assert.Equal(before, History(path));
     }
 
-    [Theory]
+    [SqliteOnlyTheory("the expand/contract migrator rewrites the SQLite schema")]
     [InlineData("DROP TABLE Notifications;")]
     [InlineData("DROP INDEX IX_Notifications_User;")]
     [InlineData("ALTER TABLE Users DROP COLUMN Handle;")]
@@ -201,7 +200,7 @@ public sealed class ExpandOnlyMigratorTests : IDisposable
         Assert.Equal(string.Join(',', OldBuildIds), History(path));   // 028 to 035 did not run either: the whole plan is judged first
     }
 
-    [Fact]
+    [SqliteOnlyFact("the expand/contract migrator rewrites the SQLite schema")]
     public void A_failing_step_rolls_back_alone_and_stops_with_exit_1()
     {
         var scripts = CopyUpgrades("failing");
@@ -217,7 +216,7 @@ public sealed class ExpandOnlyMigratorTests : IDisposable
         Assert.Equal("0", Scalar(path, "SELECT COUNT(*) FROM sqlite_master WHERE name IN ('Jobs', 'JobSchedules')"));   // 031's tables were not left half-made
     }
 
-    [Fact]
+    [SqliteOnlyFact("the expand/contract migrator rewrites the SQLite schema")]
     public void No_database_or_no_history_or_an_unknown_state_is_refused_not_guessed()
     {
         Assert.Equal(2, Run(Path.Combine(_dir, "missing.db"), UpgradesDir).Code);

@@ -84,7 +84,7 @@ public class ReleaseIdentityTests
         return (id, await file.Content.ReadAsByteArrayAsync());
     }
 
-    [Theory]
+    [SqliteOnlyTheory("opens the SQLite database file directly (app.db); needs the provider-neutral SQL helper of REOS-225 step 2")]
     [InlineData("ReleaseReport")]
     [InlineData("RunSheet")]
     [InlineData("Scorecard")]
@@ -105,7 +105,7 @@ public class ReleaseIdentityTests
         }
     }
 
-    [Theory]
+    [SqliteOnlyTheory("opens the SQLite database file directly (app.db); needs the provider-neutral SQL helper of REOS-225 step 2")]
     [InlineData("ReleaseReport")]
     [InlineData("RunSheet")]
     [InlineData("Scorecard")]
@@ -129,7 +129,7 @@ public class ReleaseIdentityTests
         Assert.DoesNotMatch(@"\d\d:\d\d CT", Regex.Replace(all, Beside, ""));   // no time is given in CT alone
     }
 
-    [Fact]
+    [SqliteOnlyFact("opens the SQLite database file directly (app.db); needs the provider-neutral SQL helper of REOS-225 step 2")]
     public async Task The_window_is_printed_in_utc_with_the_display_zone_beside_it()
     {
         var w = await Setup(); using var _f = w.F;
@@ -137,7 +137,7 @@ public class ReleaseIdentityTests
         Assert.Contains("Fri 30 Oct 06:00–10:00 UTC (01:00–05:00 CT)", AllText(pdf));
     }
 
-    [Fact]
+    [SqliteOnlyFact("opens the SQLite database file directly (app.db); needs the provider-neutral SQL helper of REOS-225 step 2")]
     public async Task The_pdf_metadata_names_the_key_and_the_workspace()
     {
         var w = await Setup(); using var _f = w.F;
@@ -147,7 +147,7 @@ public class ReleaseIdentityTests
         Assert.Contains("Beta Ledger", d.Information.Subject);
     }
 
-    [Fact]
+    [SqliteOnlyFact("opens the SQLite database file directly (app.db); needs the provider-neutral SQL helper of REOS-225 step 2")]
     public async Task The_evidence_zip_manifest_names_the_workspace_and_the_release_on_every_row()
     {
         var w = await Setup(); using var _f = w.F;
@@ -166,7 +166,7 @@ public class ReleaseIdentityTests
         }
     }
 
-    [Fact]
+    [SqliteOnlyFact("opens the SQLite database file directly (app.db); needs the provider-neutral SQL helper of REOS-225 step 2")]
     public async Task Every_grid_is_stamped_with_its_workspace_and_a_grid_about_releases_with_the_release_model()
     {
         var w = await Setup(); using var _f = w.F;
@@ -199,7 +199,7 @@ public class ReleaseIdentityTests
         }
     }
 
-    [Fact]
+    [SqliteOnlyFact("opens the SQLite database file directly (app.db); needs the provider-neutral SQL helper of REOS-225 step 2")]
     public async Task The_trains_grid_gains_the_workspace_only_and_still_re_imports_unchanged()
     {
         var w = await Setup(); using var _f = w.F;
@@ -211,7 +211,7 @@ public class ReleaseIdentityTests
         Assert.Contains(w.A.Key, csv);
     }
 
-    [Fact]
+    [SqliteOnlyFact("opens the SQLite database file directly (app.db); needs the provider-neutral SQL helper of REOS-225 step 2")]
     public async Task The_analytics_workbook_names_the_workspace_and_adds_the_release_model_to_per_release_metrics()
     {
         var w = await Setup(); using var _f = w.F;
@@ -246,7 +246,7 @@ public class ReleaseIdentityTests
         Assert.Equal("All releases in the workspace", wb1.Worksheet("About").Cell(7, 2).GetString());
     }
 
-    [Fact]
+    [SqliteOnlyFact("opens the SQLite database file directly (app.db); needs the provider-neutral SQL helper of REOS-225 step 2")]
     public async Task The_analytics_workbook_of_each_workspace_equals_its_per_metric_exports_and_holds_nothing_of_the_other()
     {
         var w = await Setup(); using var _f = w.F;

@@ -48,7 +48,7 @@ public sealed class AuditQueryPlanTests(TriggerSuiteFixture fx) : IClassFixture<
 
     private static string Plan(string path, Capture cap)
     {
-        using var c = TriggerSuiteFixture.Open(path);
+        using var c = (Microsoft.Data.Sqlite.SqliteConnection)TriggerSuiteFixture.Open(path);   // SQLite-only: the tests that call Plan are SqliteOnly
         using var cmd = c.CreateCommand();
         cmd.CommandText = "EXPLAIN QUERY PLAN " + cap.Sql;
         foreach (var (name, value) in cap.Params) cmd.Parameters.AddWithValue(name, value ?? DBNull.Value);
@@ -58,7 +58,7 @@ public sealed class AuditQueryPlanTests(TriggerSuiteFixture fx) : IClassFixture<
         return string.Join(" | ", lines);
     }
 
-    [Fact]
+    [SqliteOnlyFact("EXPLAIN QUERY PLAN is SQLite syntax; the Postgres plan is checked by the REOS-198 oracle")]
     public async Task An_entity_type_filter_walks_the_primary_key_instead_of_sorting_every_match()
     {
         var path = SeededPath(); var cap = new Capture();
@@ -70,7 +70,7 @@ public sealed class AuditQueryPlanTests(TriggerSuiteFixture fx) : IClassFixture<
         Assert.True(!plan.Contains("USE TEMP B-TREE FOR ORDER BY") && !plan.Contains("IX_Audit_Entity"), plan);
     }
 
-    [Fact]
+    [SqliteOnlyFact("EXPLAIN QUERY PLAN is SQLite syntax; the Postgres plan is checked by the REOS-198 oracle")]
     public async Task An_entity_id_filter_still_uses_the_index()
     {
         var path = SeededPath(); var cap = new Capture();

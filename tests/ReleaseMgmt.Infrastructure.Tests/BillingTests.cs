@@ -79,7 +79,7 @@ public sealed class BillingTests(TriggerSuiteFixture fx) : IClassFixture<Trigger
     {
         using var _ = TenantScope.HostWide(); using var __ = WorkspaceScope.HostWide();
         using var db = r.K.Db.CreateDbContext();
-        db.Database.ExecuteSqlRaw(sql, p);
+        db.Database.ExecuteSqlRaw(TestDb.Sql(sql), p);
     }
 
     private static string Repo()
@@ -602,7 +602,7 @@ public sealed class BillingTests(TriggerSuiteFixture fx) : IClassFixture<Trigger
         using var _ = TenantScope.HostWide(); using var __ = WorkspaceScope.HostWide();
         await using var db = r.K.Db.CreateDbContext();
         var c = db.Database.GetDbConnection(); await c.OpenAsync();
-        await using var cmd = c.CreateCommand(); cmd.CommandText = sql;
+        await using var cmd = c.CreateCommand(); cmd.CommandText = TestDb.Sql(sql);
         return Convert.ToInt64(await cmd.ExecuteScalarAsync());
     }
 

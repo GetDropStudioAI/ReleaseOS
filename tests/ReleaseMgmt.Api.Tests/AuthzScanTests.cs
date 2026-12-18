@@ -214,7 +214,7 @@ public class AuthzScanTests
     /// dispatches of the same T-minus item (a double click, two tabs, a retry) both passed the check, both posted to the Teams/Slack channel and both wrote a
     /// dispatch row. Dispatches of one schedule item are now serialised, so the second one sees the item sent and is refused before anything is posted.
     /// </summary>
-    [Fact]
+    [SqliteOnlyFact("opens the SQLite database file directly (app.db); needs the provider-neutral SQL helper of REOS-225 step 2")]
     public async Task SEC_A4_Two_concurrent_dispatches_of_one_schedule_item_post_to_the_channel_once()
     {
         using var root = new ApiFactory();

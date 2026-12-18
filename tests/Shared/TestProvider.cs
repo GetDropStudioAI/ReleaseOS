@@ -1,0 +1,51 @@
+using Xunit.Abstractions;
+using Xunit.Sdk;
+
+namespace ReleaseMgmt.Tests.Shared;
+
+/// <summary>
+/// REOS-225: which database the xUnit suites run on, chosen by one environment variable. Default (unset, or anything but "Postgres") is SQLite exactly as before.
+/// <c>REOS_TEST_PROVIDER=Postgres</c> with <c>REOS_PG_DSN</c> (the variable the Postgres oracle already uses) runs the same tests on Postgres. Postgres selected without a DSN is an error, never a quiet fall back to SQLite.
+/// This file is linked into every test project that has a provider switch (tests/Shared).
+/// </summary>
+public static class TestProvider
+{
+    public const string ProviderVariable = "REOS_TEST_PROVIDER";
+    public const string DsnVariable = "REOS_PG_DSN";
+
+    public static bool IsPostgres { get; } = Resolve();
+
+    public static string? Dsn => Environment.GetEnvironmentVariable(DsnVariable);
+
+    private static bool Resolve()
+    {
+        if (!string.Equals(Environment.GetEnvironmentVariable(ProviderVariable), "Postgres", StringComparison.OrdinalIgnoreCase)) return false;
+        if (string.IsNullOrWhiteSpace(Dsn))
+            throw new InvalidOperationException($"{ProviderVariable}=Postgres needs {DsnVariable} (for example postgresql://postgres@localhost:5432/reos_test). Refusing to fall back to SQLite silently.");
+        return true;
+    }
+
+    public static string SkipMessage(string reason) => $"SqliteOnly: {reason} (skipped on Postgres, {ProviderVariable}=Postgres)";
+}
+
+/// <summary>Marks a test that only makes sense on SQLite (it opens the database file, uses a PRAGMA, a SQLite backup or migration, ...). On Postgres it is reported as Skipped with the reason, never silently dropped. Filter with <c>--filter "Category=SqliteOnly"</c>.</summary>
+[TraitDiscoverer("ReleaseMgmt.Tests.Shared.SqliteOnlyTraitDiscoverer", "ReleaseMgmt." + AssemblyMarker.Name)]
+[AttributeUsage(AttributeTargets.Method, AllowMultiple = false)]
+public sealed class SqliteOnlyFactAttribute : FactAttribute, ITraitAttribute
+{
+    public SqliteOnlyFactAttribute(string reason) { Reason = reason; if (TestProvider.IsPostgres) Skip = TestProvider.SkipMessage(reason); }
+    public string Reason { get; }
+}
+
+[TraitDiscoverer("ReleaseMgmt.Tests.Shared.SqliteOnlyTraitDiscoverer", "ReleaseMgmt." + AssemblyMarker.Name)]
+[AttributeUsage(AttributeTargets.Method, AllowMultiple = false)]
+public sealed class SqliteOnlyTheoryAttribute : TheoryAttribute, ITraitAttribute
+{
+    public SqliteOnlyTheoryAttribute(string reason) { Reason = reason; if (TestProvider.IsPostgres) Skip = TestProvider.SkipMessage(reason); }
+    public string Reason { get; }
+}
+
+public sealed class SqliteOnlyTraitDiscoverer : ITraitDiscoverer
+{
+    public IEnumerable<KeyValuePair<string, string>> GetTraits(IAttributeInfo traitAttribute) => [new("Category", "SqliteOnly")];
+}

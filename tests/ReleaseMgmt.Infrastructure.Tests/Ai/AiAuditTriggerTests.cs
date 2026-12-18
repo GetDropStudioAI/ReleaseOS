@@ -1,3 +1,4 @@
+using System.Data.Common;
 using Microsoft.Data.Sqlite;
 
 namespace ReleaseMgmt.Infrastructure.Tests.Ai;
@@ -11,20 +12,20 @@ public sealed class AiAuditTriggerTests(TriggerSuiteFixture fx) : IClassFixture<
     private const string Now = TriggerSuiteFixture.Now;
     private static string H(char c) => new(c, 64);
 
-    private static void Allowed(SqliteConnection db, string sql, string label, params object?[] p)
+    private static void Allowed(DbConnection db, string sql, string label, params object?[] p)
     {
         try { TriggerSuiteFixture.Run(db, sql, p); }
-        catch (SqliteException e) { Assert.Fail($"{label}: expected allowed, blocked: {e.Message}"); }
+        catch (DbException e) when (TestDb.IsRuleViolation(e, out _)) { Assert.Fail($"{label}: expected allowed, blocked: {e.Message}"); }
     }
 
-    private static void Blocked(SqliteConnection db, string sql, string expect, string label, params object?[] p)
+    private static void Blocked(DbConnection db, string sql, string expect, string label, params object?[] p)
     {
-        var e = Assert.Throws<SqliteException>(() => TriggerSuiteFixture.Run(db, sql, p));
-        Assert.Equal(19, e.SqliteErrorCode);
+        var e = TestDb.ThrowsRule(() => TriggerSuiteFixture.Run(db, sql, p));
+        Assert.NotNull(e);
         Assert.True(e.Message.Contains(expect), $"{label}: expected '{expect}', got: {e.Message}");
     }
 
-    private SqliteConnection Db()
+    private DbConnection Db()
     {
         var db = fx.Fresh();
         TriggerSuiteFixture.Run(db, $@"
@@ -88,5 +89,5 @@ public sealed class AiAuditTriggerTests(TriggerSuiteFixture fx) : IClassFixture<
         Blocked(db, $"INSERT INTO AiActions(Id,Feature,Provider,PromptTemplateVersion,Outcome,OutputText,OutputHash,RequestedAt,Decision) VALUES('x','risk-score','fake','u','Blocked','leak','{H('a')}','{Now}','NotApplicable')", "CHECK", "a refusal carrying output");
     }
 
-    private static string? Scalar(SqliteConnection db, string sql) { using var c = db.CreateCommand(); c.CommandText = sql; return c.ExecuteScalar() as string; }
+    private static string? Scalar(DbConnection db, string sql) { using var c = db.CreateCommand(); c.CommandText = TestDb.Sql(sql); return c.ExecuteScalar() as string; }
 }

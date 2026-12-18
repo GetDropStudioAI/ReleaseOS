@@ -124,7 +124,7 @@ public class InboundWebhookTests
         Assert.Equal(HttpStatusCode.Unauthorized, (await f.CreateClient().GetAsync("/api/v1/inbound-webhooks")).StatusCode);
     }
 
-    [Fact]
+    [SqliteOnlyFact("opens the SQLite database file directly (app.db); needs the provider-neutral SQL helper of REOS-225 step 2")]
     public async Task The_secret_is_shown_once_stored_only_protected_and_never_audited_or_listed()
     {
         using var e = await Start();

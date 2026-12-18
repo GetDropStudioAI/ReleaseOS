@@ -149,7 +149,7 @@ public class ImportExportTests
     private static int Counts(JsonElement preview, string what) => preview.GetProperty("counts").GetProperty(what).GetInt32();
 
     // ---- THE acceptance: one bad row commits nothing and reports row + column -------------------------------------------------------------
-    [Fact]
+    [SqliteOnlyFact("opens the SQLite database file directly (app.db); needs the provider-neutral SQL helper of REOS-225 step 2")]
     public async Task An_import_with_one_bad_row_in_a_large_file_commits_nothing_and_reports_exactly_that_row_and_column()
     {
         var w = await Build(); using var _ = w.F;
@@ -194,7 +194,7 @@ public class ImportExportTests
         Assert.Equal("2000", Scalar(w.F, "SELECT COUNT(*) FROM AuditEvents WHERE EntityType='Holiday' AND Action='ImportInsert'"));
     }
 
-    [Fact]
+    [SqliteOnlyFact("opens the SQLite database file directly (app.db); needs the provider-neutral SQL helper of REOS-225 step 2")]
     public async Task One_bad_cell_in_a_multi_column_kind_names_the_column_and_blocks_the_good_rows_too()
     {
         var w = await Build(); using var _ = w.F;
@@ -210,7 +210,7 @@ public class ImportExportTests
         Assert.Equal(["new", "error", "new"], rows);
     }
 
-    [Fact]
+    [SqliteOnlyFact("opens the SQLite database file directly (app.db); needs the provider-neutral SQL helper of REOS-225 step 2")]
     public async Task The_trigger_is_the_backstop_a_job_with_errors_cannot_be_marked_committed_even_by_hand()
     {
         var w = await Build(); using var _ = w.F;
@@ -338,7 +338,7 @@ public class ImportExportTests
     }
 
     // ---- Append / Upsert, audit, versions ---------------------------------------------------------------------------------------------
-    [Fact]
+    [SqliteOnlyFact("opens the SQLite database file directly (app.db); needs the provider-neutral SQL helper of REOS-225 step 2")]
     public async Task Append_refuses_an_existing_key_at_its_row_and_column_and_commits_nothing()
     {
         var w = await Build(); using var _ = w.F;
@@ -806,7 +806,7 @@ public class ImportExportTests
     }
 
     // ---- THE round trip: every grid that has an import kind re-imports unchanged, from CSV and from XLSX ------------------------------------
-    [Theory]
+    [SqliteOnlyTheory("opens the SQLite database file directly (app.db); needs the provider-neutral SQL helper of REOS-225 step 2")]
     [InlineData("users", "Users")]
     [InlineData("teams", "Teams")]
     [InlineData("holidays", "Holidays")]

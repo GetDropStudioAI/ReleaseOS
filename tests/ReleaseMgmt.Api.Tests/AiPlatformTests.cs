@@ -118,7 +118,7 @@ public class AiPlatformTests
         Assert.Equal(HttpStatusCode.NotFound, (await rte.GetAsync("/api/v1/ai/preflight")).StatusCode);
     }
 
-    [Fact]
+    [SqliteOnlyFact("opens the SQLite database file directly (app.db); needs the provider-neutral SQL helper of REOS-225 step 2")]
     public async Task The_key_is_write_only_and_appears_in_no_response_log_config_or_database()
     {
         using var f = Factory(extra: new() { ["Ai:Provider"] = "anthropic" });

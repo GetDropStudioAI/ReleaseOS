@@ -503,7 +503,7 @@ public class EmailDeliveryTests
         Assert.Equal(HttpStatusCode.Unauthorized, (await e.F.CreateClient().GetAsync("/api/v1/me/notification-preferences")).StatusCode);
     }
 
-    [Fact]
+    [SqliteOnlyFact("opens the SQLite database file directly (app.db); needs the provider-neutral SQL helper of REOS-225 step 2")]
     public async Task The_log_and_status_show_what_was_sent_and_what_failed_without_a_credential_anywhere()
     {
         using var e = await Start(true, null, ("Notifications:Email:Smtp:UserName", "mailer"));

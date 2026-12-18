@@ -230,7 +230,7 @@ public class SessionEndAndSignInTests
         return rows;
     }
 
-    [Fact]
+    [SqliteOnlyFact("opens the SQLite database file directly (app.db); needs the provider-neutral SQL helper of REOS-225 step 2")]
     public async Task REOS_64_first_sign_in_is_audited_and_signing_in_again_unchanged_writes_nothing()
     {
         using var f = new ApiFactory();
@@ -247,7 +247,7 @@ public class SessionEndAndSignInTests
         Assert.Equal("1", Scalar(f, $"SELECT Version FROM Users WHERE Id='{id}'"));
     }
 
-    [Fact]
+    [SqliteOnlyFact("opens the SQLite database file directly (app.db); needs the provider-neutral SQL helper of REOS-225 step 2")]
     public async Task REOS_64_a_role_change_at_sign_in_is_one_audit_row_with_old_and_new_values_and_a_version_bump()
     {
         using var f = new ApiFactory();
@@ -264,7 +264,7 @@ public class SessionEndAndSignInTests
         Assert.Equal(Roles.ReleaseManager, Scalar(f, $"SELECT Role FROM Users WHERE Id='{id}'"));
     }
 
-    [Fact]
+    [SqliteOnlyFact("opens the SQLite database file directly (app.db); needs the provider-neutral SQL helper of REOS-225 step 2")]
     public async Task REOS_64_reactivation_at_sign_in_is_audited_and_bumps_the_version()
     {
         using var f = new ApiFactory();

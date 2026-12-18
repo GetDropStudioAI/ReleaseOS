@@ -254,7 +254,7 @@ public class WorkspaceIsolationTests
         return Encoding.UTF8.GetString(bytes);
     }
 
-    [Fact]
+    [SqliteOnlyFact("opens the SQLite database file directly (app.db); needs the provider-neutral SQL helper of REOS-225 step 2")]
     public async Task A_member_of_another_workspace_can_neither_read_nor_change_anything_through_any_endpoint()
     {
         using var f = new ApiFactory();

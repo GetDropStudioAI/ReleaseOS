@@ -311,7 +311,7 @@ public sealed class GitHubAppTests(TriggerSuiteFixture fx) : IClassFixture<Trigg
 
     // ---- the private key ------------------------------------------------------------------------------------------------------------
 
-    [Fact]
+    [SqliteOnlyFact("reads the SQLite database file's bytes to prove no secret is in it")]
     public async Task The_private_key_is_validated_and_never_in_the_database_an_audit_row_or_an_alert()
     {
         var c = New();

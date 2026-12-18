@@ -87,7 +87,7 @@ public class ClientTests
         Assert.Equal(0, Count(f, "SELECT COUNT(*) FROM AuditEvents WHERE EntityType='Client'"));
     }
 
-    [Fact]
+    [SqliteOnlyFact("opens the SQLite database file directly (app.db); needs the provider-neutral SQL helper of REOS-225 step 2")]
     public async Task The_trigger_holds_the_same_rule_when_a_row_is_written_around_the_service()
     {
         var (f, rte, cert, _) = await World(); using var _f = f;
@@ -101,7 +101,7 @@ public class ClientTests
         Assert.Contains("needs a CERT environment", Fails("INSERT INTO Clients(Id,Name,Segment,CreatedAt) VALUES('x2','Y','OnDemand','2026-10-01T00:00:00Z')"));
     }
 
-    [Fact]
+    [SqliteOnlyFact("opens the SQLite database file directly (app.db); needs the provider-neutral SQL helper of REOS-225 step 2")]
     public async Task A_client_belongs_to_one_workspace_and_its_environment_is_that_workspaces()
     {
         var (f, rte, cert, _) = await World(); using var _f = f;

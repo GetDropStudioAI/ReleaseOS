@@ -58,6 +58,7 @@ python3 tests/tools/test_workflows.py           # after editing .github/workflow
 python3 tools/infra_audit.py [--validate] && python3 tests/tools/test_infra.py   # REOS-204: offline lint + residency rules over infra/; --validate also runs real terraform fmt/validate on a temp copy when a binary and the plugin registry are reachable (nothing is ever planned or applied)
 python3 tests/reference/seed_and_query.py       # seeds history through the triggers, runs all 24 metrics and the executive cases
 python3 tests/reference/test_parity.py          # Postgres track (REOS-198; needs psycopg2 + REOS_PG_DSN): SQLite/Postgres rule parity, a proving case per trigger
+REOS_TEST_PROVIDER=Postgres REOS_PG_DSN=postgresql://postgres@localhost:5432/reos_test dotnet test tests/ReleaseMgmt.Infrastructure.Tests   # REOS-225: the same xUnit suites on Postgres (SQLite stays the default; Category=SqliteOnly tests are skipped loudly; failures are REOS-226's list, see docs/reviews/REOS-225.md)
 python3 tests/reference/test_migration.py       # Postgres track: SQLite -> Postgres data migration rehearsal (tools/migrate_sqlite_to_pg.py)
 python3 tests/reference/seed_and_query.py --write   # regenerates fixtures/seed.db + expected_metrics.json (only if schema/analytics change)
 python3 tools/gen_entities.py                   # regenerate Domain entities + EF model map after any db/schema.sql change

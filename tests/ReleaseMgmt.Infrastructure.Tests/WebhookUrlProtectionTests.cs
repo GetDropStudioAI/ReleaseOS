@@ -1,3 +1,4 @@
+using System.Data.Common;
 using System.Text;
 using Microsoft.AspNetCore.DataProtection;
 using Microsoft.Data.Sqlite;
@@ -35,7 +36,7 @@ public sealed class WebhookUrlProtectionTests(TriggerSuiteFixture fx) : IClassFi
     private static object? Scalar(string path, string sql)
     {
         using var c = TriggerSuiteFixture.Open(path); using var cmd = c.CreateCommand();
-        cmd.CommandText = sql;
+        cmd.CommandText = TestDb.Sql(sql);
         var v = cmd.ExecuteScalar();
         return v is DBNull ? null : v;
     }
@@ -110,10 +111,10 @@ public sealed class WebhookUrlProtectionTests(TriggerSuiteFixture fx) : IClassFi
 
         // and the database now refuses a plaintext address and a second row for the same address
         using var c = TriggerSuiteFixture.Open(path);
-        Assert.Contains("CHECK", Assert.Throws<SqliteException>(() => TriggerSuiteFixture.Run(c,
+        Assert.Contains("CHECK", TestDb.ThrowsRule(() => TriggerSuiteFixture.Run(c,
             $"INSERT INTO WebhookDestinations(Id,Name,Host,ProtectedUrl,UrlHmac,Kind) VALUES('w3','x','hooks.slack.com','{UrlA}','{new string('c', 64)}','Slack')")).Message);
         var dup = vault.Protect(UrlA);
-        Assert.Contains("UNIQUE", Assert.Throws<SqliteException>(() => TriggerSuiteFixture.Run(c,
+        Assert.Contains("UNIQUE", TestDb.ThrowsRule(() => TriggerSuiteFixture.Run(c,
             $"INSERT INTO WebhookDestinations(Id,Name,Host,ProtectedUrl,UrlHmac,Kind) VALUES('w3','x','hooks.slack.com','{dup.ProtectedUrl}','{dup.UrlHmac}','Slack')")).Message);
     }
 

@@ -133,7 +133,7 @@ public class FieldLimitTests
     private static IEnumerable<Type> Reachable(Type t) =>
         new[] { t }.Concat(t.GetProperties().Select(p => ElementOf(p.PropertyType) ?? p.PropertyType).Where(FieldLimits.Covers).Where(x => x != t).SelectMany(Reachable));
 
-    [Fact]
+    [SqliteOnlyFact("opens the SQLite database file directly (app.db); needs the provider-neutral SQL helper of REOS-225 step 2")]
     public async Task An_over_long_value_in_any_field_of_any_JSON_write_route_is_422_FieldTooLong_and_writes_nothing()
     {
         using var f = new ApiFactory();

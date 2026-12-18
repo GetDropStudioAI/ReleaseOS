@@ -23,8 +23,7 @@ public sealed class SchemaContractTests : IDisposable
     private string Migrated()
     {
         var path = Path.Combine(_dir, "migrated.db");
-        using var db = new ReleaseDbContext(new DbContextOptionsBuilder<ReleaseDbContext>()
-            .UseSqlite($"Data Source={path};Pooling=False").AddInterceptors(new SqliteConnectionInterceptor()).Options);
+        using var db = TestDb.Context(path);
         db.Database.Migrate();
         return path;
     }
@@ -52,7 +51,7 @@ public sealed class SchemaContractTests : IDisposable
         return rows;
     }
 
-    [Fact]
+    [SqliteOnlyFact("checks the EF-migrated SQLite database against db/schema.sql (Postgres has its own oracle: tests/reference/test_parity.py)")]
     public void Migrated_database_has_exactly_the_trigger_names_in_schema_sql()
     {
         var expected = Regex.Matches(_schemaText, @"^CREATE TRIGGER (\w+)", RegexOptions.Multiline).Select(m => m.Groups[1].Value).Order().ToList();
@@ -61,7 +60,7 @@ public sealed class SchemaContractTests : IDisposable
         Assert.Equal(expected, actual);
     }
 
-    [Fact]
+    [SqliteOnlyFact("checks the EF-migrated SQLite database against db/schema.sql (Postgres has its own oracle: tests/reference/test_parity.py)")]
     public void Migrated_database_matches_schema_sql_tables_indexes_and_triggers_verbatim()
     {
         var migrated = Master(Migrated());
@@ -72,7 +71,7 @@ public sealed class SchemaContractTests : IDisposable
         foreach (var (a, b) in reference.Zip(migrated)) Assert.Equal(a.Sql, b.Sql); // DDL text identical, incl. CHECKs
     }
 
-    [Fact]
+    [SqliteOnlyFact("checks the EF-migrated SQLite database against db/schema.sql (Postgres has its own oracle: tests/reference/test_parity.py)")]
     public void Migrated_database_starts_with_the_default_workspace_and_raw_rows_land_in_it()
     {
         using var c = new SqliteConnection($"Data Source={Migrated()};Pooling=False");
@@ -85,7 +84,7 @@ public sealed class SchemaContractTests : IDisposable
         Assert.Equal(ReleaseMgmt.Domain.Common.WorkspaceIds.Default, new ReleaseMgmt.Domain.Entities.ReleaseTrains().WorkspaceId);   // EF writes it too
     }
 
-    [Fact]
+    [SqliteOnlyFact("checks the EF-migrated SQLite database against db/schema.sql (Postgres has its own oracle: tests/reference/test_parity.py)")]
     public void Trigger_creation_order_matches_file_order()
     {
         var expected = Regex.Matches(_schemaText, @"^CREATE TRIGGER (\w+)", RegexOptions.Multiline).Select(m => m.Groups[1].Value).ToList();
@@ -99,7 +98,7 @@ public sealed class SchemaContractTests : IDisposable
         Assert.Equal(expected, actual);
     }
 
-    [Fact]
+    [SqliteOnlyFact("checks the EF-migrated SQLite database against db/schema.sql (Postgres has its own oracle: tests/reference/test_parity.py)")]
     public void EF_model_maps_every_table_and_column_and_nothing_else()
     {
         var path = Migrated();
@@ -127,7 +126,7 @@ public sealed class SchemaContractTests : IDisposable
         }
     }
 
-    [Fact]
+    [SqliteOnlyFact("checks the EF-migrated SQLite database against db/schema.sql (Postgres has its own oracle: tests/reference/test_parity.py)")]
     public void Every_entity_uses_the_no_RETURNING_save_path()
     {
         using var db = new ReleaseDbContext(new DbContextOptionsBuilder<ReleaseDbContext>().UseSqlite("Data Source=:memory:").Options);

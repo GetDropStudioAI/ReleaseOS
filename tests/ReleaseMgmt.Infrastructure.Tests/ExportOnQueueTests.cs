@@ -22,7 +22,7 @@ public sealed class ExportOnQueueTests(TriggerSuiteFixture fx) : IClassFixture<T
 {
     private sealed class Factory(string path) : IDbContextFactory<ReleaseDbContext>
     {
-        public ReleaseDbContext CreateDbContext() => new(new DbContextOptionsBuilder<ReleaseDbContext>().UseSqlite($"Data Source={path};Pooling=False").AddInterceptors(new SqliteConnectionInterceptor()).Options);
+        public ReleaseDbContext CreateDbContext() => TestDb.Context(path);
     }
 
     private sealed class Sink : IAlertSink
@@ -73,7 +73,7 @@ public sealed class ExportOnQueueTests(TriggerSuiteFixture fx) : IClassFixture<T
         return new Env { Path = path, Dir = dir, Time = time, Jobs = jobs, Worker = worker, Alerts = sink, Queue = jq, Runner = runner };
     }
 
-    [Fact]
+    [SqliteOnlyFact("uses SqliteAnalyticsConnectionFactory (db/analytics.sql is SQLite SQL; on Postgres the analytics answer 501 until it is translated)")]
     public async Task With_the_key_off_nothing_is_queued_and_the_in_process_worker_renders_as_before()
     {
         var e = NewEnv(queue: false);
@@ -84,7 +84,7 @@ public sealed class ExportOnQueueTests(TriggerSuiteFixture fx) : IClassFixture<T
         Assert.Equal("Done", e.Scalar("SELECT Status FROM ExportJobs WHERE Id=?", r.Value!.Id));
     }
 
-    [Fact]
+    [SqliteOnlyFact("uses SqliteAnalyticsConnectionFactory (db/analytics.sql is SQLite SQL; on Postgres the analytics answer 501 until it is translated)")]
     public async Task The_queue_renders_the_export_once_with_its_hash_and_file_and_a_second_pass_does_nothing()
     {
         var e = NewEnv(queue: true);
@@ -103,7 +103,7 @@ public sealed class ExportOnQueueTests(TriggerSuiteFixture fx) : IClassFixture<T
         Assert.Equal(1, e.Count("SELECT COUNT(*) FROM AuditEvents WHERE EntityType='ExportJob' AND EntityId=? AND Action='Complete'", id));
     }
 
-    [Fact]
+    [SqliteOnlyFact("uses SqliteAnalyticsConnectionFactory (db/analytics.sql is SQLite SQL; on Postgres the analytics answer 501 until it is translated)")]
     public async Task A_host_that_dies_mid_render_costs_nothing_another_host_renders_it_after_the_lease()
     {
         var a = NewEnv(queue: true, "host-a");
@@ -125,7 +125,7 @@ public sealed class ExportOnQueueTests(TriggerSuiteFixture fx) : IClassFixture<T
         Assert.Equal(1, b.Count("SELECT COUNT(*) FROM AuditEvents WHERE EntityType='ExportJob' AND EntityId=? AND Action='Resume'", id));
     }
 
-    [Fact]
+    [SqliteOnlyFact("uses SqliteAnalyticsConnectionFactory (db/analytics.sql is SQLite SQL; on Postgres the analytics answer 501 until it is translated)")]
     public async Task An_export_that_cannot_be_rendered_still_ends_Failed_with_its_alert_and_the_queue_job_is_done()
     {
         var e = NewEnv(queue: true);
@@ -138,7 +138,7 @@ public sealed class ExportOnQueueTests(TriggerSuiteFixture fx) : IClassFixture<T
         Assert.Equal("Done", e.Scalar("SELECT Status FROM Jobs WHERE IdempotencyKey=?", "export:" + r.Value.Id));   // the failure is the export's own record; the queue's work is complete
     }
 
-    [Fact]
+    [SqliteOnlyFact("uses SqliteAnalyticsConnectionFactory (db/analytics.sql is SQLite SQL; on Postgres the analytics answer 501 until it is translated)")]
     public async Task An_export_whose_worker_keeps_dying_ends_Failed_not_Running_for_ever()
     {
         var e = NewEnv(queue: true);
@@ -156,7 +156,7 @@ public sealed class ExportOnQueueTests(TriggerSuiteFixture fx) : IClassFixture<T
         Assert.True(e.Count("SELECT COUNT(*) FROM SyncAlerts WHERE SourceSystem='Export' AND Kind='ExportFailed' AND IsResolved=0") >= 1);   // the dead letter and the failed export are both visible (rule 8)
     }
 
-    [Fact]
+    [SqliteOnlyFact("uses SqliteAnalyticsConnectionFactory (db/analytics.sql is SQLite SQL; on Postgres the analytics answer 501 until it is translated)")]
     public async Task The_queue_runs_the_retention_purge_as_an_hourly_schedule_only_in_queue_mode()
     {
         var off = NewEnv(queue: false);

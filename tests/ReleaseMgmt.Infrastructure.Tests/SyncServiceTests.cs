@@ -114,7 +114,7 @@ public sealed class SyncServiceTests(TriggerSuiteFixture fx) : IClassFixture<Tri
     private static string Scan(string path) => Convert.ToHexStringLower(ReadShared(path));
     private static bool Contains(byte[] haystack, string needle) => haystack.AsSpan().IndexOf(Encoding.UTF8.GetBytes(needle)) >= 0;
 
-    [Fact]
+    [SqliteOnlyFact("reads the SQLite database file's bytes to prove no secret is in it")]
     public async Task Credentials_are_stored_protected_outside_SQLite_and_the_database_file_never_holds_the_secret()
     {
         var e = NewEnv(fx, serviceNow: false);

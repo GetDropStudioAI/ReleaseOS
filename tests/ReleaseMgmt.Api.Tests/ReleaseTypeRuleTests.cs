@@ -88,7 +88,7 @@ public class ReleaseTypeRuleTests
         Assert.Contains(prod!, Scalar(f, $"SELECT AfterJson FROM AuditEvents WHERE EntityId='{id}' AND EntityType='ReleaseTrain' AND Action='Create'"));   // the same transaction wrote the audit row, with the type
     }
 
-    [Fact]
+    [SqliteOnlyFact("opens the SQLite database file directly (app.db); needs the provider-neutral SQL helper of REOS-225 step 2")]
     public async Task The_trigger_is_the_backstop_a_row_inserted_by_SQL_without_a_type_is_refused_in_a_workspace_with_types()
     {
         using var f = new ApiFactory(settings: Seeded);
@@ -175,7 +175,7 @@ public class ReleaseTypeRuleTests
         Assert.NotNull(prod.GetProperty("id").GetString());
     }
 
-    [Fact]
+    [SqliteOnlyFact("opens the SQLite database file directly (app.db); needs the provider-neutral SQL helper of REOS-225 step 2")]
     public async Task The_type_list_is_managed_by_planners_with_If_Match_and_every_write_is_audited()
     {
         using var f = new ApiFactory(settings: Seeded);
@@ -362,7 +362,7 @@ public class AnalyticsTypeFilterTests(AnalyticsFixture fx) : IClassFixture<Analy
         return JsonDocument.Parse(await r.Content.ReadAsStringAsync()).RootElement.GetProperty("rows");
     }
 
-    [Fact]
+    [SqliteOnlyFact("opens the SQLite database file directly (app.db); needs the provider-neutral SQL helper of REOS-225 step 2")]
     public async Task The_two_types_add_up_to_the_whole_for_the_release_level_metrics_and_an_unknown_type_is_empty()
     {
         foreach (var m in new[] { "M1", "M10" })   // aggregate rows: completed trains
@@ -385,7 +385,7 @@ public class AnalyticsTypeFilterTests(AnalyticsFixture fx) : IClassFixture<Analy
         Assert.Equal(months, (await Rows("M15", "tA")).EnumerateArray().Sum(r => r.GetProperty("completed").GetInt64()) + (await Rows("M15", "tB")).EnumerateArray().Sum(r => r.GetProperty("completed").GetInt64()));
     }
 
-    [Fact]
+    [SqliteOnlyFact("opens the SQLite database file directly (app.db); needs the provider-neutral SQL helper of REOS-225 step 2")]
     public async Task The_workbook_names_the_type_it_is_limited_to()
     {
         var c = await Client();

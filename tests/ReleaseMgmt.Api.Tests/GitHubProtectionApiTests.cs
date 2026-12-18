@@ -151,7 +151,7 @@ public class GitHubProtectionApiTests
 
     // ---- connecting ---------------------------------------------------------------------------------------------------------------------
 
-    [Fact]
+    [SqliteOnlyFact("opens the SQLite database file directly (app.db); needs the provider-neutral SQL helper of REOS-225 step 2")]
     public async Task Only_administrators_connect_and_everyone_signed_in_reads_the_decisions_and_no_answer_carries_the_key_or_the_secret()
     {
         using var w = await Make(rule: false);

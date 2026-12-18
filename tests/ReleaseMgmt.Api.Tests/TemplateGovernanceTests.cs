@@ -234,7 +234,7 @@ public class TemplateGovernanceTests
         Assert.Equal(HttpStatusCode.OK, (await TryApprove(rm2, edited)).StatusCode);
     }
 
-    [Fact]
+    [SqliteOnlyFact("opens the SQLite database file directly (app.db); needs the provider-neutral SQL helper of REOS-225 step 2")]
     public async Task The_trigger_refuses_an_author_approving_whatever_wrote_the_row()
     {
         var (f, rte, _, _, _) = await Setup(); using var _f = f;
@@ -390,7 +390,7 @@ public class TemplateGovernanceTests
 
     // ---- locked Compliance gates (Q8)
 
-    [Fact]
+    [SqliteOnlyFact("opens the SQLite database file directly (app.db); needs the provider-neutral SQL helper of REOS-225 step 2")]
     public async Task A_Compliance_gate_from_an_approved_template_cannot_be_removed_or_downgraded_on_the_release()
     {
         var (f, rte, rm, _, gov) = await Setup(); using var _f = f;

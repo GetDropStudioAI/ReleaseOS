@@ -20,31 +20,21 @@ public class LifecycleContractTests
 
     internal static string UserId(ApiFactory f, string email)
     {
-        using var c = new SqliteConnection($"Data Source={f.DbPath};Pooling=False");
-        c.Open();
-        using var cmd = c.CreateCommand();
-        cmd.CommandText = "SELECT Id FROM Users WHERE Email = $e";
-        cmd.Parameters.AddWithValue("$e", email);
-        return (string)cmd.ExecuteScalar()!;
+        using var c = f.OpenDb();   // REOS-225: SQLite file or Postgres database, whichever the host runs on
+        return (string)RawSql.Scalar(c, "SELECT Id FROM Users WHERE Email = ?", email)!;
     }
 
     internal static void Sql(ApiFactory f, string sql)
     {
-        using var c = new SqliteConnection($"Data Source={f.DbPath};Pooling=False");
-        c.Open();
-        using var cmd = c.CreateCommand();
-        cmd.CommandText = sql;
-        cmd.ExecuteNonQuery();
+        using var c = f.OpenDb();
+        RawSql.Run(c, sql);
     }
 
     /// <summary>Train t1 (High risk, target 2026-10-30) with g1 Code Freeze (Standard, owned by rteId) and g2 Compliance Sign-off (owned by govId), one open task each.</summary>
     internal static string Scalar(ApiFactory f, string sql)
     {
-        using var c = new SqliteConnection($"Data Source={f.DbPath};Pooling=False");
-        c.Open();
-        using var cmd = c.CreateCommand();
-        cmd.CommandText = sql;
-        return Convert.ToString(cmd.ExecuteScalar())!;
+        using var c = f.OpenDb();
+        return Convert.ToString(RawSql.Scalar(c, sql))!;
     }
 
     internal static void SeedTrain(ApiFactory f, string rteId, string govId) => Sql(f, $@"
@@ -174,7 +164,7 @@ public class LifecycleContractTests
         Assert.Equal(HttpStatusCode.Forbidden, (await Post(owner, "/api/v1/gates/g2:fail")).Status); // owned by someone else
     }
 
-    [Fact]
+    [SqliteOnlyFact("opens the SQLite database file directly (app.db); needs the provider-neutral SQL helper of REOS-225 step 2")]
     public async Task Changing_the_target_date_recomputes_gate_due_dates()
     {
         using var f = new ApiFactory();
@@ -188,7 +178,7 @@ public class LifecycleContractTests
     }
 
     // ---- the DbRule safety net --------------------------------------------------------------------------------------
-    [Fact]
+    [SqliteOnlyFact("opens the SQLite database file directly (app.db); needs the provider-neutral SQL helper of REOS-225 step 2")]
     public async Task Escaped_trigger_abort_is_mapped_to_422_DbRule()
     {
         var ctx = new DefaultHttpContext();

@@ -7,7 +7,7 @@ namespace ReleaseMgmt.Infrastructure.Tests.Residency;
 /// <summary>
 /// REOS-204 (docs/BLUE_GREEN.md): <c>migrate --expand-only</c>, and the proof that the OLD build keeps working against a database the expand steps have advanced.
 /// "The old build" is the schema at upgrade 027 (the last maintenance-window script): its migration ids, its tables, and the statements it issues (<see cref="OldBuildWrites"/>).
-/// The steps are the real scripts 028 to 036 from db/upgrades, run by the same code the migrate task runs.
+/// The steps are the real scripts 028 to 037 from db/upgrades, run by the same code the migrate task runs.
 /// </summary>
 public sealed class ExpandOnlyMigratorTests : IDisposable
 {
@@ -85,13 +85,13 @@ public sealed class ExpandOnlyMigratorTests : IDisposable
     }
 
     [Fact]
-    public void The_plan_from_the_old_builds_schema_is_exactly_scripts_028_to_036_in_order()
+    public void The_plan_from_the_old_builds_schema_is_exactly_scripts_028_to_037_in_order()
     {
         var scripts = ExpandOnlyMigrator.LoadScripts(UpgradesDir);
         string[] known;
         using (var ctx = Open(Path.Combine(_dir, "x.db"))) known = ctx.Database.GetMigrations().ToArray();
         var plan = ExpandOnlyMigrator.Plan(scripts, OldBuildIds, known);
-        Assert.Equal(Enumerable.Range(28, 9), plan.Select(s => s.Number));
+        Assert.Equal(Enumerable.Range(28, 10), plan.Select(s => s.Number));
         Assert.Empty(ExpandOnlyMigrator.Refusals(plan));
         Assert.Empty(ExpandOnlyMigrator.Plan(scripts, known, known));   // at this build's schema: nothing to do
     }
@@ -108,7 +108,7 @@ public sealed class ExpandOnlyMigratorTests : IDisposable
         var oldShape = TableColumns(path);
         var (code, @out, err) = Run(path, UpgradesDir);
         Assert.True(code == 0, err);
-        for (var n = 28; n <= 36; n++) Assert.Contains($"applied {n:000}_", @out);
+        for (var n = 28; n <= 37; n++) Assert.Contains($"applied {n:000}_", @out);
 
         // the old build's own start-up decision, with ITS known ids (what an old-colour task does when it restarts): not refused, and it does not migrate
         Assert.Equal(UpgradeState.AheadOfThisBuild, UpgradeGuard.Classify(OldBuildIds, History(path).Split(',')));
@@ -165,7 +165,7 @@ public sealed class ExpandOnlyMigratorTests : IDisposable
     [Fact]
     public void A_database_at_this_builds_schema_has_nothing_to_do()
     {
-        var path = DatabaseAt(36);
+        var path = DatabaseAt(37);
         var (code, @out, err) = Run(path, UpgradesDir);
         Assert.Equal(0, code); Assert.Equal("", err);
         Assert.Contains("Nothing to do", @out);

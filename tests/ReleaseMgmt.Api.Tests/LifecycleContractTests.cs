@@ -20,6 +20,7 @@ public class LifecycleContractTests
 
     internal static string UserId(ApiFactory f, string email)
     {
+        if (f.PgDb is { } pg) return (string)PgTestDb.Scalar(pg, "SELECT Id FROM Users WHERE Email = $e", ("$e", email))!;
         using var c = new SqliteConnection($"Data Source={f.DbPath};Pooling=False");
         c.Open();
         using var cmd = c.CreateCommand();
@@ -30,6 +31,7 @@ public class LifecycleContractTests
 
     internal static void Sql(ApiFactory f, string sql)
     {
+        if (f.PgDb is { } pg) { PgTestDb.NonQuery(pg, sql); return; }
         using var c = new SqliteConnection($"Data Source={f.DbPath};Pooling=False");
         c.Open();
         using var cmd = c.CreateCommand();
@@ -40,6 +42,7 @@ public class LifecycleContractTests
     /// <summary>Train t1 (High risk, target 2026-10-30) with g1 Code Freeze (Standard, owned by rteId) and g2 Compliance Sign-off (owned by govId), one open task each.</summary>
     internal static string Scalar(ApiFactory f, string sql)
     {
+        if (f.PgDb is { } pg) return Convert.ToString(PgTestDb.Scalar(pg, sql))!;
         using var c = new SqliteConnection($"Data Source={f.DbPath};Pooling=False");
         c.Open();
         using var cmd = c.CreateCommand();

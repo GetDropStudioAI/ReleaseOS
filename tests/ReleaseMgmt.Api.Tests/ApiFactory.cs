@@ -47,6 +47,7 @@ public sealed class ApiFactory(string environment = "Development", bool demoData
 {
     private readonly string _dir = Directory.CreateTempSubdirectory("reos-api-").FullName;
     private readonly string? _pgDb = PgTestDb.Enabled ? PgTestDb.Create() : null;   // REOS-198: REOS_TEST_PROVIDER=Postgres runs this host on its own cloned Postgres database
+    public string? PgDb => _pgDb;   // REOS-226: the cloned Postgres database name on a Postgres host, else null
     public string DbPath => Path.Combine(_dir, "app.db");
     public string AttachmentsDir => Path.Combine(_dir, "attachments");
     public const string TestHosts = "localhost;releases.example.com";

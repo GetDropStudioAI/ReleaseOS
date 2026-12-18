@@ -488,3 +488,50 @@ On a SaaS stack, set `Residency:Enabled=true`, `Residency:StackRegion` and the r
 - **Backups.** Backups made before a deletion still hold the data until they age out (30 days; the offboarding's window is 35). After that date the hourly maintenance checks the backup directory and alerts `Backup/RetentionFailed` `tenant-backups:<offboarding id>` while any older backup remains. **After a restore** from a backup older than a deletion the tenant is back: look in `TenantOffboardings` for `Status='Deleted'` rows (they are in the restored database only if it is newer than the deletion) and for each deleted tenant that has live rows again, open a new offboarding for it and carry it through the same steps, or purge by hand under the operator's authority and record why. A deleted offboarding is final and cannot be re-run (Q-205g).
 - **Upgrading** to 036: `db/upgrades/036_tenant_offboarding.sql` (section 8); no existing table changes.
 
+## 20. First apply of the regional stacks (REOS-220)
+
+**Status: written, never executed.** Nothing in this section has been run against a cloud account. Creating accounts, running `terraform plan` against a real account, `apply`, and any running cost are **spending decisions that belong to the owner** (`docs/QUESTIONS.md` Q-220). The steps below are what a person with an approved account does, in order. Expect the first plan to be rejected in places (`terraform validate` does not know instance classes, engine versions, quotas or account limits: Q-204h).
+
+### 20.1 Before anyone types `apply` (owner decisions, all open: Q-220a to Q-220g)
+1. A written **go for spending**, with a monthly ceiling. The estimate is `python3 tools/infra_cost.py` (about 1 200 USD a month for both regions on the author's assumed prices, an ESTIMATE and not a quote; check it in the provider's pricing calculator first).
+2. **One cloud account per zone** (or one organisation with one account per zone), a billing alarm at the ceiling, and a named person who holds the break-glass credentials. Credentials are never committed and never go into SQLite or `appsettings` (CLAUDE.md rule 11); use short-lived role assumption (SSO) for the person running Terraform.
+3. **A state bucket per zone, created by hand once, inside that zone** (`us-` for US, `eu-` for EU): private, versioned, encrypted, with locking enabled (S3 native lock file or a lock table; the backend block is `backend "s3" {}` and takes its values from `backend.hcl`). The state holds the generated database master password, so only the Terraform role may read it.
+4. **A certificate** (ACM, public, issued **in the stack's own region**) and the domain it covers for each zone; DNS validation records created by whoever owns the domain.
+5. **A container image** in that zone's own registry, referenced by digest. The repository has no Dockerfile (REOS-204 F10), and the application cannot run on the managed Postgres until REOS-198 has an application provider: **a first apply creates infrastructure that cannot yet serve the product.** Plan to apply the stacks with a placeholder image only if the owner accepts paying for idle infrastructure (Q-220f).
+6. **The outbound-path gap** (finding F13 in `docs/reviews/REOS-220.md`): the module has no NAT gateway, VPC endpoints or route tables, so tasks in the private subnets cannot pull the image or reach the queue, key service or secrets. Fix the module (and re-run the audit and the tests) before the first apply, not after.
+
+### 20.2 Ordered steps (repeat for `eu` and `us`; the zones are independent, do `eu` first only if the owner says so)
+1. `git checkout` the commit that CI is green on; confirm `python3 tools/infra_audit.py --validate` and `python3 tests/tools/test_infra.py` pass locally.
+2. `cd infra/envs/<zone>` and `cp backend.hcl.example backend.hcl`; set `bucket` (the zone's state bucket), `key`, `region` (an `eu-`/`us-` region; the audit checks it). `backend.hcl` is not committed.
+3. Authenticate as the Terraform role of **that zone's account** (`aws sts get-caller-identity` must show the expected account id and the zone's region before going on).
+4. `terraform init -backend-config=backend.hcl`.
+5. `terraform plan -var image=<digest> -var certificate_arn=<arn> -out=plan.tfplan`. Read the whole plan. Stop and fix the module on any error (provider rejections are expected). The plan must show **no resource outside the zone's region** and a `terraform_data.residency_guard`.
+6. **Approval:** the owner (or the person they named in Q-220) reads the plan summary and the estimate, and writes "approved, plan <hash of plan.tfplan>" in the Jira story. Nobody applies without it.
+7. `terraform apply plan.tfplan` (the saved plan, never a fresh one). The database (Multi-AZ) takes 20 to 40 minutes.
+8. Record the outputs (`database_endpoint`, `load_balancer_dns_name`) in the story; create the DNS record for the domain pointing at the load balancer.
+9. Fill the secret `<name>/app` (database host role password, connector client secrets) from the secret store by the person who holds them: never by Terraform variable.
+10. Run `dotnet ReleaseMgmt.Api.dll residency-audit` with the stack configuration (`infra/stack-config/<zone>.json`) against the live paths, and `python3 tools/infra_audit.py`. Acceptance needs both clean.
+11. Run the restore drill per region against the managed database (point-in-time restore into a **new** instance in the same region, measure time to usable and rows lost against the objectives in `docs/RESIDENCY.md` section 8) and record the numbers in the story. Delete the drill instance afterwards.
+12. Record the first full month's bill against the estimate (`python3 tools/infra_cost.py`) and write the difference into `docs/RESIDENCY.md`.
+
+### 20.3 Variables
+| Variable | Where | Default | Who decides |
+|---|---|---|---|
+| `aws_region` | `envs/<zone>` | `us-east-1`, `eu-central-1` (must start with the zone) | owner (Q-220b) |
+| `image` | `envs/<zone>` | none, required, digest-pinned | whoever builds the image |
+| `certificate_arn` | `envs/<zone>` | none, required | domain owner |
+| `active_color` | `envs/<zone>` | `blue` | release procedure (`docs/BLUE_GREEN.md`) |
+| `db_instance_class`, `db_allocated_storage_gb`, `db_backup_retention_days`, `api_desired_count`, `log_retention_days` | module | `db.m7g.large`, 100, 14, 2, 90 | owner, after the first measurement |
+| `enable_cdn` | `envs/<zone>` | us on, eu off | owner (`docs/RESIDENCY.md` section 6) |
+
+### 20.4 Rollback and failure
+- **A plan or apply that fails part way** leaves a partial stack and a state file that matches it. Fix the cause and re-plan; do not delete resources by hand. Do not run `terraform destroy` to "start again" (below).
+- **Deletion protection is on** for the database and buckets are versioned and not force-destroyed: `destroy` will refuse, deliberately. To remove a stack the owner approves, in writing, turning protection off for that one apply. The final snapshot (`<name>-pg-final`) stays in the zone; KMS keys have a 30-day deletion window; secrets a 30-day recovery window. Data in a destroyed stack is recoverable only inside those windows.
+- **A bad application release** is rolled back by traffic (`active_color`, `docs/BLUE_GREEN.md`), not by Terraform.
+- **Stop the spend** (owner call): scale `api_desired_count` to 0 and stop nothing else; the Multi-AZ database and NAT are the bulk of the bill and cannot be paused without losing the "HA" claim. A full teardown follows the paragraph above.
+
+### 20.5 Who approves what
+Owner: the spend, the accounts, the region choice, the plan approval in step 6, any teardown. Person running Terraform: steps 1 to 5 and 7 to 8. Secret holder: step 9. Release Manager: nothing here until the first blue/green release.
+
+### 20.6 Cost estimate
+`python3 tools/infra_cost.py [--zone us|eu] [--json]` reads `infra/` and prints a monthly figure per region. Unit prices and usage are assumptions written in the script (list prices from memory, a flat EU multiplier, 100 GB egress, 500 GB storage, one NAT gateway), never a quote. Change the usage with `--nat-gateways`, `--egress-gb`, `--s3-gb`, `--log-gb`, `--waf-million-requests`, `--alb-lcu`, `--eu-multiplier`. Test: `python3 tests/tools/test_infra_cost.py`.

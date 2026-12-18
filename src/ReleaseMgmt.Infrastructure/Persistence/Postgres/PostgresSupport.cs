@@ -58,8 +58,8 @@ public sealed class PgGlobRewriter : IQueryExpressionInterceptor
     {
         protected override Expression VisitMethodCall(MethodCallExpression node) =>
             node.Method == Sqlite ? Expression.Call(Pg, Visit(node.Arguments[1]), Visit(node.Arguments[2]))
-            : node.Method == Like2 ? Expression.Call(ILike2, node.Arguments.Select(Visit))
-            : node.Method == Like3 ? Expression.Call(ILike3, node.Arguments.Select(Visit))
+            : node.Method == Like2 ? Expression.Call(ILike2, node.Arguments.Select(a => Visit(a)!))
+            : node.Method == Like3 ? Expression.Call(ILike3, node.Arguments.Select(a => Visit(a)!))
             : base.VisitMethodCall(node);
     }
 }

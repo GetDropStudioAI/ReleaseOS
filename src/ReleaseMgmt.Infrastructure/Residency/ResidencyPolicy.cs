@@ -37,7 +37,7 @@ public static class EndpointServices
     public static string CurrentEndpoint(string service) => service switch
     {
         EmailSendGrid => "https://api.sendgrid.com",
-        AiAnthropic => "https://api.anthropic.com",
+        AiAnthropic => new Ai.Providers.AnthropicOptions().BaseUrl,   // the adapter owns its address (AiArchitectureTests): read it, never repeat it here
         _ => throw new ArgumentOutOfRangeException(nameof(service)),
     };
 
@@ -45,7 +45,7 @@ public static class EndpointServices
     public static IReadOnlyList<string> DefaultHosts(string region, string service) => (region, service) switch
     {
         ("us", EmailSendGrid) => ["api.sendgrid.com"],
-        ("us", AiAnthropic) => ["api.anthropic.com"],
+        ("us", AiAnthropic) => [new Uri(CurrentEndpoint(AiAnthropic)).Host],
         ("eu", EmailSendGrid) => ["api.eu.sendgrid.com"],
         _ => [],
     };

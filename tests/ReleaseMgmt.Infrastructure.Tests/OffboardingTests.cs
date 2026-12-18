@@ -131,7 +131,7 @@ public sealed class OffboardingTests(TriggerSuiteFixture fx) : IClassFixture<Tri
 
     // ---- the data map ------------------------------------------------------------------------------------------------------------------------
 
-    [Fact]
+    [SqliteOnlyFact("tenant deletion, purge and archive read the SQLite catalog (sqlite_master, PRAGMA); on Postgres they stop with NotSupportedOnProvider, see The_export_the_deletion_and_the_purge_are_provider_aware")]
     public async Task Every_table_of_the_schema_is_classified_and_the_child_map_equals_the_one_the_row_level_security_generator_uses()
     {
         var r = Make();
@@ -149,7 +149,21 @@ public sealed class OffboardingTests(TriggerSuiteFixture fx) : IClassFixture<Tri
 
     // ---- export and the clean-instance check -------------------------------------------------------------------------------------------------
 
+    /// <summary>REOS-224: the export, the deletion and the purge read the SQLite catalog and PRAGMAs. On Postgres each stops at once with <see cref="ProviderNotSupportedException"/> (a failed job and a SyncAlert through the runner, a 501 through the API), before touching a row; on SQLite none of them does.</summary>
     [Fact]
+    public async Task The_export_the_deletion_and_the_purge_are_provider_aware()
+    {
+        var r = Make();
+        var calls = new Func<Task>[] { () => r.Svc.RunExportAsync("missing", CancellationToken.None), () => r.Svc.ExecuteDeletionAsync("missing", CancellationToken.None), () => r.Svc.PurgeAuditAsync("missing", CancellationToken.None) };
+        foreach (var call in calls)
+        {
+            var ex = await Record.ExceptionAsync(call);
+            if (TestDb.IsPostgres) { var np = Assert.IsType<ProviderNotSupportedException>(ex); Assert.Contains("Postgres", np.Message); }
+            else Assert.False(ex is ProviderNotSupportedException, "SQLite runs these");
+        }
+    }
+
+    [SqliteOnlyFact("the tenant export reads the SQLite catalog and builds an in-memory SQLite archive; on Postgres it fails loudly (see The_export_the_deletion_and_the_purge_are_provider_aware)")]
     public async Task A_tenant_export_runs_as_a_job_carries_only_that_tenants_data_and_evidence_and_an_import_into_a_clean_instance_reproduces_it()
     {
         var r = Make();
@@ -179,7 +193,7 @@ public sealed class OffboardingTests(TriggerSuiteFixture fx) : IClassFixture<Tri
         Assert.Equal(1, r.Count("SELECT count(*) FROM AuditEvents WHERE Action='Complete' AND EntityType='TenantExport' AND TenantId='acme'"));   // audited
     }
 
-    [Fact]
+    [SqliteOnlyFact("tenant deletion, purge and archive read the SQLite catalog (sqlite_master, PRAGMA); on Postgres they stop with NotSupportedOnProvider, see The_export_the_deletion_and_the_purge_are_provider_aware")]
     public async Task A_tampered_archive_or_a_missing_or_altered_evidence_file_is_never_a_silent_gap()
     {
         var r = Make();
@@ -208,7 +222,7 @@ public sealed class OffboardingTests(TriggerSuiteFixture fx) : IClassFixture<Tri
         Assert.Contains("is missing", (await r.As("acme", s => s.GetAsync())).Exports.Single(x => x.Id == req2.Value!.Id).Error);
     }
 
-    [Fact]
+    [SqliteOnlyFact("the tenant export reads the SQLite catalog and builds an in-memory SQLite archive; on Postgres it fails loudly (see The_export_the_deletion_and_the_purge_are_provider_aware)")]
     public async Task One_export_at_a_time_a_download_is_audited_and_a_file_is_deleted_when_its_window_ends()
     {
         var r = Make();
@@ -283,7 +297,7 @@ public sealed class OffboardingTests(TriggerSuiteFixture fx) : IClassFixture<Tri
         return (r, req.Value!.Current.Id);
     }
 
-    [Fact]
+    [SqliteOnlyFact("tenant deletion, purge and archive read the SQLite catalog (sqlite_master, PRAGMA); on Postgres they stop with NotSupportedOnProvider, see The_export_the_deletion_and_the_purge_are_provider_aware")]
     public async Task A_deletion_cannot_run_before_the_retention_period_through_the_service_the_queue_or_the_database()
     {
         var (r, id) = await RequestedAsync();
@@ -301,7 +315,7 @@ public sealed class OffboardingTests(TriggerSuiteFixture fx) : IClassFixture<Tri
         Assert.Equal(0, r.Count("SELECT count(*) FROM TenantDeletionCertificates"));
     }
 
-    [Fact]
+    [SqliteOnlyFact("tenant deletion, purge and archive read the SQLite catalog (sqlite_master, PRAGMA); on Postgres they stop with NotSupportedOnProvider, see The_export_the_deletion_and_the_purge_are_provider_aware")]
     public async Task A_legal_hold_stops_the_deletion_until_the_operator_releases_it_and_only_the_operator_can_place_or_release_one()
     {
         var (r, id) = await RequestedAsync();
@@ -328,7 +342,7 @@ public sealed class OffboardingTests(TriggerSuiteFixture fx) : IClassFixture<Tri
         var done = await r.Svc.ExecuteDeletionAsync(id, default); Assert.True(done.Result == "Deleted", done.Message);                   // the hold is gone and the date has passed
     }
 
-    [Fact]
+    [SqliteOnlyFact("tenant deletion, purge and archive read the SQLite catalog (sqlite_master, PRAGMA); on Postgres they stop with NotSupportedOnProvider, see The_export_the_deletion_and_the_purge_are_provider_aware")]
     public async Task The_deletion_removes_the_tenants_live_data_and_files_keeps_the_audit_rows_leaves_every_other_tenant_alone_restores_every_rule_and_issues_the_certificate()
     {
         var (r, id) = await RequestedAsync();
@@ -371,7 +385,7 @@ public sealed class OffboardingTests(TriggerSuiteFixture fx) : IClassFixture<Tri
         Assert.Equal("NotPending", (await r.Svc.ExecuteDeletionAsync(id, default)).Result);
     }
 
-    [Fact]
+    [SqliteOnlyFact("tenant deletion, purge and archive read the SQLite catalog (sqlite_master, PRAGMA); on Postgres they stop with NotSupportedOnProvider, see The_export_the_deletion_and_the_purge_are_provider_aware")]
     public async Task Audit_rows_are_kept_for_their_retention_and_past_it_under_a_hold_then_purged_and_recorded()
     {
         var (r, id) = await RequestedAsync(s => s["Retention:AuditYears"] = "7");
@@ -396,7 +410,7 @@ public sealed class OffboardingTests(TriggerSuiteFixture fx) : IClassFixture<Tri
         Assert.Equal(1, r.Count("SELECT count(*) FROM TenantDeletionCertificates"));                       // the certificate remains
     }
 
-    [Fact]
+    [SqliteOnlyFact("tenant deletion, purge and archive read the SQLite catalog (sqlite_master, PRAGMA); on Postgres they stop with NotSupportedOnProvider, see The_export_the_deletion_and_the_purge_are_provider_aware")]
     public async Task Backups_made_before_the_deletion_must_age_out_within_the_window_and_a_backup_that_does_not_is_an_alert_not_a_pass()
     {
         var (r, id) = await RequestedAsync();

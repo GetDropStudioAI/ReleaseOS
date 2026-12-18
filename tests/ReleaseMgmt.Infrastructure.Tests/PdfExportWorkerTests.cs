@@ -66,7 +66,7 @@ public sealed class PdfExportWorkerTests(TriggerSuiteFixture fx) : IClassFixture
         var audit = new AuditQueryService(db);
         var loader = new ExportModelLoader(db, audit, new DisplayClock(TimeZoneInfo.FindSystemTimeZoneById("America/Chicago")), options);
         var store = new AttachmentService(db, time, new AttachmentOptions(Path.Combine(fx.Dir, "att-" + Guid.NewGuid().ToString("N")[..8]), 1_000_000), sink);
-        var snaps = new MetricSnapshotService(db, time, new AnalyticsService(new SqliteAnalyticsConnectionFactory(path)));
+        var snaps = new MetricSnapshotService(db, time, new AnalyticsService(TestDb.IsPostgres ? new UnsupportedAnalyticsConnectionFactory() : new SqliteAnalyticsConnectionFactory(path)));   // the host's own choice on Postgres (Program.cs)
         var worker = new ExportWorker(jobs, loader, snaps, store, options, time, NullLogger<ExportWorker>.Instance);
         var e = new Env { Path = path, Dir = dir, Time = time, Db = db, Options = options, Jobs = jobs, Worker = worker, Loader = loader, Alerts = sink };
         return e;
@@ -81,7 +81,7 @@ public sealed class PdfExportWorkerTests(TriggerSuiteFixture fx) : IClassFixture
         return r.Value!.Id;
     }
 
-    [Fact]
+    [SqliteOnlyFact("renders an EvidencePack, which reads db/analytics.sql (SQLite SQL); on Postgres it fails visibly instead, see An_evidence_pack_either_completes_or_fails_visibly")]
     public async Task Queued_job_is_rendered_stored_hashed_and_marked_done_with_audit_and_versions()
     {
         var e = NewEnv();
@@ -98,6 +98,20 @@ public sealed class PdfExportWorkerTests(TriggerSuiteFixture fx) : IClassFixture
         Assert.True(e.Count("SELECT COUNT(*) FROM MetricSnapshots WHERE ExportJobId=?", id) > 0);
         Assert.Equal(0, await e.Worker.RunOnceAsync());   // nothing left: idempotent
         Assert.Equal(1, e.Files);
+    }
+
+    /// <summary>REOS-224: the evidence pack reads the metric catalogue (db/analytics.sql, SQLite SQL until REOS-198 step 3). On Postgres it must fail as a job (Failed, a readable reason, an Export alert, no file), never skip or write a half pack.</summary>
+    [Fact]
+    public async Task An_evidence_pack_either_completes_or_fails_visibly_naming_the_provider_and_never_silently()
+    {
+        var e = NewEnv();
+        var id = await Enqueue(e, "EvidencePack");
+        Assert.Equal(1, await e.Worker.RunOnceAsync());
+        if (!TestDb.IsPostgres) { Assert.Equal("Done", e.Status(id)); return; }
+        Assert.Equal("Failed", e.Status(id));
+        var why = e.Params(id); Assert.True(why.Contains("Postgres", StringComparison.Ordinal), why);
+        Assert.Equal(1L, e.Count("SELECT COUNT(*) FROM SyncAlerts WHERE SourceSystem='Export' AND Kind='ExportFailed' AND IsResolved=0"));
+        Assert.Equal(0, e.Files);
     }
 
     [Fact]

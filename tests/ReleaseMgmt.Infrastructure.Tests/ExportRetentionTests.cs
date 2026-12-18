@@ -67,7 +67,7 @@ public sealed class ExportRetentionTests(TriggerSuiteFixture fx) : IClassFixture
         return r.Value.Id;
     }
 
-    [Fact]
+    [SqliteOnlyFact("renders a report that reads db/analytics.sql (SQLite SQL until REOS-198 step 3); on Postgres the render fails visibly, see PdfExportWorkerTests.An_evidence_pack_either_completes_or_fails_visibly")]
     public async Task A_file_older_than_the_retention_is_deleted_and_its_job_marked_expired_but_the_record_and_audit_trail_stay()
     {
         var e = NewEnv();

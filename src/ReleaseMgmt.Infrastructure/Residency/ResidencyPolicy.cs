@@ -24,6 +24,33 @@ public sealed record RecoveryObjectives(double RpoSeconds, double RtoSeconds)
     public const double DefaultRpoSeconds = 1200, DefaultRtoSeconds = 1800;
 }
 
+/// <summary>
+/// The outbound provider services that carry tenant content and so have a per-region endpoint (REOS-222). <see cref="CurrentEndpoint"/> is the address the code calls today (the default of its config key);
+/// <see cref="DefaultHosts"/> is what each region approves unless <c>Residency:Endpoints:&lt;region&gt;:&lt;service&gt;</c> says otherwise. Customer-directed connectors (Jira, GitHub, Slack, Microsoft 365, ServiceNow) are not here:
+/// the customer chooses that account and its region (docs/RESIDENCY.md section 5).
+/// </summary>
+public static class EndpointServices
+{
+    public const string EmailSendGrid = "Email:SendGrid", AiAnthropic = "Ai:Anthropic";
+    public static readonly string[] All = [EmailSendGrid, AiAnthropic];
+
+    public static string CurrentEndpoint(string service) => service switch
+    {
+        EmailSendGrid => "https://api.sendgrid.com",
+        AiAnthropic => new Ai.Providers.AnthropicOptions().BaseUrl,   // the adapter owns its address (AiArchitectureTests): read it, never repeat it here
+        _ => throw new ArgumentOutOfRangeException(nameof(service)),
+    };
+
+    /// <summary>US keeps today's endpoints. EU email: SendGrid's regional endpoint (works only with an EU-regional account: Q-222a). EU AI: none until the owner approves a provider path (Q-222b), so AI is refused on an EU stack. Any other region: none.</summary>
+    public static IReadOnlyList<string> DefaultHosts(string region, string service) => (region, service) switch
+    {
+        ("us", EmailSendGrid) => ["api.sendgrid.com"],
+        ("us", AiAnthropic) => [new Uri(CurrentEndpoint(AiAnthropic)).Host],
+        ("eu", EmailSendGrid) => ["api.eu.sendgrid.com"],
+        _ => [],
+    };
+}
+
 public sealed record ResidencyFinding(string Rule, string Subject, string Message);
 
 /// <summary>Raised when a path would leave the tenant's region, or the configuration cannot be trusted. Never silent (CLAUDE.md rule 8).</summary>
@@ -53,9 +80,13 @@ public sealed partial class ResidencyPolicy
     public IReadOnlyCollection<RegionDefinition> Regions => _regions.Values;
     public IReadOnlyDictionary<string, string> TenantRegions => _tenants;
 
-    public ResidencyPolicy(bool enabled, string stackRegion, string defaultRegion, IEnumerable<RegionDefinition> regions, IReadOnlyDictionary<string, string> tenants, RecoveryObjectives objectives)
+    private readonly Dictionary<(string Region, string Service), string[]> _endpoints;
+
+    public ResidencyPolicy(bool enabled, string stackRegion, string defaultRegion, IEnumerable<RegionDefinition> regions, IReadOnlyDictionary<string, string> tenants, RecoveryObjectives objectives,
+        IReadOnlyDictionary<(string Region, string Service), string[]>? endpoints = null)
     {
         Enabled = enabled; StackRegion = stackRegion; DefaultRegion = defaultRegion; Objectives = objectives;
+        _endpoints = endpoints is null ? [] : new(endpoints);
         _regions = regions.ToDictionary(r => r.Id, StringComparer.Ordinal);
         _tenants = new Dictionary<string, string>(tenants, StringComparer.Ordinal);
     }
@@ -78,8 +109,52 @@ public sealed partial class ResidencyPolicy
             if (!double.TryParse(raw, NumberStyles.Float, CultureInfo.InvariantCulture, out var v) || v <= 0) throw new ResidencyViolationException($"Residency:Objectives:{key} is '{raw}'; it must be a positive number of seconds");
             return v;
         }
+        var endpoints = new Dictionary<(string, string), string[]>();
+        foreach (var r in regions)
+            foreach (var service in EndpointServices.All)
+                if (c[$"Residency:Endpoints:{r.Id}:{service}"] is { } raw)
+                    endpoints[(r.Id, service)] = raw.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries).Select(h => h.ToLowerInvariant()).ToArray();
         return new ResidencyPolicy(enabled, c["Residency:StackRegion"] ?? "", c["Residency:DefaultRegion"] ?? "us", regions, tenants,
-            new RecoveryObjectives(Sec("RpoSeconds", RecoveryObjectives.DefaultRpoSeconds), Sec("RtoSeconds", RecoveryObjectives.DefaultRtoSeconds)));
+            new RecoveryObjectives(Sec("RpoSeconds", RecoveryObjectives.DefaultRpoSeconds), Sec("RtoSeconds", RecoveryObjectives.DefaultRtoSeconds)), endpoints);
+    }
+
+    /// <summary>
+    /// The hosts a region lets <paramref name="service"/> (one of <see cref="EndpointServices"/>) call: <c>Residency:Endpoints:&lt;region&gt;:&lt;service&gt;</c> (comma-separated hosts, replaces the built-in default for that region),
+    /// else <see cref="EndpointServices.DefaultHosts"/>. An empty result means the region has no approved endpoint for the service (the provider must not be called there).
+    /// </summary>
+    public IReadOnlyList<string> AllowedHosts(string region, string service) =>
+        _endpoints.TryGetValue((region, service), out var h) ? h : EndpointServices.DefaultHosts(region, service);
+
+    /// <summary>
+    /// The guard an outbound email or AI provider call makes (REOS-222): with <see cref="Enabled"/>, the endpoint must be https, carry no credentials in the address, and name a host the stack's own region approves for
+    /// that service. A US endpoint on an EU stack, an unknown host, or a service the region has no endpoint for throws <see cref="ResidencyViolationException"/>. Without residency (a self-hosted install) nothing is checked.
+    /// </summary>
+    public void EnsureEndpointAllowed(string service, Uri endpoint)
+    {
+        if (!Enabled) return;
+        if (!endpoint.IsAbsoluteUri || endpoint.Scheme != Uri.UriSchemeHttps) throw new ResidencyViolationException($"{service} endpoint '{endpoint}' must be an absolute https address");
+        if (endpoint.UserInfo.Length > 0) throw new ResidencyViolationException($"{service} endpoint must not carry credentials in the address");
+        var allowed = AllowedHosts(StackRegion, service);
+        if (allowed.Count == 0) throw new ResidencyViolationException($"{service} has no approved endpoint in the {StackRegion} region (set Residency:Endpoints:{StackRegion}:{service} once the provider offers one there); it must not be called from this stack");
+        if (!allowed.Contains(endpoint.Host, StringComparer.OrdinalIgnoreCase))
+            throw new ResidencyViolationException($"{service} endpoint host '{endpoint.Host}' is not approved for the {StackRegion} region (approved: {string.Join(", ", allowed)})");
+    }
+
+    /// <summary>The audit of the endpoints this host is configured to use right now: email through SendGrid (when email is enabled with that provider) and an explicitly set AI base address. AI with no explicit address is checked at call time. Empty = clean.</summary>
+    public IReadOnlyList<ResidencyFinding> AuditEndpoints(IConfiguration c)
+    {
+        var f = new List<ResidencyFinding>();
+        if (!Enabled) return f;
+        void Check(string key, string service, string? address, string fallback)
+        {
+            try { EnsureEndpointAllowed(service, new Uri(string.IsNullOrWhiteSpace(address) ? fallback : address.Trim(), UriKind.Absolute)); }
+            catch (Exception ex) when (ex is ResidencyViolationException or UriFormatException) { f.Add(new("endpoints", key, ex.Message)); }
+        }
+        if (string.Equals(c["Notifications:Smtp:Enabled"], "true", StringComparison.OrdinalIgnoreCase) && string.Equals((c["Notifications:Email:Provider"] ?? "Smtp").Trim(), "SendGrid", StringComparison.OrdinalIgnoreCase))
+            Check("Notifications:Email:ApiBase", EndpointServices.EmailSendGrid, c["Notifications:Email:ApiBase"], EndpointServices.CurrentEndpoint(EndpointServices.EmailSendGrid));
+        if (c["Ai:Anthropic:BaseUrl"] is { Length: > 0 } ai && c["Ai:Provider"]?.Trim() != "fake")
+            Check("Ai:Anthropic:BaseUrl", EndpointServices.AiAnthropic, ai, ai);
+        return f;
     }
 
     public RegionDefinition Region(string id) => _regions.TryGetValue(id, out var r) ? r : throw new ResidencyViolationException($"region '{id}' is not defined under Residency:Regions");
@@ -214,7 +289,7 @@ public sealed partial class ResidencyPolicy
     {
         var policy = From(c);
         if (!policy.Enabled) return policy;
-        var findings = policy.AuditStack(EffectiveLocations(c));
+        var findings = policy.AuditStack(EffectiveLocations(c)).Concat(policy.AuditEndpoints(c)).ToList();
         if (findings.Count > 0) throw new ResidencyViolationException("Residency configuration refused: " + string.Join("; ", findings.Select(x => $"[{x.Rule}] {x.Subject}: {x.Message}")));
         return policy;
     }

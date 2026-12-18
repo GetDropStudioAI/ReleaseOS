@@ -1,3 +1,4 @@
+using Microsoft.Extensions.Configuration;
 using System.Net;
 using System.Text;
 using System.Text.Json;
@@ -36,6 +37,21 @@ public class AnthropicAiClientTests
     }
 
     private static AiProviderRequest Request(bool cache = false) => new("some-small-model", "risk-score", "system text", "user text", 256, cache);
+
+    [Fact]
+    public async Task An_eu_residency_guard_refuses_the_us_endpoint_before_any_request_leaves()
+    {
+        // REOS-222: the guard the host wires from ResidencyPolicy; an EU stack has no approved AI host, so nothing is sent and the refusal is final (not retried).
+        var handler = new Stub((_, _) => Json("{}"));
+        var eu = ReleaseMgmt.Infrastructure.Residency.ResidencyPolicy.From(new Microsoft.Extensions.Configuration.ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?>
+            { ["Residency:Enabled"] = "true", ["Residency:StackRegion"] = "eu", ["Residency:Regions:eu:DataRoot"] = "/r/eu/d", ["Residency:Regions:eu:BackupRoot"] = "/r/eu/b", ["Residency:Regions:eu:LogRoot"] = "/r/eu/l", ["Residency:Regions:eu:SupportRoot"] = "/r/eu/s" }).Build());
+        var client = new AnthropicAiClient(new HttpClient(handler), new MemoryKeys(Key), new TestMonitor<AiOptions>(new AiOptions()), new Microsoft.Extensions.Time.Testing.FakeTimeProvider(),
+            u => eu.EnsureEndpointAllowed(ReleaseMgmt.Infrastructure.Residency.EndpointServices.AiAnthropic, u));
+        var ex = await Assert.ThrowsAsync<AiProviderException>(() => client.CompleteAsync(Request(), CancellationToken.None));
+        Assert.False(ex.Transient);
+        Assert.Contains("no approved endpoint", ex.Message);
+        Assert.Empty(handler.Seen);
+    }
 
     [Fact]
     public async Task A_call_sends_the_key_only_in_the_x_api_key_header_and_parses_text_and_all_four_token_counts()

@@ -122,6 +122,12 @@ class InfraAudit(unittest.TestCase):
         self.assertIn("stack-config", self.rules(self.mutated("stack-config/us.json", '"SupportRoot": "/mnt/reos/eu/support"', '"SupportRoot": "/mnt/reos/us/support"')))
 
     # ------------------------------------------------------------------------------------------------------------------------ sub-processor list
+    def test_an_email_or_ai_endpoint_outside_the_stacks_region_is_found(self):
+        # REOS-222: the EU stack pointing its mail provider at the US host, an AI endpoint no EU entry approves, and two stacks with different endpoint tables
+        self.assertIn("stack-config", self.rules(self.mutated("stack-config/eu.json", '"ApiBase": "https://api.eu.sendgrid.com"', '"ApiBase": "https://api.sendgrid.com"')))
+        self.assertIn("stack-config", self.rules(self.mutated("stack-config/eu.json", '"Notifications": {', '"Ai": {"Anthropic": {"BaseUrl": "https://api.anthropic.com"}}, "Notifications": {')))
+        self.assertIn("stack-config", self.rules(self.mutated("stack-config/us.json", '"SendGrid": "api.sendgrid.com"', '"SendGrid": "mail.example.net"')))
+
     def test_a_sub_processor_list_that_disagrees_with_the_code_or_the_stack_is_found(self):
         self.assertIn("subprocessors", self.rules(self.mutated_repo("docs/RESIDENCY.md", "| Jira / ServiceNow / GitHub / Slack / Microsoft 365 |", "| Jira / ServiceNow / Slack / Microsoft 365 |")))
         self.assertIn("subprocessors", self.rules(self.mutated_repo("docs/RESIDENCY.md", "SendGrid", "Mailgun")))

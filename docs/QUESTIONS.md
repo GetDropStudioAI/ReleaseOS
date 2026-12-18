@@ -3047,3 +3047,34 @@ Open: where is the published sub-processor list hosted (a public page, or the cu
 ### Q-222g: prerequisites
 The story depends on tenant provisioning (Q-204f) and real regional stacks (Q-204h). Neither exists, so "EU tenants' email and AI traffic stays in the EU" is shown by tests and the configuration audit only, not by an observed EU stack. The story must stay open.
 <!-- <<< REOS-222 <<< -->
+<!-- >>> REOS-220 (regional stacks: accounts, first apply, cost; no schema) >>> -->
+## Q-220 · REOS-220 · Regional stacks: cloud accounts, first terraform apply and running cost
+Nothing was applied, planned against an account, or created in any cloud. Built: `docs/RUNBOOK_OPERATIONS.md` section 20, `tools/infra_cost.py` with `tests/tools/test_infra_cost.py`, `docs/reviews/REOS-220.md`. **Every item below needs the owner; each says what was built meanwhile. Say if wrong.**
+
+### Q-220a: cloud provider and accounts
+Built to: AWS (Q-204b), **one account per residency zone** (US and EU separated by account as well as region), each with its own Terraform role. Who creates and owns them is not decided.
+
+### Q-220b: regions
+Built to: US `us-east-1`, EU `eu-central-1` (the defaults in `infra/envs/*`; `ProviderRegions` in `infra/stack-config` also lists `us-east-2` and `eu-west-1` as allowed, but no second region per zone is built, REOS-204 F5).
+
+### Q-220c: budget ceiling
+Built to: **no ceiling is set.** The estimate is about 560 USD a month for US and 620 for EU (about 1 180 together, 14 000 a year) on assumed prices, with one NAT gateway per region and no free-tier or discount. Needed: a monthly ceiling per region, and a billing alarm at it. Not a quote.
+
+### Q-220d: who holds credentials
+Built to: nobody is named. The runbook assumes SSO role assumption for the person running Terraform, break-glass credentials held by two named people in the owner's secret store, and no keys in the repository, SQLite or `appsettings` (CLAUDE.md rule 11). Needed: the names.
+
+### Q-220e: who approves the plan
+Built to: **the owner approves each region's plan in writing in the Jira story** before `apply` (runbook 20.2 step 6). Needed: confirm, or name a delegate.
+
+### Q-220f: apply before the product can run on it?
+Built to: **do not apply until REOS-198 gives the application a Postgres provider and an image exists** (F10), because the stacks cost about 1 200 USD a month while unable to serve the product. Alternative: apply early with a placeholder image to find provider errors sooner, accepting idle spend. Needed: which.
+
+### Q-220g: domain, certificates, state buckets
+Built to: one hostname per zone under a domain the owner holds, an ACM certificate issued in each stack's region, one hand-created state bucket per zone (private, versioned, encrypted, locked). Needed: the domain, who validates DNS, who creates the buckets.
+
+### Q-220h: the module has no outbound path (finding, not a decision)
+`infra/modules/region` creates private and public subnets and an internet gateway but no route tables, NAT gateway or VPC endpoints, so Fargate tasks could not pull the image or call SQS, KMS or Secrets Manager. Not fixed here (this story builds no infrastructure code changes); the estimate prices one NAT gateway per region as "NOT IN CODE YET". Built to: fix it in a follow-up before the first plan. Needed: NAT gateways (about 40 USD per month each plus traffic, one or three per region) or VPC endpoints (cheaper at low traffic, more code).
+
+### Q-220i: not done, not pretended
+No account, plan, apply, measured cost or restore drill on real infrastructure exists; those are the story's acceptance lines and remain open until the owner funds them. REOS-220 stays To Do.
+<!-- <<< REOS-220 <<< -->

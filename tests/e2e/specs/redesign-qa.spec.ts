@@ -1,6 +1,7 @@
 import AxeBuilder from '@axe-core/playwright'
 import { expect, test, type Page } from '@playwright/test'
 import { openPage, primaryNav, signIn } from './support'
+import { sqliteOnly } from '../db-provider'
 
 // REOS-102 (redesign QA, Chrome only, Q-102a). Automated evidence for docs/QA_REPORT_REOS-102.md, at 1600 px, in both themes:
 //   1. the shell (sidebar, utility bar) is the same box on every screen: no layout shift between screens (tokens: 216 px sidebar, 64 px utility bar)
@@ -166,6 +167,7 @@ for (const t of THEMES) {
 }
 
 test('4 charts, pipeline graph and live regions have text alternatives and no noise', async ({ page }) => {
+  sqliteOnly(test, 'Analytics (db/analytics.sql) is SQLite SQL: on Postgres the API answers 501 NotSupportedOnProvider (REOS-198) (the Analytics screen shows no charts and raises status regions)')   // REOS-227
   await signIn(page, who())
   for (const s of SCREENS) {
     await go(page, s)

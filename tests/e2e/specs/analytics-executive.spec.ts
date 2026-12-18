@@ -1,6 +1,10 @@
 import AxeBuilder from '@axe-core/playwright'
 import { expect, test, type Page } from '@playwright/test'
 import { primaryNav, signIn } from './support'
+import { sqliteOnly } from '../db-provider'
+
+// REOS-227: every test in this file needs a SQLite-only feature; skipped on Postgres (E2E_DB=postgres), with the reason, never silently.
+sqliteOnly(test, 'Analytics (db/analytics.sql) is SQLite SQL: on Postgres the API answers 501 NotSupportedOnProvider (REOS-198)')
 
 // REOS-121 (RT6, D49): the VP and Director views of Analytics read across the workspaces the person belongs to. The e2e app runs the demo seed, so this asserts SHAPES
 // (which workspaces are named, that grouping changes the table, that the report is requested), never exact numbers: those are pinned by the API tests and the oracle.

@@ -29,11 +29,11 @@ Command: `REOS_TEST_PROVIDER=Postgres REOS_PG_DSN=postgresql://postgres@localhos
 
 | Run | Failed | Passed | Skipped (SqliteOnly) | Total |
 |---|---|---|---|---|
-| SQLite (default), run alone | **0** | 1000 | 0 | 1000 |
+| SQLite (default), run alone (also after the last change) | **0** | 1000 | 0 | 1000 |
 | SQLite, in the full solution run (parallel with Api.Tests) | 1 (`JobQueueTests.The_heartbeat_extends_the_lease...`, a 5 s wait under CPU load; passes alone, 27 of 27 in the class) | 999 | 0 | 1000 |
 | Postgres, raw SQL unquoted (the very first run) | 649 | 295 | 45 | 989 |
 | Postgres, identifiers quoted by the harness | 126, then 103 | | 45 | 989 |
-| **Postgres, final harness** | **98** | **841** | **50** | **989** |
+| **Postgres, final harness** (two runs) | **98 and 99** (one job-queue test is timing dependent) | **841 and 840** | **50** | **989** |
 
 (989 against 1000: a skipped Theory is one case, not one per row.)
 
@@ -59,11 +59,13 @@ Causes across the 98: SQLite functions or syntax in test SQL (`printf` 45, `grou
 **Skipped, loudly (`SqliteOnly`)** in Infrastructure.Tests: 50 tests in `ExpandOnlyMigratorTests` (7), `SchemaContractTests` (6), `ExportOnQueueTests` (6), `BackupTests` (5), `PersistenceConventionTests` (4), `AuditChainTests` (4), `AuditQueryPlanTests` (2), `DbRulesTests` (2), `TenantSecretsTests` (2), `RestoredDatabaseStartupTests` (2), `UpgradeScriptTests` (2), `OnlineMigrationGuardTests` (2), `BackupBusyTests` (1), `PdfExportWorkerTests` (2), `SyncServiceTests`, `Microsoft365Tests`, `GitHubAppTests` (1 each). Each carries its reason (SQLite file copy or backup, PRAGMA, EXPLAIN QUERY PLAN, the SQLite migrations and upgrade scripts, `db/analytics.sql`, reading the database file to prove no secret is in it).
 
 ## 4. Api.Tests
-SQLite (default): **1707 passed, 0 failed** (1 h 18 m in this container).
+SQLite (default): **1707 passed, 0 failed** (1 h 18 m in this container, run before the helper change); after it, a 84-test sample of the files touched (lifecycle contract, audit, seed and admin, release identity, upgrade path, plan structure) passed 84 of 84.
 
 On Postgres the host starts on its own cloned database (`PgTestDb`, step 1). Helpers that opened `ApiFactory.DbPath` directly could not work: `UserId`, `Sql`, `Scalar` in `LifecycleContractTests` are used by about 300 tests and are now provider neutral through `ApiFactory.OpenDb()`. A static scan marked the tests that still open the file directly as `SqliteOnly` (about 115). **The Api run on Postgres is not complete**: see the result block at the end of this section.
 
-API_PG_RESULT
+**Result of the time-boxed run** (45 minutes, then stopped: the host start on Postgres plus the volume does not fit; no summary line was printed, the counts are from the per-test lines): **709 passed, 98 failed, 38 skipped (`SqliteOnly`) of the 845 tests that had finished**; about half of the 1707 had not run. Causes of those 98: `syntax error at or near ...` 47 (SQLite syntax in test SQL, for example `INSERT OR`, `datetime(...)`), `group_concat` 17, `ProviderNotSupportedException: Analytics (db/analytics.sql) is not available on Postgres yet` 7 (the host's own answer, correct), value differences 9, `json_extract` 4, `ifnull` 2, a collation (`NOCASE`) 2. An earlier run (before the shared helpers were made neutral and before the inotify limit was raised) was 1205 failed, 353 passed, 125 skipped in 12 m 33 s, almost all harness: do not use it.
+
+Marking of Api tests is by static scan plus the evidence of those runs, so it can still miss a test that reaches the file through a helper in another file (`Sso/SsoWorld.Dump` is one); such a test fails on Postgres with `SqliteException ... no such table`, which is how to find it.
 
 ## 5. Merge and pins
 - `git merge origin/main` into `reos-finish-198a`: conflicts in `src/ReleaseMgmt.Api/Program.cs` (kept both: the Postgres schema path when `dbSettings.IsPostgres`, else `UpgradeGuard` with the `AheadOfThisBuild` branch, then `MigrateAsync`) and `src/ReleaseMgmt.Infrastructure/Backup/BackupService.cs` (the Postgres "not supported" alert added before main's bare block; `BackupOrThrowAsync` is now `async`).

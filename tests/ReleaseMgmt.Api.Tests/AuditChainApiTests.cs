@@ -15,7 +15,7 @@ public class AuditChainApiTests
 
     private static async Task<JsonElement> UntilSealed(HttpClient rte, string query = "")
     {
-        for (var i = 0; i < 100; i++)
+        for (var i = 0; i < 600; i++)   // 60 s: a 10 s budget was missed on a loaded Windows runner (2026-12-18); the sealer itself ticks every second
         {
             var r = await Json(await rte.GetAsync("/api/v1/audit/integrity" + query));
             if (r.GetProperty("pendingRows").GetInt64() == 0 && r.GetProperty("sealedRows").GetInt64() > 0) return r;

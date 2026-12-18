@@ -369,6 +369,9 @@ public class EndpointRoleMatrixTests
         POST /api/v1/tenant-secrets/keys:sweep                   Admin
         POST /api/v1/tenant-secrets/keys:shred                   Admin
         GET /api/v1/tenant-secrets/access-log                    Admin
+        GET /api/v1/tenants                                      Admin
+        GET /api/v1/tenants/regions                              Admin
+        POST /api/v1/tenants                                     Admin
         GET /api/v1/ai/preflight                                 Read
         GET /api/v1/cab/risk-rules                               Read
         GET /api/v1/cab/conflict-rules                           Read

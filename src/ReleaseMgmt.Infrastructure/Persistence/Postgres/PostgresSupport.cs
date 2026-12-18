@@ -46,13 +46,21 @@ public sealed class PgGlobRewriter : IQueryExpressionInterceptor
     public static readonly PgGlobRewriter Instance = new();
     private static readonly System.Reflection.MethodInfo Sqlite = typeof(SqliteDbFunctionsExtensions).GetMethod(nameof(SqliteDbFunctionsExtensions.Glob), [typeof(DbFunctions), typeof(string), typeof(string)])!;
     private static readonly System.Reflection.MethodInfo Pg = typeof(PgFunctions).GetMethod(nameof(PgFunctions.Glob))!;
+    // SQLite's LIKE is case-insensitive for ASCII; Postgres' is not. The two services that filter with EF.Functions.Like keep one spelling and get ILIKE here (REOS-226).
+    private static readonly System.Reflection.MethodInfo Like2 = typeof(DbFunctionsExtensions).GetMethod(nameof(DbFunctionsExtensions.Like), [typeof(DbFunctions), typeof(string), typeof(string)])!;
+    private static readonly System.Reflection.MethodInfo Like3 = typeof(DbFunctionsExtensions).GetMethod(nameof(DbFunctionsExtensions.Like), [typeof(DbFunctions), typeof(string), typeof(string), typeof(string)])!;
+    private static readonly System.Reflection.MethodInfo ILike2 = typeof(NpgsqlDbFunctionsExtensions).GetMethod(nameof(NpgsqlDbFunctionsExtensions.ILike), [typeof(DbFunctions), typeof(string), typeof(string)])!;
+    private static readonly System.Reflection.MethodInfo ILike3 = typeof(NpgsqlDbFunctionsExtensions).GetMethod(nameof(NpgsqlDbFunctionsExtensions.ILike), [typeof(DbFunctions), typeof(string), typeof(string), typeof(string)])!;
 
     public Expression QueryCompilationStarting(Expression queryExpression, QueryExpressionEventData eventData) => new Visitor().Visit(queryExpression);
 
     private sealed class Visitor : ExpressionVisitor
     {
         protected override Expression VisitMethodCall(MethodCallExpression node) =>
-            node.Method == Sqlite ? Expression.Call(Pg, Visit(node.Arguments[1]), Visit(node.Arguments[2])) : base.VisitMethodCall(node);
+            node.Method == Sqlite ? Expression.Call(Pg, Visit(node.Arguments[1]), Visit(node.Arguments[2]))
+            : node.Method == Like2 ? Expression.Call(ILike2, node.Arguments.Select(Visit))
+            : node.Method == Like3 ? Expression.Call(ILike3, node.Arguments.Select(Visit))
+            : base.VisitMethodCall(node);
     }
 }
 

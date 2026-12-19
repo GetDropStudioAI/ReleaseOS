@@ -299,7 +299,7 @@ public class AuditTests
     }
 
     // ---- immutability and read-only ---------------------------------------------------------------------------------------------------
-    [SqliteOnlyFact("opens the SQLite database file directly (app.db); needs the provider-neutral SQL helper of REOS-225 step 2")]
+    [Fact]
     public async Task Reading_the_audit_log_writes_nothing_there_is_no_write_route_and_the_table_stays_append_only()
     {
         var (f, rte, rteId, _) = await Setup(); using var _f = f;
@@ -316,8 +316,8 @@ public class AuditTests
         }
         Assert.Equal(n, count());
 
-        Assert.Throws<SqliteException>(() => Sql(f, "UPDATE AuditEvents SET Action='x'"));
-        Assert.Throws<SqliteException>(() => Sql(f, "DELETE FROM AuditEvents"));
+        DbAssert.Throws(() => Sql(f, "UPDATE AuditEvents SET Action='x'"));
+        DbAssert.Throws(() => Sql(f, "DELETE FROM AuditEvents"));
         Assert.Equal(n, count());
     }
     // ---- REOS-101: the audit history screen ---------------------------------------------------------------------------------------------

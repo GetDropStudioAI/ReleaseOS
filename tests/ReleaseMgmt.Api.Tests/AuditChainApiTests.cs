@@ -24,7 +24,7 @@ public class AuditChainApiTests
         throw new TimeoutException("the sealer did not catch up");
     }
 
-    [SqliteOnlyFact("opens the SQLite database file directly (app.db); needs the provider-neutral SQL helper of REOS-225 step 2")]
+    [Fact]
     public async Task The_sealer_chains_new_audit_rows_and_a_tampered_row_is_named_raised_and_found_by_the_verify_verb()
     {
         using var f = Sealing();
@@ -41,9 +41,7 @@ public class AuditChainApiTests
         Assert.Equal("Verified", run.GetProperty("status").GetString());
 
         // the verify verb agrees on a copy of the database
-        var good = await Verify(f);
-        Assert.Equal(0, good.Exit);
-        Assert.Contains("verified", good.Output);
+        AssertCli(await Verify(f), 0, "verified");
 
         // an attacker with file access removes the append-only trigger and edits a sealed row
         var victim = Scalar(f, "SELECT Id FROM AuditEvents WHERE Hash IS NOT NULL AND WorkspaceId = 'default' ORDER BY Id LIMIT 1 OFFSET 1");
@@ -57,12 +55,10 @@ public class AuditChainApiTests
         var alerts = (await Json(await rte.GetAsync("/api/v1/sync/alerts"))).GetProperty("items").EnumerateArray().ToList();
         Assert.Contains(alerts, a => a.GetProperty("source").GetString() == "Audit" && a.GetProperty("kind").GetString() == "IntegrityFailed" && !a.GetProperty("isResolved").GetBoolean());
 
-        var cli = await Verify(f);
-        Assert.Equal(1, cli.Exit);
-        Assert.Contains($"FAILED at row {victim}", cli.Output);
+        AssertCli(await Verify(f), 1, $"FAILED at row {victim}");
     }
 
-    [SqliteOnlyFact("opens the SQLite database file directly (app.db); needs the provider-neutral SQL helper of REOS-225 step 2")]
+    [Fact]
     public async Task Deleting_the_newest_sealed_rows_is_found_because_the_chain_head_remembers_them()
     {
         using var f = Sealing();
@@ -74,12 +70,29 @@ public class AuditChainApiTests
         Sql(f, $"DELETE FROM AuditEvents WHERE Id = {newest}");
         var bad = await Json(await rte.GetAsync("/api/v1/audit/integrity?recheck=true"));
         Assert.Equal("Failed", bad.GetProperty("status").GetString());
-        Assert.Equal(1, (await Verify(f)).Exit);
+        AssertCli(await Verify(f), 1, null);
+    }
+
+    /// <summary>The verify verb reads a SQLite file. On a Postgres host it must refuse (exit 2, "Not supported on Postgres", REOS-224) rather than look for a file: that is what is asserted there.</summary>
+    private static void AssertCli((int Exit, string Output) r, int sqliteExit, string? sqliteOutput)
+    {
+        if (TestProvider.IsPostgres) { Assert.Equal(2, r.Exit); Assert.Contains("Not supported on Postgres", r.Output); return; }
+        Assert.Equal(sqliteExit, r.Exit);
+        if (sqliteOutput is not null) Assert.Contains(sqliteOutput, r.Output);
     }
 
     /// <summary>Runs the real command line (`ReleaseMgmt.Api verify-audit <file>`) against a copy of the host's database.</summary>
     private static async Task<(int Exit, string Output)> Verify(ApiFactory f)
     {
+        if (f.PgDb is not null)
+        {
+            // REOS-224: the offline verify-audit verb works on a SQLite file and refuses a Postgres configuration (exit 2) instead of looking for a file; that refusal is what the CLI leg asserts on Postgres.
+            var pg = new ProcessStartInfo("dotnet") { RedirectStandardOutput = true, RedirectStandardError = true, ArgumentList = { Path.Combine(AppContext.BaseDirectory, "ReleaseMgmt.Api.dll"), "verify-audit", "none.db" }, Environment = { ["Db__Provider"] = "Postgres" } };
+            using var pp = Process.Start(pg)!;
+            var o = await pp.StandardOutput.ReadToEndAsync() + await pp.StandardError.ReadToEndAsync();
+            await pp.WaitForExitAsync();
+            return (pp.ExitCode, o);
+        }
         var copy = Path.Combine(Path.GetTempPath(), $"verify-{Guid.NewGuid():N}.db");
         try
         {

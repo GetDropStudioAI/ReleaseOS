@@ -171,7 +171,7 @@ public class CabMinutesAndMetricsTests
 
     private static byte[] Entry(ZipArchive z, string name) { using var s = z.GetEntry(name)!.Open(); var ms = new MemoryStream(); s.CopyTo(ms); return ms.ToArray(); }
 
-    [Fact]
+    [SqliteOnlyFact("analytics by design: the evidence pack embeds the metric snapshot computed by db/analytics.sql (SQLite SQL, not ported to Postgres, REOS-198 step 3)")]
     public async Task The_evidence_pack_carries_the_linked_change_requests_and_decisions_with_sha256_manifest_entries_that_match_the_bytes_and_the_pdf()
     {
         var (e, key) = await PackWorld(cab: true); using var _f = e.F;
@@ -208,7 +208,7 @@ public class CabMinutesAndMetricsTests
         Assert.Contains("Reviewed against the evidence", text.Replace("\n", " "));
     }
 
-    [Fact]
+    [SqliteOnlyFact("analytics by design: the evidence pack embeds the metric snapshot computed by db/analytics.sql (SQLite SQL, not ported to Postgres, REOS-198 step 3)")]
     public async Task The_pdf_only_pack_has_the_cab_section_but_no_extra_files()
     {
         var (e, key) = await PackWorld(cab: true); using var _f = e.F;
@@ -218,7 +218,7 @@ public class CabMinutesAndMetricsTests
         Assert.Contains(key, Text(pdf));
     }
 
-    [Fact]
+    [SqliteOnlyFact("analytics by design: the evidence pack embeds the metric snapshot computed by db/analytics.sql (SQLite SQL, not ported to Postgres, REOS-198 step 3)")]
     public async Task With_the_module_on_and_no_change_linked_the_pack_says_so_and_adds_no_files()
     {
         var (e, _) = await PackWorld(cab: true, linkChange: false); using var _f = e.F;
@@ -231,7 +231,7 @@ public class CabMinutesAndMetricsTests
         Assert.Contains("No change request is linked to this train", text);
     }
 
-    [Fact]
+    [SqliteOnlyFact("analytics by design: the evidence pack embeds the metric snapshot computed by db/analytics.sql (SQLite SQL, not ported to Postgres, REOS-198 step 3)")]
     public async Task With_the_module_off_the_pack_has_no_cab_file_no_manifest_row_and_no_heading_even_when_changes_exist()
     {
         var (e, key) = await PackWorld(cab: true); using var _f = e.F;
@@ -248,7 +248,7 @@ public class CabMinutesAndMetricsTests
         Assert.DoesNotContain("CAB decisions", text); Assert.DoesNotContain("Files in the ZIP", text);
     }
 
-    [Fact]
+    [SqliteOnlyFact("analytics by design: the evidence pack embeds the metric snapshot computed by db/analytics.sql (SQLite SQL, not ported to Postgres, REOS-198 step 3)")]
     public async Task A_workspace_that_never_enabled_the_module_gets_the_pack_it_always_got()
     {
         var (e, _) = await PackWorld(cab: false); using var _f = e.F;
@@ -326,7 +326,7 @@ public class CabMinutesAndMetricsTests
     }
     private static JsonElement Row(JsonElement[] rows, string type) => rows.Single(r => r.GetProperty("changeType").GetString() == type);
 
-    [Fact]
+    [SqliteOnlyFact("analytics by design: depends on db/analytics.sql (metrics, snapshots, workbooks), SQLite SQL not ported to Postgres (REOS-198 step 3)")]
     public async Task Change_lead_time_ties_out_to_the_change_list()
     {
         using var w = await Make(); await SeedStandard(w);
@@ -345,7 +345,7 @@ public class CabMinutesAndMetricsTests
         Assert.Equal(rows.Where(r => r.GetProperty("changeType").GetString() != "All").Sum(r => r.GetProperty("changes").GetInt64()), Row(rows, "All").GetProperty("changes").GetInt64());
     }
 
-    [Fact]
+    [SqliteOnlyFact("analytics by design: depends on db/analytics.sql (metrics, snapshots, workbooks), SQLite SQL not ported to Postgres (REOS-198 step 3)")]
     public async Task Change_approval_time_ties_out_to_the_change_list_and_leaves_out_an_emergency_implemented_before_any_decision()
     {
         using var w = await Make(); await SeedStandard(w);
@@ -365,7 +365,7 @@ public class CabMinutesAndMetricsTests
         Assert.Contains(list, c => c.GetProperty("status").GetString() == "Rejected");
     }
 
-    [Fact]
+    [SqliteOnlyFact("analytics by design: depends on db/analytics.sql (metrics, snapshots, workbooks), SQLite SQL not ported to Postgres (REOS-198 step 3)")]
     public async Task Emergency_share_ties_out_to_the_change_list_and_does_not_count_cancelled_changes()
     {
         using var w = await Make(); await SeedStandard(w);
@@ -381,7 +381,7 @@ public class CabMinutesAndMetricsTests
         Assert.Equal(row.GetProperty("changes").GetInt64(), row.GetProperty("standard").GetInt64() + row.GetProperty("normal").GetInt64() + row.GetProperty("emergency").GetInt64());
     }
 
-    [Fact]
+    [SqliteOnlyFact("analytics by design: depends on db/analytics.sql (metrics, snapshots, workbooks), SQLite SQL not ported to Postgres (REOS-198 step 3)")]
     public async Task Change_failure_rate_by_type_ties_out_to_the_changes_and_the_releases_they_shipped_in()
     {
         using var w = await Make(); await SeedStandard(w);
@@ -406,7 +406,7 @@ public class CabMinutesAndMetricsTests
         Assert.Equal(4, all.GetProperty("failed").GetInt64());
     }
 
-    [Fact]
+    [SqliteOnlyFact("analytics by design: depends on db/analytics.sql (metrics, snapshots, workbooks), SQLite SQL not ported to Postgres (REOS-198 step 3)")]
     public async Task The_period_narrows_the_metrics_the_way_it_narrows_the_list()
     {
         using var w = await Make(); await SeedStandard(w);
@@ -416,7 +416,7 @@ public class CabMinutesAndMetricsTests
         Assert.Equal(30.0, all.GetProperty("medianH").GetDouble());
     }
 
-    [Fact]
+    [SqliteOnlyFact("analytics by design: depends on db/analytics.sql (metrics, snapshots, workbooks), SQLite SQL not ported to Postgres (REOS-198 step 3)")]
     public async Task Metrics_exports_in_csv_and_xlsx_carry_the_same_rows_as_the_json()
     {
         using var w = await Make(); await SeedStandard(w);
@@ -471,7 +471,7 @@ public class CabMinutesAndMetricsTests
         return wb.Worksheets.Count;
     }
 
-    [Fact]
+    [SqliteOnlyFact("analytics by design: depends on db/analytics.sql (metrics, snapshots, workbooks), SQLite SQL not ported to Postgres (REOS-198 step 3)")]
     public async Task With_the_module_off_the_analytics_index_workbook_and_every_cab_metric_route_do_not_exist()
     {
         using var w = await Make(cab: false);
@@ -489,7 +489,7 @@ public class CabMinutesAndMetricsTests
         Assert.Equal(HttpStatusCode.NotFound, (await w.Rte.GetAsync("/api/v1/cab/changes")).StatusCode);
     }
 
-    [Fact]
+    [SqliteOnlyFact("analytics by design: depends on db/analytics.sql (metrics, snapshots, workbooks), SQLite SQL not ported to Postgres (REOS-198 step 3)")]
     public async Task Switching_the_module_on_adds_the_four_metrics_everywhere_and_switching_it_off_removes_them_but_keeps_the_data()
     {
         using var w = await Make(); await SeedStandard(w);
@@ -505,7 +505,7 @@ public class CabMinutesAndMetricsTests
         Assert.Equal("11", Scalar(w.F, "SELECT COUNT(*) FROM ChangeRequests WHERE ImplementedAt IS NOT NULL"));
     }
 
-    [Fact]
+    [SqliteOnlyFact("analytics by design: depends on db/analytics.sql (metrics, snapshots, workbooks), SQLite SQL not ported to Postgres (REOS-198 step 3)")]
     public async Task The_full_workbook_with_the_module_on_holds_a_sheet_per_cab_metric_with_the_json_rows()
     {
         using var w = await Make(); await SeedStandard(w);

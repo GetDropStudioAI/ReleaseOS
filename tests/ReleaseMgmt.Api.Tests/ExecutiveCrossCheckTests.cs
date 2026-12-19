@@ -47,7 +47,7 @@ public class ExecutiveCrossCheckTests(AnalyticsFixture fx) : IClassFixture<Analy
         return (await db.Set<ReleaseTrains>().IgnoreQueryFilters().Where(t => Portfolio.Contains(t.WorkspaceId)).ToListAsync(), types);
     }
 
-    [SqliteOnlyFact("opens the SQLite database file directly (app.db); needs the provider-neutral SQL helper of REOS-225 step 2")]
+    [SqliteOnlyFact("analytics by design: reads the SQLite seed fixture through db/analytics.sql, which is SQLite SQL and is not ported to Postgres (REOS-198 step 3)")]
     public async Task M16_time_to_restore_matches_the_rolled_back_live_runs()
     {
         using var db = Db();
@@ -62,7 +62,7 @@ public class ExecutiveCrossCheckTests(AnalyticsFixture fx) : IClassFixture<Analy
         Assert.True(runs.Count(r => r.Outcome == "RolledBack") >= minutes.Count);
     }
 
-    [SqliteOnlyFact("opens the SQLite database file directly (app.db); needs the provider-neutral SQL helper of REOS-225 step 2")]
+    [SqliteOnlyFact("analytics by design: reads the SQLite seed fixture through db/analytics.sql, which is SQLite SQL and is not ported to Postgres (REOS-198 step 3)")]
     public async Task M17_predictability_matches_the_completed_releases_CERT_and_production_apart()
     {
         using var db = Db();
@@ -88,7 +88,7 @@ public class ExecutiveCrossCheckTests(AnalyticsFixture fx) : IClassFixture<Analy
         Assert.Equal(rows.Sum(r => r.Completed), (await Service.M17Async(W("quarter", "workspace"))).Sum(r => r.Completed));
     }
 
-    [SqliteOnlyFact("opens the SQLite database file directly (app.db); needs the provider-neutral SQL helper of REOS-225 step 2")]
+    [SqliteOnlyFact("analytics by design: reads the SQLite seed fixture through db/analytics.sql, which is SQLite SQL and is not ported to Postgres (REOS-198 step 3)")]
     public async Task M18_exceptions_match_the_exceptions_list_the_audit_log_and_the_overdue_reviews()
     {
         using var db = Db();
@@ -138,7 +138,7 @@ public class ExecutiveCrossCheckTests(AnalyticsFixture fx) : IClassFixture<Analy
         Assert.Equal(overdue, rows["PIR overdue"].Events);
     }
 
-    [SqliteOnlyFact("opens the SQLite database file directly (app.db); needs the provider-neutral SQL helper of REOS-225 step 2")]
+    [SqliteOnlyFact("analytics by design: reads the SQLite seed fixture through db/analytics.sql, which is SQLite SQL and is not ported to Postgres (REOS-198 step 3)")]
     public async Task M19_approval_latency_matches_the_waivers_overrides_and_gates()
     {
         using var db = Db();
@@ -163,7 +163,7 @@ public class ExecutiveCrossCheckTests(AnalyticsFixture fx) : IClassFixture<Analy
         }
     }
 
-    [SqliteOnlyFact("opens the SQLite database file directly (app.db); needs the provider-neutral SQL helper of REOS-225 step 2")]
+    [SqliteOnlyFact("analytics by design: reads the SQLite seed fixture through db/analytics.sql, which is SQLite SQL and is not ported to Postgres (REOS-198 step 3)")]
     public async Task M20_slip_reasons_match_the_target_moves_after_the_baseline()
     {
         using var db = Db();
@@ -191,7 +191,7 @@ public class ExecutiveCrossCheckTests(AnalyticsFixture fx) : IClassFixture<Analy
         }
     }
 
-    [SqliteOnlyFact("opens the SQLite database file directly (app.db); needs the provider-neutral SQL helper of REOS-225 step 2")]
+    [SqliteOnlyFact("analytics by design: reads the SQLite seed fixture through db/analytics.sql, which is SQLite SQL and is not ported to Postgres (REOS-198 step 3)")]
     public async Task M21_risk_exposure_matches_the_open_releases_and_their_blockers()
     {
         using var db = Db();
@@ -215,7 +215,7 @@ public class ExecutiveCrossCheckTests(AnalyticsFixture fx) : IClassFixture<Analy
         Assert.Contains(rows.Values, r => r.NoRehearsal > 0);
     }
 
-    [SqliteOnlyFact("opens the SQLite database file directly (app.db); needs the provider-neutral SQL helper of REOS-225 step 2")]
+    [SqliteOnlyFact("analytics by design: reads the SQLite seed fixture through db/analytics.sql, which is SQLite SQL and is not ported to Postgres (REOS-198 step 3)")]
     public async Task M22_throughput_by_group_matches_the_completed_releases_and_their_lead_time()
     {
         using var db = Db();
@@ -236,7 +236,7 @@ public class ExecutiveCrossCheckTests(AnalyticsFixture fx) : IClassFixture<Analy
         Assert.Equal(m15, (await Service.M22Async(W() with { Workspaces = ["default"] })).Sum(r => r.Completed));
     }
 
-    [SqliteOnlyFact("opens the SQLite database file directly (app.db); needs the provider-neutral SQL helper of REOS-225 step 2")]
+    [SqliteOnlyFact("analytics by design: reads the SQLite seed fixture through db/analytics.sql, which is SQLite SQL and is not ported to Postgres (REOS-198 step 3)")]
     public async Task M23_deployment_success_matches_the_deployments_and_their_breaches()
     {
         using var db = Db();
@@ -256,7 +256,7 @@ public class ExecutiveCrossCheckTests(AnalyticsFixture fx) : IClassFixture<Analy
         Assert.True(deps.Count > 0 && breaches.Count > 0);
     }
 
-    [SqliteOnlyFact("opens the SQLite database file directly (app.db); needs the provider-neutral SQL helper of REOS-225 step 2")]
+    [SqliteOnlyFact("analytics by design: reads the SQLite seed fixture through db/analytics.sql, which is SQLite SQL and is not ported to Postgres (REOS-198 step 3)")]
     public async Task M24_pir_follow_through_matches_the_reviews_their_due_dates_and_actions()
     {
         using var db = Db();

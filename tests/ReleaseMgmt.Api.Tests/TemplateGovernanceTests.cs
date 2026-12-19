@@ -187,7 +187,7 @@ public class TemplateGovernanceTests
         var hand = newTarget.AddDays(-20).ToString("yyyy-MM-dd");
         var edit = await Send(rm, new HttpMethod("PATCH"), $"/api/v1/milestones/{uat.GetProperty("id").GetString()}", new { dueOn = hand }, uat.GetProperty("version").GetInt32().ToString());
         Assert.Equal(HttpStatusCode.OK, edit.StatusCode);
-        Assert.Equal("", Scalar(f, $"SELECT IFNULL(OffsetDays,'') FROM TrainMilestones WHERE Id='{uat.GetProperty("id").GetString()}'"));
+        Assert.Equal("", Scalar(f, $"SELECT COALESCE(CAST(OffsetDays AS TEXT),'') FROM TrainMilestones WHERE Id='{uat.GetProperty("id").GetString()}'"));
         version = (await Get(rm, $"/api/v1/trains/{trainId}")).GetProperty("version").GetInt32();
         Assert.Equal(HttpStatusCode.OK, (await Send(rm, new HttpMethod("PATCH"), $"/api/v1/trains/{trainId}", new { targetReleaseDate = Target(90) }, version.ToString())).StatusCode);
         Assert.Equal(hand, Scalar(f, $"SELECT DueOn FROM TrainMilestones WHERE Id='{uat.GetProperty("id").GetString()}'"));
@@ -234,18 +234,18 @@ public class TemplateGovernanceTests
         Assert.Equal(HttpStatusCode.OK, (await TryApprove(rm2, edited)).StatusCode);
     }
 
-    [SqliteOnlyFact("opens the SQLite database file directly (app.db); needs the provider-neutral SQL helper of REOS-225 step 2")]
+    [Fact]
     public async Task The_trigger_refuses_an_author_approving_whatever_wrote_the_row()
     {
         var (f, rte, _, _, _) = await Setup(); using var _f = f;
         var draft = await Create(rte, Body("Backstop", cabClass: "Standard"));
         var id = draft.GetProperty("id").GetString()!;
         var author = UserId(f, "rte@x.com");
-        var e = Assert.Throws<SqliteException>(() => Sql(f, $"UPDATE TrainTemplates SET Status='Approved', ApprovedByUserId='{author}', ApprovedAt='2026-10-01T00:00:00Z' WHERE Id='{id}'"));
+        var e = DbAssert.Throws(() => Sql(f, $"UPDATE TrainTemplates SET Status='Approved', ApprovedByUserId='{author}', ApprovedAt='2026-10-01T00:00:00Z' WHERE Id='{id}'"));
         Assert.Contains("Separation of duties", e.Message);
         Assert.Equal("Draft", Scalar(f, $"SELECT Status FROM TrainTemplates WHERE Id='{id}'"));
         var other = UserId(f, "rte@x.com");   // an insert that is already approved by its author is refused as well
-        var e2 = Assert.Throws<SqliteException>(() => Sql(f, $"INSERT INTO TrainTemplates(Id,Name,Status,ApprovedByUserId,ApprovedAt,CreatedByUserId) VALUES('x1','Inserted','Approved','{other}','2026-10-01T00:00:00Z','{other}')"));
+        var e2 = DbAssert.Throws(() => Sql(f, $"INSERT INTO TrainTemplates(Id,Name,Status,ApprovedByUserId,ApprovedAt,CreatedByUserId) VALUES('x1','Inserted','Approved','{other}','2026-10-01T00:00:00Z','{other}')"));
         Assert.Contains("Separation of duties", e2.Message);
     }
 
@@ -390,7 +390,7 @@ public class TemplateGovernanceTests
 
     // ---- locked Compliance gates (Q8)
 
-    [SqliteOnlyFact("opens the SQLite database file directly (app.db); needs the provider-neutral SQL helper of REOS-225 step 2")]
+    [Fact]
     public async Task A_Compliance_gate_from_an_approved_template_cannot_be_removed_or_downgraded_on_the_release()
     {
         var (f, rte, rm, _, gov) = await Setup(); using var _f = f;
@@ -434,11 +434,11 @@ public class TemplateGovernanceTests
         Assert.Equal(HttpStatusCode.OK, (await Send(rm, HttpMethod.Delete, $"/api/v1/gates/{addedId}", null, Version(addedId))).StatusCode);
 
         // any other writer meets the trigger
-        var e1 = Assert.Throws<SqliteException>(() => Sql(f, $"UPDATE StageGates SET GateClass='Standard' WHERE Id='{cab}'"));
+        var e1 = DbAssert.Throws(() => Sql(f, $"UPDATE StageGates SET GateClass='Standard' WHERE Id='{cab}'"));
         Assert.Contains("cannot be downgraded", e1.Message);
-        var e2 = Assert.Throws<SqliteException>(() => Sql(f, $"UPDATE StageGates SET TemplateLocked=0 WHERE Id='{cab}'"));
+        var e2 = DbAssert.Throws(() => Sql(f, $"UPDATE StageGates SET TemplateLocked=0 WHERE Id='{cab}'"));
         Assert.Contains("cannot be downgraded or unlocked", e2.Message);
-        var e3 = Assert.Throws<SqliteException>(() => Sql(f, $"DELETE FROM StageGates WHERE Id='{cab}'"));
+        var e3 = DbAssert.Throws(() => Sql(f, $"DELETE FROM StageGates WHERE Id='{cab}'"));
         Assert.Contains("cannot be removed", e3.Message);
     }
 

@@ -86,25 +86,21 @@ public class FieldLimitTests
     /// <summary>A hash of every row of every table, to prove a refused request wrote nothing.</summary>
     private static string Snapshot(ApiFactory f)
     {
-        using var c = new SqliteConnection($"Data Source={f.DbPath};Mode=ReadOnly;Pooling=False");
-        c.Open();
-        var tables = new List<string>();
-        using (var cmd = c.CreateCommand())
-        {
-            cmd.CommandText = "SELECT name FROM sqlite_master WHERE type='table' ORDER BY name";
-            using var r = cmd.ExecuteReader();
-            while (r.Read()) tables.Add(r.GetString(0));
-        }
+        using var c = f.OpenDb();
+        var tables = RawSql.Tables(c);
         using var sha = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
         foreach (var t in tables)
         {
             using var cmd = c.CreateCommand();
-            cmd.CommandText = $"SELECT * FROM \"{t}\" ORDER BY rowid";
-            if (t == "__EFMigrationsHistory") cmd.CommandText = $"SELECT * FROM \"{t}\"";
+            // a stable order on either provider: every column, as text (SQLite rowid is not there on Postgres)
+            cmd.CommandText = $"SELECT * FROM \"{t}\"";
             using var r = cmd.ExecuteReader();
             sha.AppendData(Encoding.UTF8.GetBytes("\n#" + t));
+            var rows = new List<string>();
             while (r.Read())
-                for (var i = 0; i < r.FieldCount; i++) sha.AppendData(Encoding.UTF8.GetBytes(Convert.ToString(r.GetValue(i), System.Globalization.CultureInfo.InvariantCulture) + "\u001f"));
+                rows.Add(string.Concat(Enumerable.Range(0, r.FieldCount).Select(i => Convert.ToString(r.GetValue(i), System.Globalization.CultureInfo.InvariantCulture) + "\u001f")));
+            rows.Sort(StringComparer.Ordinal);
+            foreach (var row in rows) sha.AppendData(Encoding.UTF8.GetBytes(row + "\n"));
         }
         return Convert.ToHexString(sha.GetHashAndReset());
     }
@@ -133,7 +129,7 @@ public class FieldLimitTests
     private static IEnumerable<Type> Reachable(Type t) =>
         new[] { t }.Concat(t.GetProperties().Select(p => ElementOf(p.PropertyType) ?? p.PropertyType).Where(FieldLimits.Covers).Where(x => x != t).SelectMany(Reachable));
 
-    [SqliteOnlyFact("opens the SQLite database file directly (app.db); needs the provider-neutral SQL helper of REOS-225 step 2")]
+    [Fact]
     public async Task An_over_long_value_in_any_field_of_any_JSON_write_route_is_422_FieldTooLong_and_writes_nothing()
     {
         using var f = new ApiFactory();

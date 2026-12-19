@@ -3146,3 +3146,21 @@ Built to: SQLite orders and compares text by bytes. A Postgres database made wit
 - `string.Contains` and `StartsWith` filters: both translate to case-sensitive `strpos`/`LIKE` on Postgres and on SQLite (`instr`); there is no case difference to fix. `EF.Functions.Like` (case-insensitive on SQLite) became `ILike` in REOS-226.
 - The two multi-worker queue tests got a 60 ms handler on Postgres (3 ms elsewhere): a Postgres claim takes longer than 3 ms, so nothing overlapped and the assertion "the workers overlapped" failed. A test-side change, not a product defect.
 <!-- <<< REOS-224 <<< -->
+
+<!-- >>> REOS-226b >>> -->
+### Q-226a: which Api tests stay `SqliteOnly`, and why
+Built to, say if wrong: the acceptance says no test is skipped or quarantined to get green, with one named exception: the analytics ones, **while `db/analytics.sql` is not ported** (it is SQLite SQL; the 24 metrics, the portfolio, the leadership page, the digest and everything that embeds a metric snapshot answer 501 `NotSupportedOnProvider` or fail the job on Postgres, by design, REOS-198 step 3). The 115 tests that were skipped only because they opened `app.db` directly are **all running on Postgres now**. What is still `SqliteOnlyFact/Theory`, each with its reason in the attribute (`dotnet test --filter "Category=SqliteOnly"` lists them): **78 analytics-dependent** (ExecutiveAnalytics 9, ExecutiveCrossCheck 9, Analytics 3, ExecDigest 14, CabMinutesAndMetrics 14, Leadership 5, PdfExport 9, ReleaseIdentity 5, GitHubApi 3, ExportQuality 2, ScheduledReport 1, ReportExport 1, PilotDressRehearsal 1, Overview 1, CabQa 1) and **3 not analytics**: `UpgradePathTests` (applies the SQLite upgrade scripts to a SQLite file; Postgres has no upgrade scripts), `OffboardingApiTests` end-to-end (the tenant export reads SQLite, Q-224d), `DeliveryOnQueueTests` backup job (the built-in backup copies the SQLite file; Postgres takes none and says so). Where a test merely *touches* analytics in one assertion (role matrix, isolation crawl, secrets crawl, public read surface, MCP tool call, CAB-module-off) it is **not** skipped: it asserts the 501 on Postgres. Evidence-pack cases inside theories were split out as their own `SqliteOnlyFact` so the other kinds keep running. Porting `analytics.sql` removes all 78 at once.
+
+### Q-226b: the test SQL keeps one spelling (SQLite's) and `RawSql` translates it
+Built to: instead of rewriting ~850 raw SQL call sites in two spellings, `tests/Shared/RawSql.cs` translates the SQLite-only constructs the suites use when the provider is Postgres (`PRAGMA`, `INSERT OR IGNORE/REPLACE`, `group_concat`, `ifnull`, `json_extract`, `json_array_length`, `strftime('%s')`, `printf('%0Nd')`, `char`, `hex(CAST(.. AS BLOB))`, `COLLATE NOCASE`, `DROP TRIGGER name`, a test `CREATE TRIGGER .. RAISE(ABORT)`). It is a pure function with its own unit tests (`RawSqlTranslatorTests`, run on both providers). Anything it does not know still fails loudly. Say if you would rather have per-provider SQL strings in each test.
+
+### Q-226c: `DbAssert.Throws` replaces `Assert.Throws<SqliteException>`
+Built to: a rule refusal is a `DbException` on either provider; `DbAssert.Throws` returns an exception whose message also carries the SQLite wording of the constraint kind ("CHECK constraint failed", ...) so assertions read the same. The trigger-abort text is the product's own message on both providers.
+
+### Q-226d: the verify-audit CLI leg on Postgres
+Built to: `verify-audit` reads a SQLite file and (REOS-224) refuses a Postgres host with exit 2. On a Postgres host the audit-chain test asserts that refusal instead of an exit 0/1 from the CLI; the chain itself is still verified through the API in the same test.
+
+### Q-226e: not done
+Infrastructure suite on Postgres (88 failing for test-side SQL, Q-224f) is not touched by this story's pass: the work order named the Api suite. Dropped by Postgres in the Api suite only; the `PgTestDb` Rewrite/Scalar/NonQuery shim of the first REOS-226 pass was removed in favour of `RawSql`.
+<!-- <<< REOS-226b <<< -->
+

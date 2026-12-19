@@ -124,7 +124,7 @@ public class InboundWebhookTests
         Assert.Equal(HttpStatusCode.Unauthorized, (await f.CreateClient().GetAsync("/api/v1/inbound-webhooks")).StatusCode);
     }
 
-    [SqliteOnlyFact("opens the SQLite database file directly (app.db); needs the provider-neutral SQL helper of REOS-225 step 2")]
+    [Fact]
     public async Task The_secret_is_shown_once_stored_only_protected_and_never_audited_or_listed()
     {
         using var e = await Start();
@@ -135,7 +135,7 @@ public class InboundWebhookTests
         Assert.DoesNotContain(secret, list);
         Assert.Contains("\"hasSecret\":true", list);
         Assert.DoesNotContain(secret, Scalar(e.F, "SELECT group_concat(coalesce(BeforeJson,'')||coalesce(AfterJson,'')) FROM AuditEvents"));
-        Assert.DoesNotContain(secret, ReadSharedText(e.F.DbPath));   // never in SQLite
+        Assert.False(e.F.DatabaseHolds(secret), "the secret is in the database");   // never in the database (file on SQLite, every value on Postgres)
         var files = Directory.GetFiles(Path.GetDirectoryName(e.F.DbPath)!, "*.secret", SearchOption.AllDirectories).Where(p => p.Contains("inbound-webhooks")).ToList();
         Assert.Single(files);
         Assert.DoesNotContain(secret, File.ReadAllText(files[0]));   // Data Protection, not clear text

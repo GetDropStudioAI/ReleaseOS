@@ -56,22 +56,15 @@ public class SecretsTests
     private static bool Has(byte[] bytes, string needle) => Encoding.UTF8.GetString(bytes).Contains(needle, StringComparison.Ordinal);
 
     /// <summary>Every text value in every table, as "table.column: value".</summary>
-    private static List<(string Where, string Value)> DumpDatabase(string dbPath)
+    private static List<(string Where, string Value)> DumpDatabase(ApiFactory f)
     {
         var rows = new List<(string, string)>();
-        using var c = new SqliteConnection($"Data Source={dbPath};Pooling=False");
-        c.Open();
-        var tables = new List<string>();
-        using (var cmd = c.CreateCommand())
-        {
-            cmd.CommandText = "SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%'";
-            using var r = cmd.ExecuteReader();
-            while (r.Read()) tables.Add(r.GetString(0));
-        }
+        using var c = f.OpenDb();
+        var tables = RawSql.Tables(c);
         foreach (var t in tables)
         {
             using var cmd = c.CreateCommand();
-            cmd.CommandText = $"SELECT * FROM \"{t}\"";
+            cmd.CommandText = RawSql.Sql($"SELECT * FROM \"{t}\"");
             using var r = cmd.ExecuteReader();
             while (r.Read())
                 for (var i = 0; i < r.FieldCount; i++)
@@ -80,7 +73,7 @@ public class SecretsTests
         return rows;
     }
 
-    [SqliteOnlyFact("opens the SQLite database file directly (app.db); needs the provider-neutral SQL helper of REOS-225 step 2")]
+    [Fact]
     public async Task Planted_secrets_are_in_no_response_no_table_no_audit_row_no_alert_and_no_log()
     {
         using var f = new ApiFactory();
@@ -145,7 +138,7 @@ public class SecretsTests
             foreach (var who in new[] { rm, gov })
             {
                 var res = await Send(who, HttpMethod.Get, url);
-                Assert.True((int)res.StatusCode < 500, $"{url} -> {(int)res.StatusCode}");
+                Assert.True((int)res.StatusCode < 500 || (TestProvider.IsPostgres && (int)res.StatusCode == 501), $"{url} -> {(int)res.StatusCode}");   // analytics (and the features built on it) answer 501 on Postgres by design (REOS-198 step 3)
                 crawled++;
             }
         }
@@ -161,7 +154,7 @@ public class SecretsTests
         Assert.Contains(icsToken, mintBody);
 
         // ---- SQLite: the tables ------------------------------------------------------------------------------------------------------------
-        var rows = DumpDatabase(f.DbPath);
+        var rows = DumpDatabase(f);
         Assert.True(rows.Count > 100);
         foreach (var s in new[] { User, Secret, icsToken, Convert.ToBase64String(Encoding.UTF8.GetBytes($"{User}:{Secret}")) })
             Assert.Empty(rows.Where(r => r.Value.Contains(s, StringComparison.Ordinal)).Select(r => r.Where));
@@ -186,7 +179,7 @@ public class SecretsTests
         Assert.False(Has(ReadShared(cred), Secret) || Has(ReadShared(cred), User));   // protected, not merely encoded
 
         // ---- backups are copies of the database: they inherit its cleanliness, but check one exists and is clean ------------------------------
-        foreach (var file in Directory.EnumerateFiles(Path.Combine(dir, "bk"), "*", SearchOption.AllDirectories))
+        foreach (var file in Directory.Exists(Path.Combine(dir, "bk")) ? Directory.EnumerateFiles(Path.Combine(dir, "bk"), "*", SearchOption.AllDirectories) : [])   // a Postgres host takes no built-in backup (REOS-224): nothing to scan
             foreach (var s in new[] { User, Secret, Hook, icsToken }) Assert.False(Has(ReadShared(file), s), $"{file} holds a secret");
 
         // ---- logs -----------------------------------------------------------------------------------------------------------------------------
@@ -197,7 +190,7 @@ public class SecretsTests
             Assert.DoesNotContain(s, logText);
     }
 
-    [SqliteOnlyFact("opens the SQLite database file directly (app.db); needs the provider-neutral SQL helper of REOS-225 step 2")]
+    [Fact]
     public async Task A_webhook_address_is_never_stored_in_clear_and_only_the_senders_can_read_it_back()
     {
         using var f = new ApiFactory();
@@ -207,7 +200,7 @@ public class SecretsTests
         Assert.DoesNotContain(Hook, body);
         Assert.DoesNotContain(Hook, await (await rm.GetAsync("/api/v1/sync/webhook-allowlist")).Content.ReadAsStringAsync());
         Assert.DoesNotContain(Hook, await (await rm.GetAsync("/api/v1/audit?limit=500")).Content.ReadAsStringAsync());
-        var rows = DumpDatabase(f.DbPath);
+        var rows = DumpDatabase(f);
         Assert.Empty(rows.Where(r => r.Value.Contains(Hook, StringComparison.Ordinal) || r.Value.Contains("hooks.slack.com/services", StringComparison.Ordinal)).Select(r => r.Where));   // Q-053e: never in clear
         foreach (var file in Directory.GetFiles(Path.GetDirectoryName(f.DbPath)!, "app.db*").Where(p => !p.EndsWith("-shm", StringComparison.Ordinal) && File.Exists(p)))   // -shm is the WAL index (no row data) and comes and goes
             Assert.False(Has(ReadShared(file), Hook), $"{Path.GetFileName(file)} holds the webhook token");
@@ -250,7 +243,7 @@ public class SecretsTests
         Assert.DoesNotContain("ecret", await f.CreateClient().GetStringAsync("/healthz"));
     }
 
-    [SqliteOnlyFact("opens the SQLite database file directly (app.db); needs the provider-neutral SQL helper of REOS-225 step 2")]
+    [Fact]
     public async Task An_unexpected_error_does_not_leak_details()
     {
         using var f = new ApiFactory();

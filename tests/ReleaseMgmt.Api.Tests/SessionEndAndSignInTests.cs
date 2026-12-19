@@ -218,11 +218,9 @@ public class SessionEndAndSignInTests
 
     private static List<(string Action, string? Actor, JsonElement? Before, JsonElement After)> SignInAudit(ApiFactory f, string userId)
     {
-        using var c = new Microsoft.Data.Sqlite.SqliteConnection($"Data Source={f.DbPath};Pooling=False");
-        c.Open();
+        using var c = f.OpenDb();
         using var cmd = c.CreateCommand();
-        cmd.CommandText = "SELECT Action, ActorUserId, BeforeJson, AfterJson FROM AuditEvents WHERE EntityType='User' AND EntityId=$id AND Action LIKE 'SignIn%' ORDER BY Id";
-        cmd.Parameters.AddWithValue("$id", userId);
+        RawSql.Bind(cmd, "SELECT Action, ActorUserId, BeforeJson, AfterJson FROM AuditEvents WHERE EntityType='User' AND EntityId=? AND Action LIKE 'SignIn%' ORDER BY Id", [userId]);
         using var r = cmd.ExecuteReader();
         var rows = new List<(string, string?, JsonElement?, JsonElement)>();
         while (r.Read())
@@ -230,7 +228,7 @@ public class SessionEndAndSignInTests
         return rows;
     }
 
-    [SqliteOnlyFact("opens the SQLite database file directly (app.db); needs the provider-neutral SQL helper of REOS-225 step 2")]
+    [Fact]
     public async Task REOS_64_first_sign_in_is_audited_and_signing_in_again_unchanged_writes_nothing()
     {
         using var f = new ApiFactory();
@@ -247,7 +245,7 @@ public class SessionEndAndSignInTests
         Assert.Equal("1", Scalar(f, $"SELECT Version FROM Users WHERE Id='{id}'"));
     }
 
-    [SqliteOnlyFact("opens the SQLite database file directly (app.db); needs the provider-neutral SQL helper of REOS-225 step 2")]
+    [Fact]
     public async Task REOS_64_a_role_change_at_sign_in_is_one_audit_row_with_old_and_new_values_and_a_version_bump()
     {
         using var f = new ApiFactory();
@@ -264,7 +262,7 @@ public class SessionEndAndSignInTests
         Assert.Equal(Roles.ReleaseManager, Scalar(f, $"SELECT Role FROM Users WHERE Id='{id}'"));
     }
 
-    [SqliteOnlyFact("opens the SQLite database file directly (app.db); needs the provider-neutral SQL helper of REOS-225 step 2")]
+    [Fact]
     public async Task REOS_64_reactivation_at_sign_in_is_audited_and_bumps_the_version()
     {
         using var f = new ApiFactory();

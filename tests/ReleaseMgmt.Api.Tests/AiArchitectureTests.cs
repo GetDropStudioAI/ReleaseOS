@@ -146,21 +146,19 @@ public class AiArchitectureTests
         Assert.True(offenders.Count == 0, "AI code may open only the AI tables (AiActions, AiWorkspaceSettings, AiAllowancePeriods, AiUsageLedger, AiCreditPacks), AuditEvents and Users, and never assign a Status (D58):\n" + string.Join('\n', offenders));
     }
 
-    [SqliteOnlyFact("opens the SQLite database file directly (app.db); needs the provider-neutral SQL helper of REOS-225 step 2")]
+    [Fact]
     public void AI_output_is_stored_apart_from_status_data_no_foreign_key_leads_in_or_out_of_the_AI_tables_except_to_workspaces_people_and_each_other()
     {
         using var f = new ApiFactory();
         using var _ = f.CreateClient();   // starts the host, which creates and migrates the database
-        using var c = new SqliteConnection($"Data Source={f.DbPath};Pooling=False");
-        c.Open();
-        List<(string Table, string To)> Fks(string sql) { using var cmd = c.CreateCommand(); cmd.CommandText = sql; using var r = cmd.ExecuteReader(); var l = new List<(string, string)>(); while (r.Read()) l.Add((r.GetString(0), r.GetString(1))); return l; }
-        var outOf = Fks(string.Join(" UNION ", AiTables.Select(t => $"SELECT '{t}', \"table\" FROM pragma_foreign_key_list('{t}')")));
+        using var c = f.OpenDb();
+        var outOf = AiTables.SelectMany(t => RawSql.ForeignKeyTargets(c, t).Select(to => (Table: t, To: to))).ToList();
         Assert.All(outOf, x => Assert.Contains(x.To, new[] { "Workspaces", "Users", "Tenants" }.Concat(AiTables)));   // out of AI data: only to workspaces, people, the tenant (REOS-199) and other AI cost and audit tables
-        var tables = Fks("SELECT name, '' FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%'").Select(t => t.Table).ToList();
-        var into = tables.Where(t => !AiTables.Contains(t)).SelectMany(t => Fks($"SELECT '{t}', \"table\" FROM pragma_foreign_key_list('{t}')")).Where(x => AiTables.Contains(x.To)).ToList();
+        var tables = RawSql.Tables(c);
+        var into = tables.Where(t => !AiTables.Contains(t)).SelectMany(t => RawSql.ForeignKeyTargets(c, t).Select(to => (Table: t, To: to))).Where(x => AiTables.Contains(x.To)).ToList();
         Assert.Empty(into);   // nothing that holds a status points at AI output
         // and AiActions has no column named like a status of anything else
-        var columns = Fks(string.Join(" UNION ", AiTables.Select(t => $"SELECT '{t}', name FROM pragma_table_info('{t}')"))).Select(x => x.To).ToList();
+        var columns = AiTables.SelectMany(t => RawSql.Columns(c, t)).ToList();
         Assert.DoesNotContain(columns, n => n is "Status" or "CurrentStatus");
     }
 

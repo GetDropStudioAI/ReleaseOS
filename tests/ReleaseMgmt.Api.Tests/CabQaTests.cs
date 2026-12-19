@@ -176,7 +176,7 @@ public class CabQaTests
         Assert.True(a.StatusCode == HttpStatusCode.Unauthorized, $"{route} signed out: expected 401, got {(int)a.StatusCode}");
     }
 
-    [Fact]
+    [SqliteOnlyFact("analytics by design: the CAB metrics come from db/analytics.sql, SQLite SQL not ported to Postgres (REOS-198 step 3)")]
     public async Task The_four_analytics_metrics_of_the_module_are_readable_by_every_role_and_a_signed_out_call_gets_401()
     {
         using var w = await Make(enabled: true);
@@ -238,7 +238,7 @@ public class CabQaTests
         }
         Assert.Equal(HttpStatusCode.Forbidden, (await Send(w.By[Roles.Viewer], HttpMethod.Post, "/api/v1/cab/changes", new { })).StatusCode);
         foreach (var url in new[] { "/api/v1/trains", "/api/v1/calendar?from=2026-12-01&to=2026-12-31", "/api/v1/analytics/M1?from=2026-11-01&to=2026-12-31&now=2026-12-01T12:00:00Z", "/api/v1/modules" })
-            Assert.Equal(HttpStatusCode.OK, (await w.Rm.GetAsync(url)).StatusCode);   // the core is untouched
+            Assert.Equal(TestProvider.IsPostgres && url.StartsWith("/api/v1/analytics/", StringComparison.Ordinal) ? HttpStatusCode.NotImplemented : HttpStatusCode.OK, (await w.Rm.GetAsync(url)).StatusCode);   // the core is untouched (analytics answers 501 on Postgres by design, REOS-198 step 3)
         Assert.Equal("0", Scalar(w.F, "SELECT (SELECT COUNT(*) FROM ChangeRequests) + (SELECT COUNT(*) FROM CabMeetings)"));
     }
 

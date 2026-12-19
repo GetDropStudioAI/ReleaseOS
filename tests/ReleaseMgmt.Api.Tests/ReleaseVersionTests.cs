@@ -209,7 +209,7 @@ public class ReleaseVersionTests
     private static Task<HttpResponseMessage> NewReleaseResponse(HttpClient c, string title, string typeId, int days, string versionId) =>
         c.PostAsJsonAsync("/api/v1/trains", new { title, targetReleaseDate = Day(days), riskTier = "Low", releaseTypeId = typeId, releaseVersionId = versionId });
 
-    [SqliteOnlyFact("opens the SQLite database file directly (app.db); needs the provider-neutral SQL helper of REOS-225 step 2")]
+    [Fact]
     public async Task A_typeless_release_cannot_join_and_an_archived_version_takes_no_release()
     {
         using var f = new ApiFactory();   // no types seeded: a typeless release can exist
@@ -222,7 +222,7 @@ public class ReleaseVersionTests
         Assert.Equal("VersionInvalid", await Guard(join));
         Assert.Contains("type", (await Json(join)).GetProperty("message").GetString());
         var link = $"UPDATE ReleaseTrains SET ReleaseVersionId='{vid}' WHERE Id='{Id(train)}'";
-        var ex = Assert.ThrowsAny<Microsoft.Data.Sqlite.SqliteException>(new Action(() => Sql(f, link)));   // the trigger behind it
+        var ex = DbAssert.Throws(() => Sql(f, link));   // the trigger behind it
         Assert.Contains("A release in a version needs a release type", ex.Message);
 
         Assert.Equal(HttpStatusCode.OK, (await rte.PostAsJsonAsync("/api/v1/release-types", new { name = "Production" })).StatusCode);
@@ -326,7 +326,7 @@ public class ReleaseVersionTests
         Assert.Equal(Id(b2), rows["Orion Beta 2"].GetProperty("trainId").GetString());
     }
 
-    [SqliteOnlyFact("opens the SQLite database file directly (app.db); needs the provider-neutral SQL helper of REOS-225 step 2")]
+    [Fact]
     public async Task A_version_belongs_to_its_workspace()
     {
         using var f = new ApiFactory(settings: Seeded);
@@ -341,7 +341,7 @@ public class ReleaseVersionTests
         Assert.Equal(HttpStatusCode.NotFound, (await Send(rte, HttpMethod.Patch, "/api/v1/versions/vx", new { name = "Mine now" }, 1)).StatusCode);
         var t = await TypeIds(rte);
         Assert.Equal("VersionInvalid", await Guard(await NewReleaseResponse(rte, "Into theirs", t["Production"], 30, "vx")));
-        var ex = Assert.ThrowsAny<Microsoft.Data.Sqlite.SqliteException>(() => Sql(f, "INSERT INTO ReleaseTrains(Id,Title,TargetReleaseDate,CreatedAt,UpdatedAt,ReleaseTypeId,ReleaseVersionId) SELECT 'ry','x','2026-12-01','2026-10-01T00:00:00Z','2026-10-01T00:00:00Z',Id,'vx' FROM ReleaseTypes WHERE Name='Production' AND WorkspaceId='default'"));
+        var ex = DbAssert.Throws(() => Sql(f, "INSERT INTO ReleaseTrains(Id,Title,TargetReleaseDate,CreatedAt,UpdatedAt,ReleaseTypeId,ReleaseVersionId) SELECT 'ry','x','2026-12-01','2026-10-01T00:00:00Z','2026-10-01T00:00:00Z',Id,'vx' FROM ReleaseTypes WHERE Name='Production' AND WorkspaceId='default'"));
         Assert.Contains("version belongs to another workspace", ex.Message);
     }
 }

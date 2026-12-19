@@ -384,12 +384,12 @@ public class ClientScheduleTests
         Assert.Equal(0, Count(w.F, "SELECT COUNT(*) FROM ReleaseClientDates"));
     }
 
-    [SqliteOnlyFact("opens the SQLite database file directly (app.db); needs the provider-neutral SQL helper of REOS-225 step 2")]
+    [Fact]
     public async Task The_triggers_hold_the_settled_rules_behind_the_service()
     {
         var w = await Build(); using var _f = w.F;
         var (id, _) = await Release(w, "R27.03", "Production");
-        string Fails(string sql) => Assert.Throws<SqliteException>(() => Sql(w.F, sql)).Message;
+        string Fails(string sql) => DbAssert.Throws(() => Sql(w.F, sql)).Message;
         const string cols = "(Id,ReleaseTrainId,ClientId,OfferedDate,CreatedAt)";
         Assert.Contains("Only an On-Demand client has its own date", Fails($"INSERT INTO ReleaseClientDates{cols} VALUES('x1','{id}','{w.Clients["Acme"]}','2027-03-12','2027-01-01T00:00:00Z')"));
         Sql(w.F, $"INSERT INTO ReleaseClientDates{cols} VALUES('ok','{id}','{w.Clients["Globex"]}','2027-03-12','2027-01-01T00:00:00Z')");

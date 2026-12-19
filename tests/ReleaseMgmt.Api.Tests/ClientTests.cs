@@ -87,13 +87,13 @@ public class ClientTests
         Assert.Equal(0, Count(f, "SELECT COUNT(*) FROM AuditEvents WHERE EntityType='Client'"));
     }
 
-    [SqliteOnlyFact("opens the SQLite database file directly (app.db); needs the provider-neutral SQL helper of REOS-225 step 2")]
+    [Fact]
     public async Task The_trigger_holds_the_same_rule_when_a_row_is_written_around_the_service()
     {
         var (f, rte, cert, _) = await World(); using var _f = f;
         var std = (await Json(await Make(rte, "Acme", "Standard"))).GetProperty("id").GetString()!;
         var od = (await Json(await Make(rte, "Globex", "OnDemand", cert))).GetProperty("id").GetString()!;
-        string Fails(string sql) => Assert.Throws<SqliteException>(() => Sql(f, sql)).Message;
+        string Fails(string sql) => DbAssert.Throws(() => Sql(f, sql)).Message;
         Assert.Contains("Only an On-Demand client has a CERT environment", Fails($"UPDATE Clients SET CertEnvironmentId='{cert}' WHERE Id='{std}'"));
         Assert.Contains("needs a CERT environment", Fails($"UPDATE Clients SET CertEnvironmentId=NULL WHERE Id='{od}'"));
         Assert.Contains("Only an On-Demand client has a CERT environment", Fails($"UPDATE Clients SET Segment='Standard' WHERE Id='{od}'"));
@@ -101,7 +101,7 @@ public class ClientTests
         Assert.Contains("needs a CERT environment", Fails("INSERT INTO Clients(Id,Name,Segment,CreatedAt) VALUES('x2','Y','OnDemand','2026-10-01T00:00:00Z')"));
     }
 
-    [SqliteOnlyFact("opens the SQLite database file directly (app.db); needs the provider-neutral SQL helper of REOS-225 step 2")]
+    [Fact]
     public async Task A_client_belongs_to_one_workspace_and_its_environment_is_that_workspaces()
     {
         var (f, rte, cert, _) = await World(); using var _f = f;
@@ -123,9 +123,9 @@ public class ClientTests
 
         // The workspace triggers are the backstop for a row written around the service
         var ownRow = (await Json(await Make(rte, "Local", "OnDemand", cert))).GetProperty("id").GetString()!;
-        Assert.Contains("The environment belongs to another workspace", Assert.Throws<SqliteException>(() => Sql(f, $"UPDATE Clients SET CertEnvironmentId='envw2' WHERE Id='{ownRow}'")).Message);
-        Assert.Contains("The environment belongs to another workspace", Assert.Throws<SqliteException>(() => Sql(f, "INSERT INTO Clients(Id,Name,Segment,CertEnvironmentId,CreatedAt) VALUES('bad','Bad','OnDemand','envw2','2026-10-01T00:00:00Z')")).Message);
-        Assert.Contains("A row cannot move to another workspace", Assert.Throws<SqliteException>(() => Sql(f, $"UPDATE Clients SET WorkspaceId='w2' WHERE Id='{ownRow}'")).Message);
+        Assert.Contains("The environment belongs to another workspace", DbAssert.Throws(() => Sql(f, $"UPDATE Clients SET CertEnvironmentId='envw2' WHERE Id='{ownRow}'")).Message);
+        Assert.Contains("The environment belongs to another workspace", DbAssert.Throws(() => Sql(f, "INSERT INTO Clients(Id,Name,Segment,CertEnvironmentId,CreatedAt) VALUES('bad','Bad','OnDemand','envw2','2026-10-01T00:00:00Z')")).Message);
+        Assert.Contains("A row cannot move to another workspace", DbAssert.Throws(() => Sql(f, $"UPDATE Clients SET WorkspaceId='w2' WHERE Id='{ownRow}'")).Message);
     }
 
     [Fact]

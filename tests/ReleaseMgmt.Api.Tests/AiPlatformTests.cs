@@ -118,7 +118,7 @@ public class AiPlatformTests
         Assert.Equal(HttpStatusCode.NotFound, (await rte.GetAsync("/api/v1/ai/preflight")).StatusCode);
     }
 
-    [SqliteOnlyFact("opens the SQLite database file directly (app.db); needs the provider-neutral SQL helper of REOS-225 step 2")]
+    [Fact]
     public async Task The_key_is_write_only_and_appears_in_no_response_log_config_or_database()
     {
         using var f = Factory(extra: new() { ["Ai:Provider"] = "anthropic" });
@@ -141,8 +141,7 @@ public class AiPlatformTests
         var files = Directory.GetFiles(keyDir);
         Assert.NotEmpty(files);
         Assert.All(files, p => Assert.DoesNotContain("API-TEST-KEY", File.ReadAllText(p)));
-        var dbBytes = System.Text.Encoding.Latin1.GetString(await ReadShared(f.DbPath));
-        Assert.DoesNotContain("API-TEST-KEY", dbBytes);
+        Assert.False(f.DatabaseHolds("API-TEST-KEY"), "the provider key is in the database");
         var cfg = f.Services.GetRequiredService<Microsoft.Extensions.Configuration.IConfiguration>();
         Assert.DoesNotContain(cfg.AsEnumerable(), kv => kv.Value is not null && kv.Value.Contains("API-TEST-KEY"));
         var lines = Directory.GetFiles(Path.GetDirectoryName(f.DbPath)!, "log-*.txt").SelectMany(p => System.Text.Encoding.UTF8.GetString(ReadShared(p).Result).Split('\n')).ToArray();

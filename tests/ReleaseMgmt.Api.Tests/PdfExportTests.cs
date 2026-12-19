@@ -113,7 +113,7 @@ public class PdfExportTests
 
     // ---- THE ACCEPTANCE ---------------------------------------------------------------------------------------------------------------
 
-    [Fact]
+    [SqliteOnlyFact("analytics by design: the evidence pack embeds the metric snapshot computed by db/analytics.sql (SQLite SQL, not ported to Postgres, REOS-198 step 3)")]
     public async Task Evidence_pack_stored_sha256_verifies_against_the_downloaded_file_and_the_header()
     {
         var e = await Setup(); using var _f = e.F;
@@ -147,7 +147,7 @@ public class PdfExportTests
         Assert.Equal("3", Scalar(e.F, $"SELECT Version FROM ExportJobs WHERE Id='{id}'"));   // 1 created, +1 Running, +1 Done
     }
 
-    [Fact]
+    [SqliteOnlyFact("analytics by design: the evidence pack embeds the metric snapshot computed by db/analytics.sql (SQLite SQL, not ported to Postgres, REOS-198 step 3)")]
     public async Task Evidence_pack_page_1_carries_the_mockup_sections_and_a_footer_naming_sections_6_to_9()
     {
         var e = await Setup(); using var _f = e.F;
@@ -187,7 +187,7 @@ public class PdfExportTests
         Assert.DoesNotContain("Sections 6–9", later);   // the mockup footer is page 1 only
     }
 
-    [Fact]
+    [SqliteOnlyFact("analytics by design: the evidence pack embeds the metric snapshot computed by db/analytics.sql (SQLite SQL, not ported to Postgres, REOS-198 step 3)")]
     public async Task Evidence_pack_writes_metric_snapshots_and_prints_them()
     {
         var e = await Setup(); using var _f = e.F;
@@ -214,8 +214,12 @@ public class PdfExportTests
     [InlineData("ReleaseReport", "Release report", "Gate timeline")]
     [InlineData("RunSheet", "Run sheet", "Rollback: only if the rollback decision has been made")]
     [InlineData("Scorecard", "Post-release scorecard", "Planned vs actual")]
-    [InlineData("EvidencePack", "Audit evidence pack", "9 · Metric snapshot")]
-    public async Task Each_kind_renders_a_valid_pdf_with_pages_and_its_own_content(string kind, string title, string marker)
+    public async Task Each_kind_renders_a_valid_pdf_with_pages_and_its_own_content(string kind, string title, string marker) => await Each_kind_renders_a_valid_pdf_Body(kind, title, marker);
+
+    [SqliteOnlyFact("analytics by design: the evidence pack embeds the metric snapshot computed by db/analytics.sql (SQLite SQL, not ported to Postgres, REOS-198 step 3)")]
+    public async Task Each_kind_renders_a_valid_pdf_for_the_evidence_pack() => await Each_kind_renders_a_valid_pdf_Body("EvidencePack", "Audit evidence pack", "9 · Metric snapshot");
+
+    private static async Task Each_kind_renders_a_valid_pdf_Body(string kind, string title, string marker)
     {
         var e = await Setup(); using var _f = e.F;
         var id = (await Enqueue(e.Rte, kind)).GetProperty("id").GetString()!;
@@ -254,7 +258,7 @@ public class PdfExportTests
 
     // ---- ZIP --------------------------------------------------------------------------------------------------------------------------
 
-    [Fact]
+    [SqliteOnlyFact("analytics by design: the evidence pack embeds the metric snapshot computed by db/analytics.sql (SQLite SQL, not ported to Postgres, REOS-198 step 3)")]
     public async Task Evidence_zip_holds_the_pdf_every_attachment_and_manifest_csv_and_every_hash_matches()
     {
         var e = await Setup(); using var _f = e.F;
@@ -303,7 +307,7 @@ public class PdfExportTests
 
     // ---- integrity + failures ---------------------------------------------------------------------------------------------------------
 
-    [Fact]
+    [SqliteOnlyFact("analytics by design: the evidence pack embeds the metric snapshot computed by db/analytics.sql (SQLite SQL, not ported to Postgres, REOS-198 step 3)")]
     public async Task A_tampered_attachment_fails_the_zip_job_loudly_raises_ExportFailed_and_offers_no_pack()
     {
         var e = await Setup(); using var _f = e.F;
@@ -332,7 +336,7 @@ public class PdfExportTests
         Assert.Equal("ExportNotReady", (await Json(dl)).GetProperty("guard").GetString());
     }
 
-    [Fact]
+    [SqliteOnlyFact("analytics by design: the evidence pack embeds the metric snapshot computed by db/analytics.sql (SQLite SQL, not ported to Postgres, REOS-198 step 3)")]
     public async Task A_missing_attachment_file_also_fails_the_zip_and_a_pdf_only_pack_still_works()
     {
         var e = await Setup(); using var _f = e.F;
@@ -403,7 +407,7 @@ public class PdfExportTests
 
     // ---- roles, listing, idempotency --------------------------------------------------------------------------------------------------
 
-    [Fact]
+    [SqliteOnlyFact("analytics by design: the evidence pack embeds the metric snapshot computed by db/analytics.sql (SQLite SQL, not ported to Postgres, REOS-198 step 3)")]
     public async Task Endpoints_need_a_session_and_the_evidence_pack_needs_audit_rights()
     {
         var e = await Setup(); using var _f = e.F;
@@ -435,7 +439,7 @@ public class PdfExportTests
         Assert.Equal(HttpStatusCode.OK, (await e.Viewer.GetAsync($"/api/v1/export-jobs/{viewerRelease}/file")).StatusCode);
     }
 
-    [Fact]
+    [SqliteOnlyFact("analytics by design: the evidence pack embeds the metric snapshot computed by db/analytics.sql (SQLite SQL, not ported to Postgres, REOS-198 step 3)")]
     public async Task Unknown_kind_format_and_train_are_refused_and_jobs_cannot_be_deleted()
     {
         var e = await Setup(); using var _f = e.F;

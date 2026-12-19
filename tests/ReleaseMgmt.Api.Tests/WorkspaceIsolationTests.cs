@@ -202,12 +202,11 @@ public class WorkspaceIsolationTests
         queries.Add("SELECT * FROM ApprovalPolicyRequirements WHERE PolicyId IN (SELECT Id FROM ApprovalPolicies WHERE WorkspaceId='default')");
         queries.Add("SELECT * FROM ApprovalDecisions WHERE ApprovalId IN (SELECT Id FROM Approvals WHERE WorkspaceId='default')");
         var rows = new List<string>();
-        using var c = new SqliteConnection($"Data Source={f.DbPath};Pooling=False");
-        c.Open();
+        using var c = f.OpenDb();
         foreach (var q in queries)
         {
             using var cmd = c.CreateCommand();
-            cmd.CommandText = q;
+            cmd.CommandText = RawSql.Sql(q);
             using var r = cmd.ExecuteReader();
             while (r.Read()) rows.Add(q[..Math.Min(40, q.Length)] + ": " + string.Join("|", Enumerable.Range(0, r.FieldCount).Select(i => r.IsDBNull(i) ? "∅" : Convert.ToString(r.GetValue(i)))));
         }
@@ -254,7 +253,7 @@ public class WorkspaceIsolationTests
         return Encoding.UTF8.GetString(bytes);
     }
 
-    [SqliteOnlyFact("opens the SQLite database file directly (app.db); needs the provider-neutral SQL helper of REOS-225 step 2")]
+    [Fact]
     public async Task A_member_of_another_workspace_can_neither_read_nor_change_anything_through_any_endpoint()
     {
         using var f = new ApiFactory();
@@ -284,7 +283,8 @@ public class WorkspaceIsolationTests
                 var body = await Text(res);
                 checks++;
                 var key = $"{method} {url} as {role} in B";
-                if ((int)res.StatusCode >= 500) wrong.Add($"{key}: {(int)res.StatusCode} {body[..Math.Min(200, body.Length)]}");
+                var analyticsOnPg = TestProvider.IsPostgres && res.StatusCode == HttpStatusCode.NotImplemented && body.Contains("NotSupportedOnProvider", StringComparison.Ordinal);   // by design on Postgres (REOS-198 step 3): refused, and still must not show A's data
+                if ((int)res.StatusCode >= 500 && !analyticsOnPg) wrong.Add($"{key}: {(int)res.StatusCode} {body[..Math.Min(200, body.Length)]}");
                 else if (namesAlpha && res.IsSuccessStatusCode) wrong.Add($"{key}: {(int)res.StatusCode}, expected a refusal for a row of another workspace");
                 else if (body.Contains(Marker, StringComparison.OrdinalIgnoreCase)) wrong.Add($"{key}: {(int)res.StatusCode} and the answer shows workspace A's data");
             }

@@ -151,7 +151,7 @@ public class GitHubProtectionApiTests
 
     // ---- connecting ---------------------------------------------------------------------------------------------------------------------
 
-    [SqliteOnlyFact("opens the SQLite database file directly (app.db); needs the provider-neutral SQL helper of REOS-225 step 2")]
+    [Fact]
     public async Task Only_administrators_connect_and_everyone_signed_in_reads_the_decisions_and_no_answer_carries_the_key_or_the_secret()
     {
         using var w = await Make(rule: false);
@@ -171,13 +171,7 @@ public class GitHubProtectionApiTests
         Assert.Single(files);
         Assert.DoesNotContain("CANARY", File.ReadAllText(files[0]));   // sealed with the tenant's key, never plain
         // the database is open (SQLite holds it on Windows), so read it shared; the WAL file is where a recent write would be
-        foreach (var path in new[] { w.F.DbPath, w.F.DbPath + "-wal" })
-        {
-            if (!File.Exists(path)) continue;
-            using var fs = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
-            using var ms = new MemoryStream(); fs.CopyTo(ms);
-            Assert.False(ms.ToArray().AsSpan().IndexOf(Encoding.UTF8.GetBytes("CANARYwebhooksecret")) >= 0, $"the secret is not in {Path.GetFileName(path)}");
-        }
+        Assert.False(w.F.DatabaseHolds("CANARYwebhooksecret"), "the secret is in the database");
     }
 
     [Fact]

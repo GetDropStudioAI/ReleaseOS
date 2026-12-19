@@ -250,7 +250,7 @@ public class AuthnSecurityTests
         Assert.Equal(HttpStatusCode.OK, (await raw.SendAsync(WithCookie(HttpMethod.Get, "/api/v1/me", other))).StatusCode);
     }
 
-    [SqliteOnlyFact("opens the SQLite database file directly (app.db); needs the provider-neutral SQL helper of REOS-225 step 2")]
+    [Fact]
     public async Task SEC_B5_a_signed_out_cookie_stays_refused_after_the_host_restarts_on_the_same_database()
     {
         using var root = new ApiFactory();   // owns the database directory (and keys/ beside it) for both hosts
@@ -381,7 +381,7 @@ public class AuthnSecurityTests
         [Sub(subject, issuer), new Claim(ClaimTypes.Email, email), new Claim("name", name ?? email.Split('@')[0]), new Claim("groups", "grp-staff"),
          .. verified is bool v ? [new Claim("email_verified", v ? "true" : "false")] : Array.Empty<Claim>()];
 
-    [SqliteOnlyFact("opens the SQLite database file directly (app.db); needs the provider-neutral SQL helper of REOS-225 step 2")]
+    [Fact]
     public async Task SEC_B8_a_second_identity_carrying_the_email_of_a_bound_user_is_refused()
     {
         using var root = new ApiFactory();
@@ -491,7 +491,7 @@ public class AuthnSecurityTests
 
     // ------------------------------------------------------------------ SEC-B11: a cookie minted by a Development copy of the same key ring
 
-    [SqliteOnlyFact("opens the SQLite database file directly (app.db); needs the provider-neutral SQL helper of REOS-225 step 2")]
+    [Fact]
     public async Task SEC_B11_a_session_minted_by_a_Development_copy_is_refused_by_the_Production_instance_it_was_restored_from()
     {
         // The DR runbook restores the database together with keys/ onto another host; a developer who runs that copy through start.py (Development) has dev-login.
@@ -501,7 +501,7 @@ public class AuthnSecurityTests
         var value = minted[(minted.IndexOf('=') + 1)..];
 
         using var prodRoot = new ApiFactory("Production");
-        using var prod = With(prodRoot, ("Db:Path", devCopy.DbPath));   // same database, and so the same keys/ directory beside it
+        using var prod = With(prodRoot, devCopy.PgDb is null ? [("Db:Path", devCopy.DbPath)] : [("Db:Path", devCopy.DbPath), ("Db:Postgres:ConnectionString", PgTestDb.ConnectionString(devCopy.PgDb))]);   // same database, and so the same keys/ directory beside it
         var client = prod.CreateClient(new WebApplicationFactoryClientOptions { HandleCookies = false });
         foreach (var name in new[] { "releasemgmt.auth", "__Host-releasemgmt.auth" })   // whatever the production cookie is called: the attacker sets the header by hand
             Assert.Equal(HttpStatusCode.Unauthorized, (await client.SendAsync(WithCookie(HttpMethod.Get, "/api/v1/me", $"{name}={value}"))).StatusCode);
@@ -548,7 +548,7 @@ public class AuthnLogRedactionTests
 {
     // ------------------------------------------------------------------ SEC-B10: feed tokens in logs when request logging is raised
 
-    [SqliteOnlyFact("opens the SQLite database file directly (app.db); needs the provider-neutral SQL helper of REOS-225 step 2")]
+    [Fact]
     public async Task SEC_B10_feed_tokens_stay_out_of_the_log_even_when_request_logging_is_turned_up()
     {
         using var root = new ApiFactory();

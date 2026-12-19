@@ -146,7 +146,7 @@ public class ExecDigestApiTests
         Assert.Empty(e.F.EmailProvider.Attempts);
     }
 
-    [Fact]
+    [SqliteOnlyFact("analytics by design: the digest is built from db/analytics.sql (portfolio, risk, metrics), SQLite SQL not ported to Postgres (REOS-198 step 3)")]
     public async Task With_email_not_configured_the_screen_says_so_and_nothing_pretends_to_send()
     {
         using var e = await Week(email: false);
@@ -253,7 +253,7 @@ public class ExecDigestApiTests
 
     // ---- the content ------------------------------------------------------------------------------------------------------------------
 
-    [Fact]
+    [SqliteOnlyFact("analytics by design: the digest is built from db/analytics.sql (portfolio, risk, metrics), SQLite SQL not ported to Postgres (REOS-198 step 3)")]
     public async Task A_recorded_week_ties_out_to_the_portfolio_the_risk_score_and_the_analytics_lists()
     {
         using var e = await Week();
@@ -334,7 +334,7 @@ public class ExecDigestApiTests
 
     private static string Title(string id) => id switch { "pa" => "Payments 5.2", "pb" => "Cards 3.0", "pc" => "Ledger 7.0", _ => "Search 9" };
 
-    [Fact]
+    [SqliteOnlyFact("analytics by design: the digest is built from db/analytics.sql (portfolio, risk, metrics), SQLite SQL not ported to Postgres (REOS-198 step 3)")]
     public async Task A_figure_that_cannot_be_computed_is_a_dash_with_the_reason_never_zero()
     {
         using var e = await Start();
@@ -348,7 +348,7 @@ public class ExecDigestApiTests
         Assert.DoesNotContain("0 deployments", p.Text);
     }
 
-    [Fact]
+    [SqliteOnlyFact("analytics by design: the digest is built from db/analytics.sql (portfolio, risk, metrics), SQLite SQL not ported to Postgres (REOS-198 step 3)")]
     public async Task The_html_is_for_mail_clients_tables_and_inline_styles_with_a_word_beside_every_status_and_no_remote_content()
     {
         using var e = await Week();
@@ -371,7 +371,7 @@ public class ExecDigestApiTests
         Assert.True(html.Length < 40_000, $"fits the stored copy: {html.Length}");
     }
 
-    [Fact]
+    [SqliteOnlyFact("analytics by design: the digest is built from db/analytics.sql (portfolio, risk, metrics), SQLite SQL not ported to Postgres (REOS-198 step 3)")]
     public async Task A_workspace_with_nothing_to_report_says_so_and_sends_nothing_to_the_team_but_a_test_to_yourself_still_arrives()
     {
         using var e = await Start();
@@ -395,7 +395,7 @@ public class ExecDigestApiTests
 
     // ---- preview equals sent --------------------------------------------------------------------------------------------------------
 
-    [Fact]
+    [SqliteOnlyFact("analytics by design: the digest is built from db/analytics.sql (portfolio, risk, metrics), SQLite SQL not ported to Postgres (REOS-198 step 3)")]
     public async Task What_is_sent_is_the_preview_byte_for_byte_apart_from_each_recipients_own_unsubscribe_address_and_every_send_is_audited_and_stored()
     {
         using var e = await Week();
@@ -438,7 +438,7 @@ public class ExecDigestApiTests
         _ = rmRecipient;
     }
 
-    [Fact]
+    [SqliteOnlyFact("analytics by design: the digest is built from db/analytics.sql (portfolio, risk, metrics), SQLite SQL not ported to Postgres (REOS-198 step 3)")]
     public async Task A_test_goes_to_the_person_who_asked_only_and_is_never_the_previous_digest_for_the_week_on_week_change()
     {
         using var e = await Week();
@@ -459,7 +459,7 @@ public class ExecDigestApiTests
 
     // ---- the schedule ---------------------------------------------------------------------------------------------------------------
 
-    [Fact]
+    [SqliteOnlyFact("analytics by design: the digest is built from db/analytics.sql (portfolio, risk, metrics), SQLite SQL not ported to Postgres (REOS-198 step 3)")]
     public async Task The_schedule_fires_once_at_its_time_even_across_a_restart_and_two_hosts_and_never_before_it_was_switched_on()
     {
         using var e = await Week();
@@ -491,7 +491,7 @@ public class ExecDigestApiTests
         Assert.Equal(4, Digests(e).Count);
     }
 
-    [Fact]
+    [SqliteOnlyFact("analytics by design: the digest is built from db/analytics.sql (portfolio, risk, metrics), SQLite SQL not ported to Postgres (REOS-198 step 3)")]
     public async Task A_host_that_dies_while_building_leaves_a_lease_and_another_host_takes_the_digest_over_without_a_second_mail()
     {
         using var e = await Week();
@@ -533,7 +533,7 @@ public class ExecDigestApiTests
         public Task<RiskAccuracyReport> AccuracyAsync(CancellationToken ct = default) => inner.AccuracyAsync(ct);
     }
 
-    [Fact]
+    [SqliteOnlyFact("analytics by design: the digest is built from db/analytics.sql (portfolio, risk, metrics), SQLite SQL not ported to Postgres (REOS-198 step 3)")]
     public async Task A_build_that_fails_is_retried_with_growing_waits_then_given_up_with_an_alert_that_resolves_when_it_works_again()
     {
         FlakyRisk.Fail = false;
@@ -570,7 +570,7 @@ public class ExecDigestApiTests
         Assert.Equal(0, Count(e.F, "SELECT COUNT(*) FROM SyncAlerts WHERE IsResolved=0 AND ErrorMessage LIKE '%executive digest%'"));
     }
 
-    [Fact]
+    [SqliteOnlyFact("analytics by design: the digest is built from db/analytics.sql (portfolio, risk, metrics), SQLite SQL not ported to Postgres (REOS-198 step 3)")]
     public async Task A_message_the_provider_will_not_take_is_retried_by_the_email_sender_then_given_up_and_alerted_for_that_address()
     {
         using var e = await Week();
@@ -585,7 +585,7 @@ public class ExecDigestApiTests
         Assert.Equal((1, 1), (log.GetProperty("sent").GetInt32(), log.GetProperty("givenUp").GetInt32()));
     }
 
-    [Fact]
+    [SqliteOnlyFact("analytics by design: the digest is built from db/analytics.sql (portfolio, risk, metrics), SQLite SQL not ported to Postgres (REOS-198 step 3)")]
     public async Task A_hard_bounce_suppresses_the_address_and_the_next_digest_records_it_as_suppressed_not_sent()
     {
         using var e = await Week();
@@ -603,7 +603,7 @@ public class ExecDigestApiTests
 
     // ---- unsubscribe ------------------------------------------------------------------------------------------------------------------
 
-    [Fact]
+    [SqliteOnlyFact("analytics by design: the digest is built from db/analytics.sql (portfolio, risk, metrics), SQLite SQL not ported to Postgres (REOS-198 step 3)")]
     public async Task The_signed_link_unsubscribes_after_a_question_a_forged_one_changes_nothing_and_nobody_unsubscribed_is_mailed_again()
     {
         using var e = await Week();
@@ -657,7 +657,7 @@ public class ExecDigestApiTests
 
     // ---- who can read what ------------------------------------------------------------------------------------------------------------
 
-    [Fact]
+    [SqliteOnlyFact("analytics by design: the digest is built from db/analytics.sql (portfolio, risk, metrics), SQLite SQL not ported to Postgres (REOS-198 step 3)")]
     public async Task The_content_is_bounded_by_what_the_sender_can_read_this_workspace_or_every_workspace_they_belong_to_and_never_another()
     {
         using var e = await Week();

@@ -462,7 +462,7 @@ public class ScheduledReportApiTests
 
     // ---- who reads what -------------------------------------------------------------------------------------------------------------
 
-    [Fact]
+    [SqliteOnlyFact("analytics by design: depends on db/analytics.sql (metrics, snapshots, workbooks), SQLite SQL not ported to Postgres (REOS-198 step 3)")]
     public async Task A_report_is_built_as_its_owner_never_wider_an_analytics_tab_reads_only_the_workspaces_the_owner_belongs_to()
     {
         using var e = await Start();

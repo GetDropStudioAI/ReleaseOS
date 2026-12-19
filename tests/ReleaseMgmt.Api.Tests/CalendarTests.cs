@@ -374,7 +374,7 @@ public class CalendarTests
         Assert.DoesNotContain("sha", raw, StringComparison.OrdinalIgnoreCase);
     }
 
-    [SqliteOnlyFact("opens the SQLite database file directly (app.db); needs the provider-neutral SQL helper of REOS-225 step 2")]
+    [Fact]
     public async Task Only_the_hash_is_stored_the_plaintext_is_in_no_file_audit_row_or_log()
     {
         var c = await Setup(); using var _ = c.F;
@@ -402,8 +402,9 @@ public class CalendarTests
             foreach (var secret in new[] { tok.Token, tok2 })
                 Assert.False(Contains(bytes, Encoding.UTF8.GetBytes(secret)), $"the plaintext token is in {Path.GetFileName(file)}");
         }
-        Assert.True(checkedFiles >= 2, "expected the database and the log to be scanned");
-        Assert.Contains(Directory.EnumerateFiles(dir, "*.db*"), _ => true);
+        Assert.False(c.F.DatabaseHolds(tok.Token, tok2), "the plaintext token is in the database");   // every value on Postgres, the file on SQLite
+        Assert.True(checkedFiles >= (c.F.PgDb is null ? 2 : 1), "expected the database (SQLite) and the log to be scanned");
+        if (c.F.PgDb is null) Assert.Contains(Directory.EnumerateFiles(dir, "*.db*"), _ => true);   // the SQLite file was among those scanned
     }
 
     private static bool Contains(byte[] hay, byte[] needle) => hay.AsSpan().IndexOf(needle) >= 0;

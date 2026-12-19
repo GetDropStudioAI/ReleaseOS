@@ -9,15 +9,15 @@ namespace ReleaseMgmt.Api.Tests;
 
 public class SeedAndAdminTests
 {
-    private static SqliteConnection Db(ApiFactory f) { var c = new SqliteConnection($"Data Source={f.DbPath};Pooling=False"); c.Open(); return c; }
+    private static System.Data.Common.DbConnection Db(ApiFactory f) => f.OpenDb();
 
     private static List<object?[]> Query(ApiFactory f, string sql)
     {
         using var c = Db(f);
-        using var cmd = c.CreateCommand(); cmd.CommandText = sql;
+        using var cmd = c.CreateCommand(); cmd.CommandText = RawSql.Sql(sql);
         using var r = cmd.ExecuteReader();
         var rows = new List<object?[]>();
-        while (r.Read()) { var row = new object?[r.FieldCount]; r.GetValues(row!); rows.Add(row); }
+        while (r.Read()) { var row = new object?[r.FieldCount]; r.GetValues(row!); for (var i = 0; i < row.Length; i++) if (row[i] is int or short or byte) row[i] = Convert.ToInt64(row[i]); rows.Add(row); }   // SQLite integers are long; Postgres integer columns come back as int
         return rows;
     }
 
@@ -29,7 +29,7 @@ public class SeedAndAdminTests
     }
 
     // ---- reference data ----------------------------------------------------------------------------------------------
-    [SqliteOnlyFact("opens the SQLite database file directly (app.db); needs the provider-neutral SQL helper of REOS-225 step 2")]
+    [Fact]
     public void Reference_data_seeds_the_default_template_and_federal_holidays_once()
     {
         using var f = new ApiFactory();
@@ -45,7 +45,7 @@ public class SeedAndAdminTests
             Assert.Contains(d, holidays);
     }
 
-    [SqliteOnlyFact("opens the SQLite database file directly (app.db); needs the provider-neutral SQL helper of REOS-225 step 2")]
+    [Fact]
     public async Task Reference_seeding_is_idempotent()
     {
         using var f = new ApiFactory();
@@ -68,7 +68,7 @@ public class SeedAndAdminTests
     }
 
     // ---- demo data -----------------------------------------------------------------------------------------------------
-    [SqliteOnlyFact("opens the SQLite database file directly (app.db); needs the provider-neutral SQL helper of REOS-225 step 2")]
+    [Fact]
     public void Demo_data_makes_three_trains_with_four_gates_in_mixed_states_through_the_services()
     {
         using var f = new ApiFactory(demoData: true);
@@ -85,7 +85,7 @@ public class SeedAndAdminTests
         foreach (var r in Query(f, "SELECT DueOn FROM StageGates")) Assert.NotEqual(DayOfWeek.Saturday, DateOnly.Parse((string)r[0]!).DayOfWeek);
     }
 
-    [SqliteOnlyFact("opens the SQLite database file directly (app.db); needs the provider-neutral SQL helper of REOS-225 step 2")]
+    [Fact]
     public async Task Demo_seed_never_touches_a_database_that_already_has_trains()
     {
         using var f = new ApiFactory(demoData: true);
@@ -97,7 +97,7 @@ public class SeedAndAdminTests
     }
 
     // ---- admin ----------------------------------------------------------------------------------------------------------
-    [SqliteOnlyFact("opens the SQLite database file directly (app.db); needs the provider-neutral SQL helper of REOS-225 step 2")]
+    [Fact]
     public async Task Admin_writes_need_RTE_or_ReleaseManager_but_any_role_can_read()
     {
         using var f = new ApiFactory();

@@ -153,5 +153,5 @@ SQLite, unchanged and green: Infrastructure 1,066, Domain 736; `dotnet build Rel
 
 - Analytics on Postgres (the 78 Api and 10 Infrastructure cases above).
 - The new CI workflow (`.github/workflows/dotnet-postgres.yml`) is written and passes `tests/tools/test_workflows.py` but has **not run on GitHub**; its first run may show runner-specific problems (Postgres start-up, timing). It is non-gating.
-- Flake hunt on Postgres beyond the audit sealer (each suite ran once per provider; the Api counts above were measured **before** the sealer change and are being re-run).
+- Flake hunt on Postgres beyond the audit sealer (each suite ran once per provider; the Api counts above were measured locally **before** the sealer change; the CI run of this branch re-ran them in chunks: api-1 and api-3 green, api-2 showed 3 failures, all from this round's own `IS [NOT]` translation rewriting text inside SQL string literals (fixed: it now skips literals). SQLite after the sealer change: Api 1,711 pass, Infrastructure 1,066 pass).
 

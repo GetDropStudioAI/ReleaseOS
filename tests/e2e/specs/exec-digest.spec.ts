@@ -1,7 +1,6 @@
 import AxeBuilder from '@axe-core/playwright'
 import { expect, test, type Page } from '@playwright/test'
 import { closeStrayContexts, openPage, signIn } from './support'
-import { sqliteOnly } from '../db-provider'
 
 // REOS-214 (D61): the executive weekly digest, as an Integrations tab. The e2e host has email OFF (the default), so this spec proves what a person sees then: the screen says so in words and offers no send; settings,
 // recipients (a person and an outside address) and the preview work; the preview renders what would be sent, and is axe-clean on its own; Remove asks first and starts on Cancel. The two sends and the opt-in need
@@ -141,7 +140,6 @@ test('save the schedule, add a person and an outside address, see them as subscr
 })
 
 test('the preview renders what would be sent: the headline, a word and a shape for health, UTC with the zone named, the hash, the plain-text version; and the mail itself is axe-clean', async ({ page }) => {
-  sqliteOnly(test, 'Analytics (db/analytics.sql) is SQLite SQL: on Postgres the API answers 501 NotSupportedOnProvider (REOS-198) (the digest is built from it)')   // REOS-227
   await signIn(page, `digest-preview-${stamp}@example.com`, 'RTE')
   await openDigest(page)
   const frame = page.frameLocator('iframe[title="Digest preview"]')
@@ -241,7 +239,6 @@ for (const scheme of ['light', 'dark'] as const) {
   test.describe(`axe, ${scheme} theme`, () => {
     test.use({ colorScheme: scheme })
     test(`the Executive digest tab and its dialogs have no serious or critical violation (${scheme})`, async ({ page }) => {
-      sqliteOnly(test, 'Analytics (db/analytics.sql) is SQLite SQL: on Postgres the API answers 501 NotSupportedOnProvider (REOS-198) (the digest is built from it)')   // REOS-227
       await pretendEmailIsOn(page)
       await signIn(page, `digest-axe-${scheme}-${stamp}@example.com`, 'RTE')
       await openDigest(page)

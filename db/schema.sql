@@ -3903,10 +3903,7 @@ BEGIN
     SELECT RAISE(ABORT, 'The allowance period belongs to another workspace')
      WHERE NOT EXISTS (SELECT 1 FROM AiAllowancePeriods p WHERE p.Id = NEW.PeriodId AND p.WorkspaceId = NEW.WorkspaceId);
 END;
-CREATE TRIGGER trg_Ws_AiCreditPacks_Update BEFORE UPDATE OF WorkspaceId ON AiCreditPacks
-BEGIN
-    SELECT RAISE(ABORT, 'A row cannot move to another workspace') WHERE NEW.WorkspaceId IS NOT OLD.WorkspaceId;
-END;
+-- UPGRADE 038: trg_Ws_AiCreditPacks_Update removed; trg_AiPack_Immutable (BEFORE UPDATE, no column list) refuses every update of AiCreditPacks first, so it could never answer.
 CREATE TRIGGER trg_AiPack_Immutable BEFORE UPDATE ON AiCreditPacks
 BEGIN SELECT RAISE(ABORT, 'A credit pack never changes once granted'); END;
 CREATE TRIGGER trg_AiPack_NoDelete BEFORE DELETE ON AiCreditPacks
@@ -4180,8 +4177,7 @@ BEGIN
     SELECT RAISE(ABORT, 'The release belongs to another workspace')
      WHERE EXISTS (SELECT 1 FROM ReleaseTrains t WHERE t.Id = NEW.ReleaseTrainId AND t.WorkspaceId IS NOT NEW.WorkspaceId);
 END;
-CREATE TRIGGER trg_Ws_ServiceNowCabObservations_Update BEFORE UPDATE OF WorkspaceId ON ServiceNowCabObservations WHEN NEW.WorkspaceId IS NOT OLD.WorkspaceId
-BEGIN SELECT RAISE(ABORT, 'A row cannot move to another workspace'); END;
+-- UPGRADE 038: trg_Ws_ServiceNowCabObservations_Update removed; trg_SN_CabObservationIsEvidence (BEFORE UPDATE, no column list) refuses every update of ServiceNowCabObservations first, so it could never answer.
 CREATE TRIGGER trg_SN_ChangeIdentityIsFixed BEFORE UPDATE OF ReleaseTrainId, ChangeNumber, SysId, CorrelationId ON ServiceNowChanges
 WHEN NEW.ReleaseTrainId IS NOT OLD.ReleaseTrainId OR NEW.CorrelationId IS NOT OLD.CorrelationId OR (OLD.ChangeNumber IS NOT NULL AND NEW.ChangeNumber IS NOT OLD.ChangeNumber) OR (OLD.SysId IS NOT NULL AND NEW.SysId IS NOT OLD.SysId)
 BEGIN SELECT RAISE(ABORT, 'A ServiceNow change request keeps its release, its number and its sys_id'); END;
@@ -4225,10 +4221,8 @@ CREATE TRIGGER trg_Ws_GitHubPullRequests_Update BEFORE UPDATE OF WorkspaceId, Re
 BEGIN SELECT RAISE(ABORT, 'A row cannot move to another workspace'); END;
 CREATE TRIGGER trg_Ws_GitHubTags_Update BEFORE UPDATE OF WorkspaceId, RepositoryId ON GitHubTags WHEN NEW.WorkspaceId IS NOT OLD.WorkspaceId OR NEW.RepositoryId IS NOT OLD.RepositoryId
 BEGIN SELECT RAISE(ABORT, 'A row cannot move to another workspace'); END;
-CREATE TRIGGER trg_Ws_GitHubManifests_Update BEFORE UPDATE OF WorkspaceId, ReleaseTrainId, RepositoryId ON GitHubManifests WHEN NEW.WorkspaceId IS NOT OLD.WorkspaceId OR NEW.ReleaseTrainId IS NOT OLD.ReleaseTrainId OR NEW.RepositoryId IS NOT OLD.RepositoryId
-BEGIN SELECT RAISE(ABORT, 'A row cannot move to another workspace'); END;
-CREATE TRIGGER trg_Ws_GitHubManifestItems_Update BEFORE UPDATE OF WorkspaceId, ManifestId ON GitHubManifestItems WHEN NEW.WorkspaceId IS NOT OLD.WorkspaceId OR NEW.ManifestId IS NOT OLD.ManifestId
-BEGIN SELECT RAISE(ABORT, 'A row cannot move to another workspace'); END;
+-- UPGRADE 038: trg_Ws_GitHubManifests_Update removed; trg_GitHub_ManifestIsSnapshot (BEFORE UPDATE, no column list) refuses every update of GitHubManifests first, so it could never answer.
+-- UPGRADE 038: trg_Ws_GitHubManifestItems_Update removed; trg_GitHub_ManifestItemIsSnapshot (BEFORE UPDATE, no column list) refuses every update of GitHubManifestItems first, so it could never answer.
 CREATE TRIGGER trg_Ws_GitHubRepositories_Insert BEFORE INSERT ON GitHubRepositories
 BEGIN
     SELECT RAISE(ABORT, 'The installation belongs to another workspace')
@@ -5113,6 +5107,12 @@ BEGIN SELECT RAISE(ABORT, 'A row cannot move to another tenant'); END;
 CREATE TRIGGER trg_Tenant_RegionFixed BEFORE UPDATE OF Region ON Tenants WHEN NEW.Region IS NOT OLD.Region
 BEGIN SELECT RAISE(ABORT, 'A tenant region is fixed at creation: moving a tenant to another region is an export and an import, never an edit'); END;
 -- <<< UPGRADE 037 TRIGGERS <<<
+
+-- >>> UPGRADE 038 (REOS-198): four dead rules removed. TRIGGERS removed, nothing added. >>>
+-- Each rule below was shadowed by a BEFORE UPDATE rule with no column list that refuses every update of the table and fires first on both engines (SQLite: newest first; Postgres: t<order>_ prefix), so it could never answer and no case can prove it.
+-- Removing them changes no behaviour: the rule that answered still answers, with the same message. Each removal is marked UPGRADE 038 where the rule stood.
+--   trg_Ws_AiCreditPacks_Update, trg_Ws_GitHubManifests_Update, trg_Ws_GitHubManifestItems_Update, trg_Ws_ServiceNowCabObservations_Update
+-- <<< UPGRADE 038 TRIGGERS <<<
 
 -- =====================================================================
 -- 11. Indexes

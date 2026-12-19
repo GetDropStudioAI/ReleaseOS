@@ -283,8 +283,7 @@ public class WorkspaceIsolationTests
                 var body = await Text(res);
                 checks++;
                 var key = $"{method} {url} as {role} in B";
-                var analyticsOnPg = TestProvider.IsPostgres && res.StatusCode == HttpStatusCode.NotImplemented && body.Contains("NotSupportedOnProvider", StringComparison.Ordinal);   // by design on Postgres (REOS-198 step 3): refused, and still must not show A's data
-                if ((int)res.StatusCode >= 500 && !analyticsOnPg) wrong.Add($"{key}: {(int)res.StatusCode} {body[..Math.Min(200, body.Length)]}");
+                if ((int)res.StatusCode >= 500) wrong.Add($"{key}: {(int)res.StatusCode} {body[..Math.Min(200, body.Length)]}");
                 else if (namesAlpha && res.IsSuccessStatusCode) wrong.Add($"{key}: {(int)res.StatusCode}, expected a refusal for a row of another workspace");
                 else if (body.Contains(Marker, StringComparison.OrdinalIgnoreCase)) wrong.Add($"{key}: {(int)res.StatusCode} and the answer shows workspace A's data");
             }

@@ -206,7 +206,7 @@ builder.Services.AddSingleton<GateAgeMap>();   // REOS-215: business days overdu
 builder.Services.AddSingleton<AnalyticsService>();   // REOS-46 analytics M1-M24 (read-only, own connection)
 builder.Services.AddSingleton<CabMinutesBuilder>();   // REOS-181 the CAB minutes PDF (behind RequireModule("cab"))
 builder.Services.AddSingleton<PortfolioReportBuilder>();   // REOS-121 the portfolio PDF
-if (dbSettings.IsPostgres) builder.Services.AddSingleton<IAnalyticsConnectionFactory, UnsupportedAnalyticsConnectionFactory>();   // REOS-198: db/analytics.sql is SQLite SQL; its Postgres translation is a later step, and until then the analytics endpoints answer 501 NotSupportedOnProvider
+if (dbSettings.IsPostgres) builder.Services.AddSingleton<IAnalyticsConnectionFactory>(new PostgresAnalyticsConnectionFactory(dbSettings.ConnectionString));   // REOS-198: db/analytics.pg.sql, generated from db/analytics.sql and proven equal on every metric
 else builder.Services.AddSingleton<IAnalyticsConnectionFactory>(new SqliteAnalyticsConnectionFactory(connectionString));
 builder.Services.AddSingleton<ReleaseMgmt.Api.Sync.SyncHealthService>();   // REOS-42 sync health, connector-wide banner state, webhook allowlist
 builder.Services.AddCommunications();   // REOS-43/44 comm library, T-minus schedule, token hydration

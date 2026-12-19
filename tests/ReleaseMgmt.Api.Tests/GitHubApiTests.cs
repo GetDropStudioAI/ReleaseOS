@@ -162,7 +162,7 @@ public class GitHubApiTests
 
     private static string Text(ZipArchiveEntry e) { using var s = new StreamReader(e.Open(), new UTF8Encoding(false)); return s.ReadToEnd(); }
 
-    [SqliteOnlyFact("analytics by design: the evidence pack embeds the metric snapshot computed by db/analytics.sql (SQLite SQL, not ported to Postgres, REOS-198 step 3)")]
+    [Fact]
     public async Task The_evidence_pack_carries_the_manifest_and_carries_nothing_about_github_without_one()
     {
         using var w = await Make();
@@ -195,7 +195,7 @@ public class GitHubApiTests
 
     private static byte[] ToBytes(Stream s) { using var ms = new MemoryStream(); s.CopyTo(ms); return ms.ToArray(); }
 
-    [SqliteOnlyFact("analytics by design: the evidence pack embeds the metric snapshot computed by db/analytics.sql (SQLite SQL, not ported to Postgres, REOS-198 step 3)")]
+    [Fact]
     public async Task A_rebuild_replaces_the_manifest_in_the_next_pack_and_keeps_the_earlier_snapshot()
     {
         using var w = await Make();
@@ -275,7 +275,7 @@ public class GitHubApiTests
         Assert.Equal(HttpStatusCode.NotFound, (await w.E.Rte.PostAsJsonAsync("/api/v1/releases/nope/github-manifests", new { repositoryId = repo, fromTag = "v1.0.0", toTag = "v1.1.0" })).StatusCode);
     }
 
-    [SqliteOnlyFact("analytics by design: the evidence pack embeds the metric snapshot computed by db/analytics.sql (SQLite SQL, not ported to Postgres, REOS-198 step 3)")]
+    [Fact]
     public async Task Removing_the_installation_unlinks_its_repositories_and_keeps_the_manifests()
     {
         using var w = await Make();

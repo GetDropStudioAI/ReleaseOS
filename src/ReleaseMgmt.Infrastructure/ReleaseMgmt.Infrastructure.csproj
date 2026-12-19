@@ -32,5 +32,6 @@
   <ItemGroup>
     <EmbeddedResource Include="..\..\db\schema.sql" LogicalName="schema.sql" />
     <EmbeddedResource Include="..\..\db\analytics.sql" LogicalName="analytics.sql" />
+    <EmbeddedResource Include="..\..\db\analytics.pg.sql" LogicalName="analytics.pg.sql" />
   </ItemGroup>
 </Project>

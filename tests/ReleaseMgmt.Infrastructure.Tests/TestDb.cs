@@ -106,6 +106,11 @@ public static class TestDb
             .UseSqlite($"Data Source={handle};Pooling=False").AddInterceptors(new SqliteConnectionInterceptor()).Options);
     }
 
+    /// <summary>The analytics connection the host would register for a handle (Program.cs): the SQLite read-only file, or the Postgres read-only session (REOS-198).</summary>
+    public static ReleaseMgmt.Infrastructure.Analytics.IAnalyticsConnectionFactory AnalyticsFactory(string handle) => IsPostgres
+        ? new ReleaseMgmt.Infrastructure.Analytics.PostgresAnalyticsConnectionFactory(Settings(handle).ConnectionString)
+        : new ReleaseMgmt.Infrastructure.Analytics.SqliteAnalyticsConnectionFactory(handle);
+
     /// <summary>The host's own provider settings for a handle, for tests that register the database the way the host does (<c>AddReleaseMgmtDb</c>).</summary>
     public static DbSettings Settings(string handle) => IsPostgres ? new DbSettings(DbProvider.Postgres, Pg(handle, true).ConnectionString) : new DbSettings(DbProvider.Sqlite, $"Data Source={handle};Pooling=False");
 

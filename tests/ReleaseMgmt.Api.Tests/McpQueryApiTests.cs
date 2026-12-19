@@ -175,11 +175,6 @@ public class McpQueryApiTests
             ("list_analytics_metrics", new { }, "Metric", "M1"),
             ("get_analytics_metric", new { metric = "M1" }, "Metric", "M1"),
         };
-        if (TestProvider.IsPostgres)   // analytics by design: db/analytics.sql is SQLite SQL (REOS-198 step 3); the tool must report an error, not a made-up number
-        {
-            Assert.True((await Call(rig.Token, "get_analytics_metric", new { metric = "M1" })).GetProperty("result").GetProperty("isError").GetBoolean());
-            calls = calls.Where(c => c.Tool != "get_analytics_metric").ToArray();
-        }
         foreach (var (tool, args, type, id) in calls)
         {
             var r = (await Call(rig.Token, tool, args)).GetProperty("result");
@@ -192,7 +187,7 @@ public class McpQueryApiTests
         Assert.Equal("Planning", Scalar(f, "SELECT CurrentStatus FROM ReleaseTrains WHERE Id='t1'"));
 
         // Every request was audited: the actor is the person the token acts as, the entity is the token.
-        var refused = TestProvider.IsPostgres ? 1 : 0;   // the analytics call above
+        const int refused = 0;   // every call above is answered on both providers (analytics runs on Postgres since REOS-198)
         Assert.Equal(calls.Length + refused, Count(f, "SELECT COUNT(*) FROM AuditEvents WHERE EntityType='McpCall' AND Action='tools/call'"));
         Assert.Equal(calls.Length + refused, Count(f, $"SELECT COUNT(*) FROM AuditEvents WHERE EntityType='McpCall' AND EntityId='{rig.TokenId}' AND ActorUserId='{rig.RteId}'"));
         var tools = Scalar(f, "SELECT group_concat(json_extract(AfterJson,'$.tool')) FROM AuditEvents WHERE EntityType='McpCall'");

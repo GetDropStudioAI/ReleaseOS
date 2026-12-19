@@ -30,7 +30,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 ONLINE_FROM = 28
-CONTRACT_SCRIPTS: set[int] = set()   # script numbers allowed to be a contract step (rebuild, drop, rename): empty on purpose
+CONTRACT_SCRIPTS: set[int] = {38}   # script numbers allowed to be a contract step (rebuild, drop, rename). 038 (REOS-198, review decision, QUESTIONS.md Q-198d) drops four triggers that never answered (each is shadowed by a rule that refuses every update first), so no old build can observe it
 BASELINE_MIGRATIONS = ("20260929110130_Schema", "20260929110136_Triggers")
 
 

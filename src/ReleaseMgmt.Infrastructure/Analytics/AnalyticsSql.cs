@@ -10,12 +10,23 @@ namespace ReleaseMgmt.Infrastructure.Analytics;
 /// </summary>
 public static class AnalyticsSql
 {
-    private static readonly Lazy<IReadOnlyDictionary<string, string>> ByName = new(Load);
+    private static readonly Lazy<IReadOnlyDictionary<string, string>> ByName = new(() => Load("analytics.sql"));
+    private static readonly Lazy<IReadOnlyDictionary<string, string>> PgByName = new(() => Load("analytics.pg.sql"));
 
     /// <summary>Statement text (no trailing semicolon) by query name, e.g. "on_time_rate".</summary>
-    public static string Get(string name) => ByName.Value.TryGetValue(name, out var q) ? q : throw new KeyNotFoundException($"No analytics query named {name}");
+    public static string Get(string name) => Get(name, AnalyticsDialect.Sqlite);
+
+    /// <summary>
+    /// The statement in a database's own SQL. Postgres reads <c>db/analytics.pg.sql</c>, which <c>tools/gen_pg_analytics.py</c> generates from analytics.sql (REOS-198; parameters are
+    /// <c>@name</c> there, <c>:name</c> in the SQLite file).
+    /// </summary>
+    public static string Get(string name, AnalyticsDialect dialect) =>
+        (dialect == AnalyticsDialect.Postgres ? PgByName : ByName).Value.TryGetValue(name, out var q) ? q : throw new KeyNotFoundException($"No analytics query named {name}");
 
     public static IReadOnlyCollection<string> Names => ByName.Value.Keys.ToArray();
+
+    /// <summary>The Postgres file's statements, parsed the same way (a test proves it has exactly the SQLite file's names).</summary>
+    public static IReadOnlyCollection<string> PostgresNames => PgByName.Value.Keys.ToArray();
 
     /// <summary>Parses analytics.sql text. Public so a test can parse the file on disk and prove the embedded copy is the same.</summary>
     public static IReadOnlyDictionary<string, string> Parse(string sql)
@@ -52,9 +63,9 @@ public static class AnalyticsSql
         return Regex.Replace(sql, @"\{\{(\w+)\}\}", m => fragments.TryGetValue(m.Groups[1].Value, out var f) ? f : throw new InvalidOperationException($"analytics.sql: no fragment named {m.Groups[1].Value}"));
     }
 
-    private static IReadOnlyDictionary<string, string> Load()
+    private static IReadOnlyDictionary<string, string> Load(string resource)
     {
-        using var s = typeof(AnalyticsSql).Assembly.GetManifestResourceStream("analytics.sql") ?? throw new InvalidOperationException("analytics.sql is not embedded");
+        using var s = typeof(AnalyticsSql).Assembly.GetManifestResourceStream(resource) ?? throw new InvalidOperationException($"{resource} is not embedded");
         using var r = new StreamReader(s);
         return Parse(r.ReadToEnd());
     }

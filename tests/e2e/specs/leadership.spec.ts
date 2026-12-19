@@ -1,10 +1,8 @@
 import AxeBuilder from '@axe-core/playwright'
 import { expect, test, type Page } from '@playwright/test'
 import { closeStrayContexts, openPage, signIn } from './support'
-import { sqliteOnly } from '../db-provider'
 
 // REOS-227: every test in this file needs a SQLite-only feature; skipped on Postgres (E2E_DB=postgres), with the reason, never silently.
-sqliteOnly(test, 'Analytics (db/analytics.sql) is SQLite SQL: on Postgres the API answers 501 NotSupportedOnProvider (REOS-198) (the Leadership page reads it through the executive dashboard)')
 
 // REOS-219: the read-only Leadership page (the weekly digest's figures, live). Proves: every role opens it and reads the digest's own figures; there is no write control anywhere
 // (no checkbox, switch or form field except the Scope select, and the only buttons are Export and Refresh); every non-GET call from a Viewer is refused; health is a word plus a shape;

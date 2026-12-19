@@ -66,7 +66,7 @@ public sealed class PdfExportWorkerTests(TriggerSuiteFixture fx) : IClassFixture
         var audit = new AuditQueryService(db);
         var loader = new ExportModelLoader(db, audit, new DisplayClock(TimeZoneInfo.FindSystemTimeZoneById("America/Chicago")), options);
         var store = new AttachmentService(db, time, new AttachmentOptions(Path.Combine(fx.Dir, "att-" + Guid.NewGuid().ToString("N")[..8]), 1_000_000), sink);
-        var snaps = new MetricSnapshotService(db, time, new AnalyticsService(TestDb.IsPostgres ? new UnsupportedAnalyticsConnectionFactory() : new SqliteAnalyticsConnectionFactory(path)));   // the host's own choice on Postgres (Program.cs)
+        var snaps = new MetricSnapshotService(db, time, new AnalyticsService(TestDb.AnalyticsFactory(path)));   // the host's own choice (Program.cs)
         var worker = new ExportWorker(jobs, loader, snaps, store, options, time, NullLogger<ExportWorker>.Instance);
         var e = new Env { Path = path, Dir = dir, Time = time, Db = db, Options = options, Jobs = jobs, Worker = worker, Loader = loader, Alerts = sink };
         return e;
@@ -81,7 +81,7 @@ public sealed class PdfExportWorkerTests(TriggerSuiteFixture fx) : IClassFixture
         return r.Value!.Id;
     }
 
-    [SqliteOnlyFact("renders an EvidencePack, which reads db/analytics.sql (SQLite SQL); on Postgres it fails visibly instead, see An_evidence_pack_either_completes_or_fails_visibly")]
+    [Fact]
     public async Task Queued_job_is_rendered_stored_hashed_and_marked_done_with_audit_and_versions()
     {
         var e = NewEnv();
@@ -100,18 +100,15 @@ public sealed class PdfExportWorkerTests(TriggerSuiteFixture fx) : IClassFixture
         Assert.Equal(1, e.Files);
     }
 
-    /// <summary>REOS-224: the evidence pack reads the metric catalogue (db/analytics.sql, SQLite SQL until REOS-198 step 3). On Postgres it must fail as a job (Failed, a readable reason, an Export alert, no file), never skip or write a half pack.</summary>
+    /// <summary>The evidence pack reads the metric catalogue (db/analytics.sql, or its generated Postgres form db/analytics.pg.sql, REOS-198): it completes on either provider. (REOS-224 had it fail visibly on Postgres until the port.)</summary>
     [Fact]
-    public async Task An_evidence_pack_either_completes_or_fails_visibly_naming_the_provider_and_never_silently()
+    public async Task An_evidence_pack_completes_on_either_provider()
     {
         var e = NewEnv();
         var id = await Enqueue(e, "EvidencePack");
         Assert.Equal(1, await e.Worker.RunOnceAsync());
-        if (!TestDb.IsPostgres) { Assert.Equal("Done", e.Status(id)); return; }
-        Assert.Equal("Failed", e.Status(id));
-        var why = e.Params(id); Assert.True(why.Contains("Postgres", StringComparison.Ordinal), why);
-        Assert.Equal(1L, e.Count("SELECT COUNT(*) FROM SyncAlerts WHERE SourceSystem='Export' AND Kind='ExportFailed' AND IsResolved=0"));
-        Assert.Equal(0, e.Files);
+        Assert.Equal("Done", e.Status(id));
+        Assert.Equal(1, e.Files);
     }
 
     [Fact]
@@ -223,7 +220,7 @@ public sealed class PdfExportWorkerTests(TriggerSuiteFixture fx) : IClassFixture
         Assert.Equal(2L, e.Count("SELECT MAX(OccurrenceCount) FROM SyncAlerts WHERE SourceSystem='Export'"));
     }
 
-    [SqliteOnlyFact("uses SqliteAnalyticsConnectionFactory (db/analytics.sql is SQLite SQL; on Postgres the analytics answer 501 until it is translated)")]
+    [Fact]
     public async Task Missing_licence_is_refused_at_enqueue_and_fails_a_queued_job_readably()
     {
         var e = NewEnv(licence: null);
@@ -235,7 +232,7 @@ public sealed class PdfExportWorkerTests(TriggerSuiteFixture fx) : IClassFixture
         // a queued job whose host has lost its licence
         var ok = NewEnv();
         var id = await Enqueue(ok);
-        var worker = new ExportWorker(ok.Jobs, ok.Loader, new MetricSnapshotService(ok.Db, ok.Time, new AnalyticsService(new SqliteAnalyticsConnectionFactory(ok.Path))),
+        var worker = new ExportWorker(ok.Jobs, ok.Loader, new MetricSnapshotService(ok.Db, ok.Time, new AnalyticsService(TestDb.AnalyticsFactory(ok.Path))),
             new AttachmentService(ok.Db, ok.Time, new AttachmentOptions(fx.Dir, 1000), ok.Alerts), ok.Options with { License = "Freeware" }, ok.Time, NullLogger<ExportWorker>.Instance);
         await worker.RunOnceAsync();
         Assert.Equal("Failed", ok.Status(id));
@@ -307,11 +304,11 @@ public sealed class PdfExportWorkerTests(TriggerSuiteFixture fx) : IClassFixture
         }
     }
 
-    [SqliteOnlyFact("uses SqliteAnalyticsConnectionFactory (db/analytics.sql is SQLite SQL; on Postgres the analytics answer 501 until it is translated)")]
+    [Fact]
     public async Task Snapshot_rows_are_replaced_for_a_retried_job_and_never_touch_other_jobs()
     {
         var e = NewEnv();
-        var snaps = new MetricSnapshotService(e.Db, e.Time, new AnalyticsService(new SqliteAnalyticsConnectionFactory(e.Path)));
+        var snaps = new MetricSnapshotService(e.Db, e.Time, new AnalyticsService(TestDb.AnalyticsFactory(e.Path)));
         var a = await Enqueue(e, "EvidencePack"); var b = await Enqueue(e, "ReleaseReport");
         var asOf = DateTime.SpecifyKind(new DateTime(2026, 10, 20, 14, 0, 0), DateTimeKind.Utc);
         var first = await snaps.CaptureAsync(a, "t1", "R26.10", asOf);

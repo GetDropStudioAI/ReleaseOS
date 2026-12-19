@@ -54,7 +54,7 @@ public sealed class ExportRetentionTests(TriggerSuiteFixture fx) : IClassFixture
         var jobs = new ExportService(db, time, options, alerts, sink, NullLogger<ExportService>.Instance);
         var loader = new ExportModelLoader(db, new AuditQueryService(db), new DisplayClock(TimeZoneInfo.FindSystemTimeZoneById("America/Chicago")), options);
         var store = new AttachmentService(db, time, new AttachmentOptions(Path.Combine(fx.Dir, "att-" + Guid.NewGuid().ToString("N")[..8]), 1_000_000), sink);
-        var snaps = new MetricSnapshotService(db, time, new AnalyticsService(new SqliteAnalyticsConnectionFactory(path)));
+        var snaps = new MetricSnapshotService(db, time, new AnalyticsService(TestDb.AnalyticsFactory(path)));
         return new Env(path, dir, time, jobs, new ExportWorker(jobs, loader, snaps, store, options, time, NullLogger<ExportWorker>.Instance), sink);
     }
 
@@ -67,7 +67,7 @@ public sealed class ExportRetentionTests(TriggerSuiteFixture fx) : IClassFixture
         return r.Value.Id;
     }
 
-    [SqliteOnlyFact("renders a report that reads db/analytics.sql (SQLite SQL until REOS-198 step 3); on Postgres the render fails visibly, see PdfExportWorkerTests.An_evidence_pack_either_completes_or_fails_visibly")]
+    [Fact]
     public async Task A_file_older_than_the_retention_is_deleted_and_its_job_marked_expired_but_the_record_and_audit_trail_stay()
     {
         var e = NewEnv();

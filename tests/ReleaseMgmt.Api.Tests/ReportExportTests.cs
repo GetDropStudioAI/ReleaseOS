@@ -301,7 +301,7 @@ public class ReportExportTests
         Assert.Equal(HttpStatusCode.OK, (await c.Viewer.GetAsync("/api/v1/reports/gates.html")).StatusCode);
     }
 
-    [SqliteOnlyFact("analytics by design: depends on db/analytics.sql (metrics, snapshots, workbooks), SQLite SQL not ported to Postgres (REOS-198 step 3)")]
+    [Fact]
     public async Task Analytics_tabs_render_in_all_three_formats_and_the_cab_tab_follows_its_module()
     {
         var c = await Setup(); using var _ = c.F;

@@ -657,13 +657,9 @@ public class PublicApiTests
         Assert.Equal((await rte.GetStringAsync("/api/v1/trains/t1/readiness")), await c.GetStringAsync(Pub + "/releases/t1/readiness"));
         Assert.Equal((await rte.GetStringAsync("/api/v1/gates/g1")), await c.GetStringAsync(Pub + "/gates/g1"));
         Assert.Equal(HttpStatusCode.OK, (await c.GetAsync(Pub + "/calendar?from=2026-10-01&to=2026-10-31")).StatusCode);
-        if (!TestProvider.IsPostgres)   // analytics by design: db/analytics.sql is SQLite SQL (REOS-198 step 3); on Postgres the public surface says so
-        {
-            var metrics = await Json(await c.GetAsync(Pub + "/analytics"));
-            Assert.True(metrics.GetArrayLength() >= 24);
-            Assert.Equal(HttpStatusCode.OK, (await c.GetAsync(Pub + "/analytics/M1?from=2026-01-01&to=2026-12-31")).StatusCode);
-        }
-        else Assert.Equal(HttpStatusCode.NotImplemented, (await c.GetAsync(Pub + "/analytics/M1?from=2026-01-01&to=2026-12-31")).StatusCode);
+        var metrics = await Json(await c.GetAsync(Pub + "/analytics"));   // analytics runs on both providers (REOS-198)
+        Assert.True(metrics.GetArrayLength() >= 24);
+        Assert.Equal(HttpStatusCode.OK, (await c.GetAsync(Pub + "/analytics/M1?from=2026-01-01&to=2026-12-31")).StatusCode);
         Assert.Equal(HttpStatusCode.OK, (await c.GetAsync(Pub + "/approval-requests")).StatusCode);
         Assert.Equal(HttpStatusCode.OK, (await c.GetAsync(Pub + "/releases/t1/approval-requests")).StatusCode);
         Assert.Equal(HttpStatusCode.OK, (await c.GetAsync(Pub + "/releases/t1/deployments")).StatusCode);

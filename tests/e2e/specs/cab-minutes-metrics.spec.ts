@@ -1,7 +1,6 @@
 import AxeBuilder from '@axe-core/playwright'
 import { expect, test, type Page } from '@playwright/test'
 import { openPage, signIn, closeStrayContexts } from './support'
-import { sqliteOnly } from '../db-provider'
 
 // Contexts opened with browser.newContext() stay alive until the worker ends unless closed (support.ts, closeStrayContexts).
 test.afterAll(async ({ browser }) => closeStrayContexts(browser))
@@ -54,7 +53,6 @@ test.afterEach(async ({ browser }) => {
 })
 
 test('module off: no Change advisory tab on Analytics, the CAB metrics and the minutes answer 404, the core metrics are untouched', async ({ page }) => {
-  sqliteOnly(test, 'Analytics (db/analytics.sql) is SQLite SQL: on Postgres the API answers 501 NotSupportedOnProvider (REOS-198) (the CAB metrics and the core metrics both answer 501)')   // REOS-227
   await signIn(page, 'cm-off-rte@example.com', 'RTE')
   await setModule(page, false)
   await openPage(page, '/analytics')
@@ -95,7 +93,6 @@ for (const scheme of ['light', 'dark'] as const) {
 }
 
 test('module on: the metrics and their CSV and XLSX exports answer for real changes, and the meeting minutes download as a PDF (or say the licence is missing)', async ({ browser }) => {
-  sqliteOnly(test, 'Analytics (db/analytics.sql) is SQLite SQL: on Postgres the API answers 501 NotSupportedOnProvider (REOS-198) (the CAB metrics and the core metrics both answer 501)')   // REOS-227
   const ctx = await browser.newContext()
   try {
     const page = await ctx.newPage()

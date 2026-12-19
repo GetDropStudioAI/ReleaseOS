@@ -19,6 +19,7 @@ Three layers, each failing LOUDLY (a named difference, never a count alone):
                 no case proves fails the run unless it is listed in tests/reference/parity_unproven.txt with its reason (the list may only shrink).
 
 Same-event FIRING ORDER is proven by tests/reference/test_trigger_order.py, not repeated here.
+Section 4 (REOS-198) runs the 36 metrics on Postgres and compares them with the figures SQLite computed (tests/reference/test_analytics_parity.py).
 Exit: 0 no drift and every trigger proven (or listed), 1 drift or an unproven trigger, 2 Postgres could not be used.
 """
 import ast, collections, os, re, sys
@@ -372,6 +373,14 @@ def main():
           f"{sum(1 for p in proof.values() if p['kind'] == 'cascade' and p['case'])} cascades by a run); {len(missing)} unproven, {len([t for t in missing if t in unproven])} of them listed")
     if WRITE:
         write_table(sq, pg, proof, unproven, len(sq_cases), len(pg_cases))
+
+    section("4. Metrics: seed_and_query on Postgres (REOS-198)")
+    import test_analytics_parity as ap
+    before = len(problems)
+    for p in ap.run(log=lambda m: print("  " + m)):
+        drift("metrics: " + p)
+    if len(problems) > before:
+        print(f"  {len(problems) - before} metric difference(s)")
     return finish(proof)
 
 
@@ -380,7 +389,7 @@ def finish(proof):
     if problems:
         print(f"PARITY FAILED: {len(problems)} problem(s)")
         return 1
-    print("PARITY OK: no drift between SQLite and Postgres" + ("" if proof is None else "; every trigger proven or listed"))
+    print("PARITY OK: no drift between SQLite and Postgres" + ("" if proof is None else "; every trigger proven or listed; every metric equal"))
     return 0
 
 

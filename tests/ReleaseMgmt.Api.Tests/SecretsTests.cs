@@ -138,7 +138,7 @@ public class SecretsTests
             foreach (var who in new[] { rm, gov })
             {
                 var res = await Send(who, HttpMethod.Get, url);
-                Assert.True((int)res.StatusCode < 500 || (TestProvider.IsPostgres && (int)res.StatusCode == 501), $"{url} -> {(int)res.StatusCode}");   // analytics (and the features built on it) answer 501 on Postgres by design (REOS-198 step 3)
+                Assert.True((int)res.StatusCode < 500 || (TestProvider.IsPostgres && (int)res.StatusCode == 501 && !url.Contains("/analytics", StringComparison.Ordinal)), $"{url} -> {(int)res.StatusCode}");   // a feature still SQLite-only answers 501 on Postgres; analytics runs on both since REOS-198
                 crawled++;
             }
         }

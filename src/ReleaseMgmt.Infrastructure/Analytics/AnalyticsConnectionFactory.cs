@@ -1,11 +1,18 @@
+using System.Data.Common;
 using Microsoft.Data.Sqlite;
+using Npgsql;
 
 namespace ReleaseMgmt.Infrastructure.Analytics;
+
+/// <summary>Which SQL the analytics statements are written in (REOS-198): the SQLite file db/analytics.sql, or its generated Postgres form db/analytics.pg.sql.</summary>
+public enum AnalyticsDialect { Sqlite, Postgres }
 
 /// <summary>Opens the connection analytics reads from. The connection must be read-only (Q-046c).</summary>
 public interface IAnalyticsConnectionFactory
 {
-    Task<SqliteConnection> OpenAsync(CancellationToken ct = default);
+    Task<DbConnection> OpenAsync(CancellationToken ct = default);
+    /// <summary>The dialect of the connections this factory opens.</summary>
+    AnalyticsDialect Dialect => AnalyticsDialect.Sqlite;
 }
 
 /// <summary>
@@ -23,7 +30,7 @@ public sealed class SqliteAnalyticsConnectionFactory(string connectionStringOrPa
         return b.ToString();
     }
 
-    public async Task<SqliteConnection> OpenAsync(CancellationToken ct = default)
+    public async Task<DbConnection> OpenAsync(CancellationToken ct = default)
     {
         var c = new SqliteConnection(_cs);
         try
@@ -38,8 +45,38 @@ public sealed class SqliteAnalyticsConnectionFactory(string connectionStringOrPa
     }
 }
 
-/// <summary>The Postgres host's stand-in (REOS-198): db/analytics.sql is SQLite SQL and its translation is not built, so a read says so (501 NotSupportedOnProvider) instead of failing deep in a query.</summary>
-public sealed class UnsupportedAnalyticsConnectionFactory : IAnalyticsConnectionFactory
+/// <summary>
+/// The Postgres host's analytics connection (REOS-198). Read-only the way the SQLite one is: <c>default_transaction_read_only = on</c> for the session, so a statement that wrote would be refused
+/// by the server whatever the SQL says. The connection string is the app's own (<c>Db:Postgres:ConnectionString</c>); pooling stays on, as every Npgsql use does.
+/// </summary>
+public sealed class PostgresAnalyticsConnectionFactory(string connectionString) : IAnalyticsConnectionFactory
 {
-    public Task<SqliteConnection> OpenAsync(CancellationToken ct = default) => throw new ReleaseMgmt.Infrastructure.Persistence.ProviderNotSupportedException("Analytics (db/analytics.sql)");
+    public AnalyticsDialect Dialect => AnalyticsDialect.Postgres;
+
+    public async Task<DbConnection> OpenAsync(CancellationToken ct = default)
+    {
+        var c = new NpgsqlConnection(connectionString);
+        try
+        {
+            await c.OpenAsync(ct);
+            await using var cmd = c.CreateCommand();
+            cmd.CommandText = "SET default_transaction_read_only = on";
+            await cmd.ExecuteNonQueryAsync(ct);
+            return c;
+        }
+        catch { await c.DisposeAsync(); throw; }
+    }
+}
+
+/// <summary>Small helpers for the few hand-written statements that run on an analytics connection (the PirDue and GateAge maps), which exist in both dialects.</summary>
+internal static class AnalyticsCommands
+{
+    public static bool IsPostgres(DbConnection c) => c is NpgsqlConnection;
+
+    /// <summary>Binds a text parameter by bare name: <c>$name</c> on SQLite, <c>@name</c> on Postgres.</summary>
+    public static void Text(DbCommand cmd, string name, string value)
+    {
+        if (cmd is NpgsqlCommand) cmd.Parameters.Add(new NpgsqlParameter(name, NpgsqlTypes.NpgsqlDbType.Text) { Value = value });
+        else cmd.Parameters.Add(new SqliteParameter("$" + name, value));
+    }
 }

@@ -726,6 +726,12 @@ def run_cab(wss, only=None, params=None):
         out[name] = {"key": blocks[i].split()[0], "columns": [c[0] for c in cur.description], "rows": [list(r) for r in cur.fetchall()]}
     return out
 cabm = run_cab(["default"])
+if "--scenario-out" in sys.argv:   # REOS-198: the scenario the committed CAB figures come from, for the Postgres run (tests/reference/test_analytics_parity.py)
+    os.makedirs(sys.argv[sys.argv.index("--scenario-out") + 1], exist_ok=True)
+    cabdb.commit()
+    path = os.path.join(sys.argv[sys.argv.index("--scenario-out") + 1], "cab.db")
+    if os.path.exists(path): os.remove(path)
+    disk = sqlite3.connect(path); cabdb.backup(disk); disk.close()
 expected["cab"] = {"params": {"from": PARAMS["from"], "to": PARAMS["to"], "now": AS_OF}, "scenario": "twelve changes in a copy of the seeded database; see seed_and_query.py", "metrics": cabm}
 print("\nCAB metrics (REOS-181)")
 for name, m in cabm.items(): print(f"  {m['key']} {name}: {len(m['rows'])} rows", m["columns"]); [print("     ", r) for r in m["rows"]]
@@ -778,3 +784,10 @@ if "--db-out" in sys.argv:
     if os.path.exists(out): os.remove(out)
     disk = sqlite3.connect(out); db.backup(disk); disk.close()
     print("wrote", out)
+
+# REOS-198: the seeded history (base.db) as a file; the CAB scenario copy (cab.db) is written where the scenario is complete, before the module is switched off again
+if "--scenario-out" in sys.argv:
+    path = os.path.join(sys.argv[sys.argv.index("--scenario-out") + 1], "base.db")
+    if os.path.exists(path): os.remove(path)
+    disk = sqlite3.connect(path); db.backup(disk); disk.close()
+    print("wrote", path)

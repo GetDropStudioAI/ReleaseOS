@@ -65,6 +65,9 @@ jobs:
       - name: Manual upgrade scripts reach db/schema.sql
         if: matrix.part == 'fast'
         run: python tests/reference/test_upgrades.py
+      - name: "db/analytics.pg.sql is current (REOS-198)"
+        if: matrix.part == 'fast'
+        run: python tools/gen_pg_analytics.py --check
       - name: "Tooling tests (start.py: reset, control channel, database upgrade)"
         if: matrix.part == 'fast'
         run: python tests/tools/test_start.py

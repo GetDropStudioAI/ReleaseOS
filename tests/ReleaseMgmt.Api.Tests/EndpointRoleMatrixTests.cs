@@ -751,7 +751,7 @@ public class EndpointRoleMatrixTests
                 var status = res.StatusCode;
                 checks++;
                 var denied = status is HttpStatusCode.Unauthorized or HttpStatusCode.Forbidden;
-                var providerRefusal = TestProvider.IsPostgres && status == HttpStatusCode.NotImplemented;   // analytics answers 501 on Postgres by design (REOS-198 step 3): the role was let through
+                var providerRefusal = TestProvider.IsPostgres && status == HttpStatusCode.NotImplemented && !key.Contains("/analytics", StringComparison.Ordinal);   // a feature still SQLite-only (tenant export, backup) answers 501 on Postgres: the role was let through; analytics runs on both since REOS-198, so it never gets this allowance
                 if (allow && (denied || ((int)status >= 500 && !providerRefusal))) wrong.Add($"{key} [{cls}] as {who}: expected allowed, got {(int)status} {(status >= HttpStatusCode.InternalServerError ? (await res.Content.ReadAsStringAsync())[..Math.Min(300, (await res.Content.ReadAsStringAsync()).Length)] : "")}");
                 else if (!allow && (who == "anonymous" || cls is "Ingest" or "PublicToken" or "ScimToken" or "ProviderSignature") && status != HttpStatusCode.Unauthorized) wrong.Add($"{key} [{cls}] as {who}: expected 401, got {(int)status}");
                 else if (!allow && who != "anonymous" && cls is not ("Ingest" or "PublicToken" or "ScimToken" or "ProviderSignature") && status != HttpStatusCode.Forbidden) wrong.Add($"{key} [{cls}] as {who}: expected 403, got {(int)status}");

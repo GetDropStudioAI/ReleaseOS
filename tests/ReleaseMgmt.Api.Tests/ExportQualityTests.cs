@@ -113,7 +113,7 @@ public class ExportQualityTests
     [InlineData("Scorecard")]
     public async Task A_train_pdf_is_readable_titled_paged_utc_labelled_and_uses_only_the_house_palette(string kind) => await A_train_pdf_is_readable_Body(kind);
 
-    [SqliteOnlyFact("analytics by design: the evidence pack embeds the metric snapshot computed by db/analytics.sql (SQLite SQL, not ported to Postgres, REOS-198 step 3)")]
+    [Fact]
     public async Task A_train_pdf_is_readable_titled_paged_utc_labelled_and_uses_only_the_house_palette_for_the_evidence_pack() => await A_train_pdf_is_readable_Body("EvidencePack");
 
     private static async Task A_train_pdf_is_readable_Body(string kind)
@@ -125,7 +125,7 @@ public class ExportQualityTests
         AssertReadablePdf(bytes, kind);
     }
 
-    [SqliteOnlyFact("analytics by design: the evidence pack embeds the metric snapshot computed by db/analytics.sql (SQLite SQL, not ported to Postgres, REOS-198 step 3)")]
+    [Fact]
     public async Task The_evidence_pack_backout_line_reads_as_sentences_with_a_space_between_them()
     {
         var e = await Setup(); using var _f = e.F;

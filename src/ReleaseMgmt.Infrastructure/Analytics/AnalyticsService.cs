@@ -1,6 +1,8 @@
 using System.Data.Common;
 using System.Globalization;
 using Microsoft.Data.Sqlite;
+using Npgsql;
+using NpgsqlTypes;
 using ReleaseMgmt.Domain.Common;
 using ReleaseMgmt.Domain.Services;
 
@@ -113,11 +115,12 @@ public sealed class AnalyticsService(IAnalyticsConnectionFactory connections, Pi
         Catalog.FirstOrDefault(m => string.Equals(m.Id, idOrName, StringComparison.OrdinalIgnoreCase) || string.Equals(m.Name, idOrName, StringComparison.OrdinalIgnoreCase));
 
     // ---- typed readers -----------------------------------------------------------------------------------------------------------------
+    // Postgres answers sum() and avg() as numeric where SQLite answers INTEGER or REAL, so the number readers convert instead of asking the driver for one exact type.
     private static string S(DbDataReader r, int i) => r.GetString(i);
     private static string? Sn(DbDataReader r, int i) => r.IsDBNull(i) ? null : r.GetString(i);
-    private static long L(DbDataReader r, int i) => r.GetInt64(i);
-    private static long? Ln(DbDataReader r, int i) => r.IsDBNull(i) ? null : r.GetInt64(i);
-    private static double? Dn(DbDataReader r, int i) => r.IsDBNull(i) ? null : r.GetDouble(i);
+    private static long L(DbDataReader r, int i) => Convert.ToInt64(r.GetValue(i), CultureInfo.InvariantCulture);
+    private static long? Ln(DbDataReader r, int i) => r.IsDBNull(i) ? null : Convert.ToInt64(r.GetValue(i), CultureInfo.InvariantCulture);
+    private static double? Dn(DbDataReader r, int i) => r.IsDBNull(i) ? null : Convert.ToDouble(r.GetValue(i), CultureInfo.InvariantCulture);
 
     public Task<IReadOnlyList<M1Row>> M1Async(AnalyticsWindow w, CancellationToken ct = default) => Run("on_time_rate", w, r => new M1Row(L(r, 0), Ln(r, 1), Dn(r, 2)), ct);
     public Task<IReadOnlyList<M2Row>> M2Async(AnalyticsWindow w, CancellationToken ct = default) => Run("slip_days", w, r => new M2Row(S(r, 0), S(r, 1), S(r, 2), L(r, 3)), ct);
@@ -185,29 +188,38 @@ public sealed class AnalyticsService(IAnalyticsConnectionFactory connections, Pi
 
     private async Task<IReadOnlyList<T>> Run<T>(string name, AnalyticsWindow w, Func<DbDataReader, T> map, CancellationToken ct)
     {
-        var sql = AnalyticsSql.Get(name);
+        var dialect = connections.Dialect;
+        var sql = AnalyticsSql.Get(name, dialect);
+        var mark = dialect == AnalyticsDialect.Postgres ? "@" : ":";   // the statement's own parameter spelling
         await using var conn = await connections.OpenAsync(ct);
         await using var cmd = conn.CreateCommand();
         cmd.CommandText = sql;
         // Bind only what the statement names, as the oracle does; values are bound, never spliced into the text.
-        Bind(cmd, sql, ":from", w.FromText);
-        Bind(cmd, sql, ":to", w.ToText);
-        Bind(cmd, sql, ":now", w.NowText);
-        Bind(cmd, sql, ":ws", w.ScopeJson);
-        Bind(cmd, sql, ":type", w.ReleaseTypeId);
-        Bind(cmd, sql, ":by", w.ByText);
-        Bind(cmd, sql, ":fy", w.FiscalYearStartMonth);
-        Bind(cmd, sql, ":localday", w.LocalDayText);
-        if (sql.Contains(":pir_due", StringComparison.Ordinal)) Bind(cmd, sql, ":pir_due", w.PirDueJson ?? (pirDue is null ? "{}" : await pirDue.JsonAsync(conn, w.Scope, ct)));
-        if (sql.Contains(":gate_bd", StringComparison.Ordinal)) Bind(cmd, sql, ":gate_bd", w.GateBusinessDaysJson ?? (gateAges is null ? "{}" : await gateAges.JsonAsync(conn, w.Scope, w.LocalDayText, ct)));
+        Bind(cmd, sql, mark, "from", w.FromText);
+        Bind(cmd, sql, mark, "to", w.ToText);
+        Bind(cmd, sql, mark, "now", w.NowText);
+        Bind(cmd, sql, mark, "ws", w.ScopeJson);
+        Bind(cmd, sql, mark, "type", w.ReleaseTypeId);
+        Bind(cmd, sql, mark, "by", w.ByText);
+        Bind(cmd, sql, mark, "fy", w.FiscalYearStartMonth);
+        Bind(cmd, sql, mark, "localday", w.LocalDayText);
+        if (sql.Contains(mark + "pir_due", StringComparison.Ordinal)) Bind(cmd, sql, mark, "pir_due", w.PirDueJson ?? (pirDue is null ? "{}" : await pirDue.JsonAsync(conn, w.Scope, ct)));
+        if (sql.Contains(mark + "gate_bd", StringComparison.Ordinal)) Bind(cmd, sql, mark, "gate_bd", w.GateBusinessDaysJson ?? (gateAges is null ? "{}" : await gateAges.JsonAsync(conn, w.Scope, w.LocalDayText, ct)));
         var rows = new List<T>();
         await using var r = await cmd.ExecuteReaderAsync(ct);
         while (await r.ReadAsync(ct)) rows.Add(map(r));
         return rows;
     }
 
-    private static void Bind(SqliteCommand cmd, string sql, string name, object? value)
+    private static void Bind(DbCommand cmd, string sql, string mark, string name, object? value)
     {
-        if (sql.Contains(name, StringComparison.Ordinal)) cmd.Parameters.AddWithValue(name, value ?? DBNull.Value);
+        if (!sql.Contains(mark + name, StringComparison.Ordinal)) return;
+        if (cmd is NpgsqlCommand)
+        {
+            // Npgsql needs the type of a NULL and of a number the statement compares with an integer literal; text and 32-bit integer are all the statements use.
+            var type = value is int ? NpgsqlDbType.Integer : NpgsqlDbType.Text;
+            cmd.Parameters.Add(new NpgsqlParameter(name, type) { Value = value ?? DBNull.Value });
+        }
+        else cmd.Parameters.Add(new SqliteParameter(mark + name, value ?? DBNull.Value));
     }
 }

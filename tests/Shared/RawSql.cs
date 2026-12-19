@@ -99,9 +99,30 @@ public static class RawSql
                  $"FROM information_schema.columns c WHERE c.table_schema = 'public' AND c.table_name = {m.Groups[1].Value})", RegexOptions.IgnoreCase);
         st = Regex.Replace(st, @"\bpragma_index_info\(\s*([^)]+?)\s*\)",
             m => $"(SELECT a.attname::text AS name FROM pg_index i JOIN pg_class ic ON ic.oid = i.indexrelid JOIN pg_attribute a ON a.attrelid = i.indrelid AND a.attnum = ANY (i.indkey) WHERE ic.relname = {m.Groups[1].Value} ORDER BY array_position(i.indkey::int2[], a.attnum))", RegexOptions.IgnoreCase);
-        st = Regex.Replace(st, @"\bIS\s+NOT\s+(?!NULL\b|TRUE\b|FALSE\b|DISTINCT\b)", "IS DISTINCT FROM ", RegexOptions.IgnoreCase);
-        st = Regex.Replace(st, @"\bIS\s+(?!NOT\b|NULL\b|TRUE\b|FALSE\b|DISTINCT\b)", "IS NOT DISTINCT FROM ", RegexOptions.IgnoreCase);
-        return st;
+        // never inside a string literal: a value such as '**{ReleaseTitle}** is {GoNoGoDecision}.' is data, not SQL (REOS-198 found it rewritten to "IS NOT DISTINCT FROM")
+        return OutsideLiterals(st, seg =>
+        {
+            seg = Regex.Replace(seg, @"\bIS\s+NOT\s+(?!NULL\b|TRUE\b|FALSE\b|DISTINCT\b)", "IS DISTINCT FROM ", RegexOptions.IgnoreCase);
+            return Regex.Replace(seg, @"\bIS\s+(?!NOT\b|NULL\b|TRUE\b|FALSE\b|DISTINCT\b)", "IS NOT DISTINCT FROM ", RegexOptions.IgnoreCase);
+        });
+    }
+
+    /// <summary>Applies <paramref name="f"/> to the parts of a statement that are outside single-quoted literals ('' is an escaped quote), leaving the literals untouched.</summary>
+    private static string OutsideLiterals(string st, Func<string, string> f)
+    {
+        var sb = new System.Text.StringBuilder();
+        var seg = new System.Text.StringBuilder();
+        for (var i = 0; i < st.Length; i++)
+        {
+            if (st[i] != '\'') { seg.Append(st[i]); continue; }
+            sb.Append(f(seg.ToString())); seg.Clear();
+            var j = i + 1;
+            while (j < st.Length && !(st[j] == '\'' && !(j + 1 < st.Length && st[j + 1] == '\''))) j += st[j] == '\'' ? 2 : 1;
+            sb.Append(st, i, Math.Min(j, st.Length - 1) - i + 1);
+            i = j;
+        }
+        sb.Append(f(seg.ToString()));
+        return sb.ToString();
     }
 
     private static readonly Dictionary<string, string> ReplaceKeys = new(StringComparer.Ordinal) { ["Holidays"] = "WorkspaceId, Day", ["ChangeRecords"] = "ReleaseTrainId" };

@@ -59,4 +59,27 @@ public sealed class AnalyticsPortTests : IDisposable
             Assert.NotNull(rows);   // the statement ran; an empty history gives no rows or a row of zeros, never an error
         }
     }
+
+    [Fact]
+    public async Task The_analytics_connection_cannot_write_on_either_provider()
+    {
+        var handle = TestDb.CreateMigrated(_dir);
+        _handles.Add(handle);
+        await using var c = await TestDb.AnalyticsFactory(handle).OpenAsync();
+        await using var cmd = c.CreateCommand();
+        cmd.CommandText = "DELETE FROM \"Blockers\"";   // quoted: valid on both, and on Postgres an unquoted name would fail for another reason (no such table)
+        var e = Assert.ThrowsAny<Exception>(() => cmd.ExecuteNonQuery());
+        Assert.Contains("read", e.Message, StringComparison.OrdinalIgnoreCase);   // "attempt to write a readonly database" / "cannot execute DELETE in a read-only transaction"
+    }
+
+    [Fact]
+    public async Task The_due_date_maps_read_their_records_on_either_provider()
+    {
+        var handle = TestDb.CreateMigrated(_dir);
+        _handles.Add(handle);
+        await using var c = await TestDb.AnalyticsFactory(handle).OpenAsync();
+        var scope = new[] { "default" };
+        Assert.Equal("{}", await new GateAgeMap().JsonAsync(c, scope, "2026-09-28"));
+        Assert.Equal("{}", await new PirDueMap(new ReleaseMgmt.Infrastructure.Reminders.DisplayClock(TimeZoneInfo.Utc), 1).JsonAsync(c, scope));
+    }
 }

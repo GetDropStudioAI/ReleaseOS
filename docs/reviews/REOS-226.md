@@ -104,12 +104,12 @@ Listed with `dotnet test --filter "Category=SqliteOnly"`; each attribute carries
 
 | Project | Before (this session's first run, base `8835a5c`) | After |
 |---|---|---|
-| Infrastructure (1,054 listed) | 960 pass, **33 fail**, 61 skip (REOS-224's note said about 88) | **991 pass, 0 fail, 63 skip** |
+| Infrastructure (1,055 listed) | 960 pass, **33 fail**, 61 skip (REOS-224's note said about 88) | **992 pass, 0 fail, 63 skip** |
 | Api (non-Load, 1,702) | 1,674 pass, 0 fail, 90 skip (round 2, different slicing) | **1,621 pass, 0 fail, 81 skip** (one process, 2 h 5 m) |
 | Domain (736) | no database | 736 pass, 0 fail, 0 skip (same on both providers) |
 | DrDrill (8) | takes no provider (rehearses SQLite file recovery) | 8 pass, 0 fail, 0 skip, same with the variable set |
 
-SQLite, unchanged and green: Infrastructure 1,065, Domain 736; `dotnet build ReleaseMgmt.sln -c Release --no-incremental` 0 warnings. (Listing counts differ by provider only because a skipped theory is listed as one test.)
+SQLite, unchanged and green: Infrastructure 1,066, Domain 736; `dotnet build ReleaseMgmt.sln -c Release --no-incremental` 0 warnings. (Listing counts differ by provider only because a skipped theory is listed as one test.)
 
 ## The 33 Infrastructure failures and what fixed them
 
@@ -122,6 +122,10 @@ SQLite, unchanged and green: Infrastructure 1,065, Domain 736; `dotnet build Rel
 | `(? IS NULL OR Kind=?)`: Postgres cannot type a bare parameter | 13 (`SyncPollerTests`) | the test spells `CAST(? AS TEXT) IS NULL` (valid on both) |
 | `TenantProvisioningTests` built its own SQLite context and read it with raw unquoted SQL | 8 | the factory is `TestDb.Context(path)`, the scalar helper binds through the provider-aware `Bind` |
 | `WebhookUrlProtectionUpgrade` is the SQLite startup upgrade of a legacy table | 2 | `SqliteOnly`, by design (below) |
+
+## A product defect the first CI run found: the audit sealer on Postgres [V]
+
+`AuditChainTests.Writers_are_not_held_up_and_the_chain_is_whole_when_sealing_runs_beside_them` failed once on the GitHub runner (one row left unsealed) and never locally. Cause: Postgres draws an audit `Id` when the INSERT runs and commits later, so a row with a lower Id can still be in flight when a higher one is committed and sealed. The sealer reads `Id > head`, so it never seals the slow row, and verification reports it as "added behind the chain" for good. SQLite cannot do this (one writer). Fix, Postgres only: after its advisory lock the sealer takes `LOCK TABLE "AuditEvents" IN SHARE ROW EXCLUSIVE MODE NOWAIT`; if a writer is mid-transaction it looks again up to 4 more times 25 ms apart and otherwise skips the pass (the timer and the commit signal come back). Cost: a new audit INSERT waits for the sealer's one short batch. A new deterministic test (`A_row_still_in_flight_holds_back_the_rows_after_it_and_the_chain_stays_whole`) holds a slow transaction open and fails without the fix. An xid-snapshot version of the fix was tried and dropped: the snapshot's xmin is cluster-wide, so a transaction in any other database held sealing back.
 
 ## Every remaining skip on Postgres, with its reason [V]
 
@@ -149,5 +153,5 @@ SQLite, unchanged and green: Infrastructure 1,065, Domain 736; `dotnet build Rel
 
 - Analytics on Postgres (the 78 Api and 10 Infrastructure cases above).
 - The new CI workflow (`.github/workflows/dotnet-postgres.yml`) is written and passes `tests/tools/test_workflows.py` but has **not run on GitHub**; its first run may show runner-specific problems (Postgres start-up, timing). It is non-gating.
-- Flake hunt on Postgres (each suite ran once per provider in this round).
+- Flake hunt on Postgres beyond the audit sealer (each suite ran once per provider; the Api counts above were measured **before** the sealer change and are being re-run).
 

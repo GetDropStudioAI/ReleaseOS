@@ -3175,3 +3175,8 @@ Built to, say if wrong: same decision as Q-226b (tests keep SQLite's spelling), 
 Built to, say if wrong: `WebhookUrlProtectionUpgrade` rebuilds a legacy SQLite table through a SQLite connection string; a Postgres database is created from the current schema and cannot hold plaintext addresses, so there is nothing to port. Listed as by design in docs/reviews/REOS-226.md.
 <!-- <<< REOS-226c <<< -->
 
+
+<!-- >>> REOS-226d >>> -->
+### Q-226i: the audit sealer on Postgres waits for in-flight audit writers
+Built to, say if wrong: on Postgres `AuditChainService` locks `AuditEvents` (SHARE ROW EXCLUSIVE, NOWAIT, 5 tries 25 ms apart) so it never seals past an uncommitted lower Id; new audit INSERTs wait for one seal batch. The alternative (an outbox or a per-row "committed" marker) would be a schema change.
+<!-- <<< REOS-226d <<< -->

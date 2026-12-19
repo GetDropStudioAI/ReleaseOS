@@ -218,11 +218,68 @@ def quote_aliases(text):
     return "".join(out)
 
 
+TEXT_KEYS = {"quarter", "workspace", "team", "release_type", "version", "segment", "track", "reason", "title", "value", "due_on", "gate_id",
+             "GateName", "Name", "Title", "StepCode", "SourceSystem", "Id", "DueOn", "StartsAt", "ActualEndAt", "RequestedAt", "SequenceOrder_text"}
+
+
+def binary_order(text):
+    """SQLite sorts text by bytes; Postgres by the database's collation (en_US ignores punctuation, so '(no team)' sorts after 'Channels').
+    Every ORDER BY item that is a text column, or lower(...) of one, gets COLLATE "C": the figures then come in the same order on any Postgres."""
+    tokens = g.tokenize(text)
+    out, i = [], 0
+    while i < len(tokens):
+        t = tokens[i]
+        if t[0] == "word" and t[1].upper() == "ORDER":
+            j = g.next_sig(tokens, i)
+            if j < len(tokens) and tokens[j][0] == "word" and tokens[j][1].upper() == "BY":
+                k, depth = j + 1, 0
+                while k < len(tokens):
+                    tk = tokens[k]
+                    if tk == P("("):
+                        depth += 1
+                    elif tk == P(")"):
+                        if depth == 0:
+                            break
+                        depth -= 1
+                    elif depth == 0 and (tk == P(";") or (tk[0] == "word" and tk[1].upper() in ("LIMIT", "UNION"))):
+                        break
+                    k += 1
+                items = g.split_top(tokens[j + 1:k])
+                out.extend(tokens[i:j + 1])
+                for n, item in enumerate(items):
+                    if n:
+                        out.append(P(","))
+                    sig = [x for x in item if g.is_sig(x)]
+                    tail = []
+                    while sig and sig[-1][0] == "word" and sig[-1][1].upper() in ("ASC", "DESC"):
+                        tail.insert(0, sig.pop())
+                    body = "".join(x[1] for x in sig)
+                    last = re.split(r"[.]", re.sub(r'"', "", re.sub(r"\s+", "", body)))[-1]
+                    simple = re.fullmatch(r'(?:"?\w+"?\.)?"?\w+"?', body) is not None and last in TEXT_KEYS
+                    lowered = body.lower().startswith("lower(")
+                    if simple or lowered:
+                        lead = [x for x in item if not g.is_sig(x)]
+                        out.extend(lead[:1] if lead else [])
+                        out.extend(sig)
+                        out.append(W(' COLLATE "C"'))
+                        for tt in tail:
+                            out.append(W(" " + tt[1]))
+                        if item and item[-1][0] == "ws":
+                            out.append(item[-1])
+                    else:
+                        out.extend(item)
+                i = k
+                continue
+        out.append(t)
+        i += 1
+    return g.untok(out)
+
+
 def translate(sql, idents):
     tokens = rewrite(safe_division(g.tokenize(sql)))
     text = g.untok(tokens)
     text = g.translate_sql(text, idents, where="analytics")
-    return params(quote_aliases(text))
+    return params(binary_order(quote_aliases(text)))
 
 
 def _idents():

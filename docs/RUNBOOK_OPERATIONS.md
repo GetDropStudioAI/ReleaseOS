@@ -489,6 +489,18 @@ On a SaaS stack, set `Residency:Enabled=true`, `Residency:StackRegion` and the r
 - **Upgrading** to 036: `db/upgrades/036_tenant_offboarding.sql` (section 8); no existing table changes.
 
 
+## 21. The Playwright suite on Postgres (REOS-227)
+
+`E2E_DB=postgres` runs the whole `tests/e2e` suite against a host started on Postgres (`Db:Provider=Postgres`); unset is the SQLite default, unchanged.
+
+**Locally.** Needs the `psql` client and a server (PostgreSQL 16 is what CI uses). For a throwaway one: `initdb -D /tmp/pgdata -A trust`, then `pg_ctl -D /tmp/pgdata -o '-p 5432 -k /tmp' start` (as a non-root user). Then, from `tests/e2e`: `E2E_DB=postgres E2E_PG_DSN=postgresql://postgres:postgres@localhost:5432/postgres npx playwright test` (add `--shard=N/3` to split it). `run-app.mjs` drops and recreates the database `reos_e2e` on that admin URL every run and starts the host through `start.py`. Build the web app first (`npm run build` in `src/ReleaseMgmt.Web`) or `csp.spec.ts`, which checks the built app, is skipped.
+
+**CI.** `.github/workflows/e2e-postgres.yml`: Ubuntu, a `postgres:16` service container, chromium, 3 shards, `fail-fast: false`. It runs on pull requests touching `src/`, `db/` or `tests/e2e/`, on pushes to main and nightly at 03:47 UTC. It is **not** a required check yet (see `docs/QUESTIONS.md`, REOS-227); each shard uploads its Playwright report as `playwright-postgres-shard-N`.
+
+**What is skipped, and why.** Only specs that need a SQLite-only feature (analytics from `db/analytics.sql`, tenant export and deletion, the built-in backup), which answer 501 `NotSupportedOnProvider` on Postgres. They are tagged with `sqliteOnly(test, reason)` (`tests/e2e/db-provider.ts`), and `skip-reporter.ts` lists every one with its reason at the end of the run, so a skip is never silent. A spec that merely fails on Postgres is never tagged: it is a defect to fix.
+
+**Reading a failure.** Open the shard's report artifact; the host log is in the `logs` folder of the same artifact. A failure that shows only on Postgres is a provider difference (collation and case, row order of equal keys, a type the provider returns differently): reproduce it with the single spec and `E2E_DB=postgres` before changing anything, then confirm the same spec on SQLite.
+
 ## 20. The container image (REOS-223)
 - **Build** (from the repository root; no push, no registry, no credentials): `python3 tools/build_image.py [--tag releasemgmt:local]` or `docker build -t releasemgmt:local .`. Three stages: `web` (Node 22, `npm run build`, Vite writes `wwwroot`), `publish` (.NET 10 SDK, `dotnet publish`; `db/schema.sql` is embedded by the Infrastructure project), `runtime` (ASP.NET 10, no SDK). `.dockerignore` denies everything and allows back only the sources, `db/schema.sql`, `db/analytics.sql`, `db/upgrades` and the two token files the web build imports.
 - **What is inside:** the app in `/app`, `db/upgrades/` and `db/schema.sql` in `/app/db` (the default of `migrate --expand-only`, so `docker run <image> migrate --expand-only` needs no flag), user `releasemgmt` (uid 10001, never root), port 6080, `HEALTHCHECK` on `/healthz` (curl, 40 s start period).

@@ -503,7 +503,7 @@ public class EmailDeliveryTests
         Assert.Equal(HttpStatusCode.Unauthorized, (await e.F.CreateClient().GetAsync("/api/v1/me/notification-preferences")).StatusCode);
     }
 
-    [SqliteOnlyFact("opens the SQLite database file directly (app.db); needs the provider-neutral SQL helper of REOS-225 step 2")]
+    [Fact]
     public async Task The_log_and_status_show_what_was_sent_and_what_failed_without_a_credential_anywhere()
     {
         using var e = await Start(true, null, ("Notifications:Email:Smtp:UserName", "mailer"));
@@ -531,7 +531,7 @@ public class EmailDeliveryTests
         var file = Assert.Single(Directory.GetFiles(dir, "*.secret"));
         Assert.DoesNotContain(password, await File.ReadAllTextAsync(file));
         SqlitePoolGate.ClearAll();
-        Assert.DoesNotContain(password, Encoding.Latin1.GetString(await File.ReadAllBytesAsync(e.F.DbPath)));   // not one byte of the database file
+        Assert.False(e.F.DatabaseHolds(password), "the credential is in the database");   // not one byte of the database (file on SQLite, every value on Postgres)
         Assert.Equal(1, Audits(e.F, "EmailCredential", "Set"));
         Assert.DoesNotContain("hunter2", Scalar(e.F, "SELECT group_concat(coalesce(BeforeJson,'')||coalesce(AfterJson,''),' ') FROM AuditEvents"));
         Assert.DoesNotContain("hunter2", await (await e.Rte.GetAsync("/api/v1/email/status")).Content.ReadAsStringAsync());

@@ -51,3 +51,45 @@ Reading of the table: **of 257 failures, the product defects found are rows 5 (k
 4. Open: string `Contains/StartsWith` filters translate to case-sensitive `LIKE`/`strpos` on Postgres; not audited here (they pass in the 1,453 that ran, so no test covers a case-difference).
 
 Verification [V]: `dotnet build` 0 warnings; whole-solution `dotnet test` on SQLite green (Api 1,707, Infrastructure 1,000, Domain 736, DrDrill 8, PostgresSpike 1 run + 58 skipped without `REOS_PG_DSN`).
+
+
+---
+
+# Round 2 (2026-12-19, branch `reos-s14-226b`): the Api suite on Postgres, to zero failures
+
+**Evidence marks:** **[V]** ran in this session. Local Postgres 16 (`max_connections=3000`, `fsync=off`), `fs.inotify.max_user_instances=8192`, `REOS_TEST_PROVIDER=Postgres`, the Api project run in 4 slices of classes (+1 small slice of 4 classes the slicer missed). No `db/schema.sql` change, **no shipped-code change**: every failure of this round was test-side or a documented by-design 501.
+
+## Counts per slice [V]
+
+| Slice (classes) | Round-1 reference | First run of this round | Final run |
+|---|---|---|---|
+| 1 `AdvisoryTests` to `CloseoutTests` (476 cases) | not split | 441 pass, 23 fail, 12 skip | **449 pass, 0 fail, 27 skip** |
+| 2 `CommDispatchTests` to `ImportExportTests` (397) | not split | 331 pass, 33 fail, 33 skip | **359 pass, 0 fail, 38 skip** |
+| 3 `InboundWebhookTests` to `ReleaseIdentityTests` (363) | not split | 340 pass, 10 fail, 13 skip | **341 pass, 0 fail, 22 skip** |
+| 4 `ReleaseModelExchangeTests` to `WorkspaceTests` (435) | not split | 431 pass, 3 fail, 1 skip | **432 pass, 0 fail, 3 skip** |
+| 5 `SamlResponseValidatorTests`, `ScimTests`, `TenantOidcSignInTests`, `TenantSamlSignInTests` (93) | not split | n/a | **93 pass, 0 fail, 0 skip** |
+| **Api total** | 1,450 pass, 257 fail (115 more were `SqliteOnly`-skipped) | | **1,674 pass, 0 fail, 90 skip** |
+
+"First run" is the first full slice run after the harness work below and before the iteration on what it exposed (the 115 file-opening tests were already un-skipped then, which is why a few more tests run than in round 1). The 90 skips are the by-design set below, **nothing else**. On SQLite the same build: Api **1,775 pass, 0 fail, 0 skip**; Infrastructure 1,065; Domain 736; `test_schema.py` 1,855 [V].
+
+## What the 257 + 115 were, and what fixed them
+
+| Round-1 cause | Fix |
+|---|---|
+| 1, 2, 7, 9: SQLite-only SQL in test helpers (`INSERT OR IGNORE/REPLACE`, `PRAGMA`, `group_concat`, `json_extract`, `json_array_length`, `ifnull`, `printf`, `strftime`, `char`, `hex(CAST AS BLOB)`, `COLLATE NOCASE`, `DROP TRIGGER`, test `CREATE TRIGGER`) | one translator in `tests/Shared/RawSql.cs`, used by every raw-SQL helper; pure function, proved by `RawSqlTranslatorTests` |
+| 3: tests that opened the SQLite file (115 were skipped, not failing) | `ApiFactory.OpenDb()`, `RawSql.Tables/Columns/ForeignKeyTargets/Rows`, `ApiFactory.DatabaseHolds(...)` ("no byte of the database holds the secret": the file and WAL on SQLite, every value of every table on Postgres) |
+| 4: `CommDispatchTests`/`AuthzScanTests` fake renderer read the SQLite file | the fake takes the host and uses `OpenDb()` |
+| 6: `Assert.Throws<SqliteException>` | `DbAssert.Throws` (any `DbException`, message also carries the SQLite wording of the constraint kind) |
+| 8: `EF.Functions.Like` case | already fixed in round 1 |
+| 5: analytics 501 | not ported (see below); crawls that touch it accept the 501, features built on it are `SqliteOnly` by design |
+| 10: one-offs | trigger names carry a `tNNN_` prefix on Postgres (`DROP TRIGGER` finds them); `Holidays` upsert key is `(WorkspaceId, Day)`; `IFNULL(int,'')` rewritten as `COALESCE(CAST(.. AS TEXT),'')`; `json_extract(..)=1234` as `CAST(.. AS INTEGER)`; row-order-dependent fingerprints sort their rows; the audit-chain CLI leg asserts the REOS-224 refusal on Postgres; the dev-copy-restored-in-production test points both hosts at one Postgres database |
+
+## What stays `SqliteOnly`, by design (81 tests, 90 skipped cases) [V]
+
+Listed with `dotnet test --filter "Category=SqliteOnly"`; each attribute carries its reason. **78 depend on `db/analytics.sql`**, which is not ported (instruction: do not port it): `ExecutiveAnalyticsTests` 9, `ExecutiveCrossCheckTests` 9, `AnalyticsTests` 3 (the SQLite seed fixture); `ExecDigestApiTests` 14, `LeadershipApiTests` 5, `CabMinutesAndMetricsTests` 14, `CabQaTests` 1, `ScheduledReportApiTests` 1, `ReportExportTests` 1, `OverviewTests` 1, `PilotDressRehearsalTests` 1 (they call a metric endpoint or build a digest/page/report from the metrics); the **evidence-pack** cases, which embed the metric snapshot: `PdfExportTests` 9, `ReleaseIdentityTests` 5 (3 evidence pack + 2 workbook), `GitHubApiTests` 3, `ExportQualityTests` 2 (theory cases split into their own fact so the other kinds keep running). **3 are not analytics:** `UpgradePathTests` (applies the SQLite upgrade scripts), `OffboardingApiTests` end to end (the tenant export, Q-224d), `DeliveryOnQueueTests` backup job (the built-in backup copies the SQLite file; Postgres takes none). Tests that touch analytics only in one assertion (role matrix, isolation crawl, secrets crawl, public read surface, MCP tool call, CAB-module-off) are **not** skipped: on Postgres they assert the 501. Porting `analytics.sql` removes the 78; this does not meet the story's "no test skipped" for them until then (Q-226a).
+
+## What is not done
+
+- The **Infrastructure** suite on Postgres (88 failing for test-side SQL per Q-224f) was not worked in this round; the order named the Api suite. `RawSql` is shared, so most of it should now be one run away, but it is **not run or claimed**.
+- Analytics on Postgres (the 78 above).
+- Concurrency-sensitive tests ran once per slice here, not repeatedly: a flake hunt on Postgres has not been done.

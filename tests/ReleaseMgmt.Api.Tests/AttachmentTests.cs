@@ -278,15 +278,15 @@ public class AttachmentTests
         Assert.All(manifest.EnumerateArray(), m => Assert.True(m.GetProperty("isLocked").GetBoolean()));
     }
 
-    [SqliteOnlyFact("opens the SQLite database file directly (app.db); needs the provider-neutral SQL helper of REOS-225 step 2")]
+    [Fact]
     public async Task The_database_trigger_is_the_backstop_locked_rows_cannot_be_updated_or_deleted_even_around_the_service()
     {
         var (f, rte, _, _, _) = await Setup(); using var _f = f;
         var id = (await Json(await Upload(rte, "Gate", "g1", Abc))).GetProperty("id").GetString()!;
         await CertifyG1(rte);
-        var del = Assert.Throws<SqliteException>(() => Sql(f, $"DELETE FROM Attachments WHERE Id='{id}'"));
+        var del = DbAssert.Throws(() => Sql(f, $"DELETE FROM Attachments WHERE Id='{id}'"));
         Assert.Contains("Attachment is locked evidence", del.Message);
-        var upd = Assert.Throws<SqliteException>(() => Sql(f, $"UPDATE Attachments SET FileName='renamed.txt' WHERE Id='{id}'"));
+        var upd = DbAssert.Throws(() => Sql(f, $"UPDATE Attachments SET FileName='renamed.txt' WHERE Id='{id}'"));
         Assert.Contains("Attachment is locked evidence", upd.Message);
         Assert.Equal("evidence.txt", Scalar(f, $"SELECT FileName FROM Attachments WHERE Id='{id}'"));
     }

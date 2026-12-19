@@ -174,7 +174,8 @@ public class SlackApiTests
         Assert.StartsWith("REOSENV1.", File.ReadAllText(files[0]));
         Assert.DoesNotContain("CANARY", File.ReadAllText(files[0]));
         Sql(w.F, "PRAGMA wal_checkpoint(TRUNCATE)");
-        foreach (var path in Directory.GetFiles(Path.GetDirectoryName(w.F.DbPath)!, "app.db*").Concat(Directory.GetFiles(Path.GetDirectoryName(w.F.DbPath)!, "log-*.txt")))
+        Assert.False(w.F.DatabaseHolds("CANARYbottoken", "CANARYsigningsecret"), "a canary is in the database");
+        foreach (var path in Directory.GetFiles(Path.GetDirectoryName(w.F.DbPath)!, "log-*.txt"))
         {
             using var fs = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite);
             using var ms = new MemoryStream(); fs.CopyTo(ms);

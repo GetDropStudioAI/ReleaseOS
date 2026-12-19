@@ -60,7 +60,7 @@ public class PublicApiTests
 
     // ---- REOS-162: tokens ------------------------------------------------------------------------------------------------------------
 
-    [SqliteOnlyFact("opens the SQLite database file directly (app.db); needs the provider-neutral SQL helper of REOS-225 step 2")]
+    [Fact]
     public async Task A_token_is_shown_once_and_nothing_recoverable_is_stored()
     {
         var clock = new FakeTimeProvider(Start);
@@ -78,13 +78,8 @@ public class PublicApiTests
         Assert.Contains("Dashboard", list);
         // the secret is in no byte of the database file or its write-ahead log
         SqlitePoolGate.ClearAll();
-        foreach (var file in new[] { f.DbPath, f.DbPath + "-wal" }.Where(File.Exists))
-        {
-            using var s = new FileStream(file, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
-            using var ms = new MemoryStream(); s.CopyTo(ms);
-            Assert.True(ms.ToArray().AsSpan().IndexOf(Encoding.UTF8.GetBytes(t.Secret)) < 0, $"the token is readable in {Path.GetFileName(file)}");
-            Assert.True(ms.ToArray().AsSpan().IndexOf(Encoding.UTF8.GetBytes(t.Secret[3..])) < 0, $"the token's random part is readable in {Path.GetFileName(file)}");
-        }
+        Assert.False(f.DatabaseHolds(t.Secret), "the token is readable in the database");
+        Assert.False(f.DatabaseHolds(t.Secret[3..]), "the token's random part is readable in the database");
         Assert.Equal(1, Count(f, "SELECT COUNT(*) FROM AuditEvents WHERE EntityType='ApiToken' AND Action='Create'"));
     }
 
@@ -662,9 +657,13 @@ public class PublicApiTests
         Assert.Equal((await rte.GetStringAsync("/api/v1/trains/t1/readiness")), await c.GetStringAsync(Pub + "/releases/t1/readiness"));
         Assert.Equal((await rte.GetStringAsync("/api/v1/gates/g1")), await c.GetStringAsync(Pub + "/gates/g1"));
         Assert.Equal(HttpStatusCode.OK, (await c.GetAsync(Pub + "/calendar?from=2026-10-01&to=2026-10-31")).StatusCode);
-        var metrics = await Json(await c.GetAsync(Pub + "/analytics"));
-        Assert.True(metrics.GetArrayLength() >= 24);
-        Assert.Equal(HttpStatusCode.OK, (await c.GetAsync(Pub + "/analytics/M1?from=2026-01-01&to=2026-12-31")).StatusCode);
+        if (!TestProvider.IsPostgres)   // analytics by design: db/analytics.sql is SQLite SQL (REOS-198 step 3); on Postgres the public surface says so
+        {
+            var metrics = await Json(await c.GetAsync(Pub + "/analytics"));
+            Assert.True(metrics.GetArrayLength() >= 24);
+            Assert.Equal(HttpStatusCode.OK, (await c.GetAsync(Pub + "/analytics/M1?from=2026-01-01&to=2026-12-31")).StatusCode);
+        }
+        else Assert.Equal(HttpStatusCode.NotImplemented, (await c.GetAsync(Pub + "/analytics/M1?from=2026-01-01&to=2026-12-31")).StatusCode);
         Assert.Equal(HttpStatusCode.OK, (await c.GetAsync(Pub + "/approval-requests")).StatusCode);
         Assert.Equal(HttpStatusCode.OK, (await c.GetAsync(Pub + "/releases/t1/approval-requests")).StatusCode);
         Assert.Equal(HttpStatusCode.OK, (await c.GetAsync(Pub + "/releases/t1/deployments")).StatusCode);

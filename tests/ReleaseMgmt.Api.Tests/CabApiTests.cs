@@ -161,7 +161,7 @@ public class CabApiTests
 
     // ---- REOS-177 through the API ------------------------------------------------------------------------------------------------------
 
-    [SqliteOnlyFact("opens the SQLite database file directly (app.db); needs the provider-neutral SQL helper of REOS-225 step 2")]
+    [Fact]
     public async Task Self_approval_is_refused_through_the_API_and_by_the_database_and_the_refused_attempt_is_audited()
     {
         using var w = await Enabled();
@@ -174,9 +174,9 @@ public class CabApiTests
         Assert.Equal(2, Count(w.F, $"SELECT COUNT(*) FROM AuditEvents WHERE EntityType='ChangeRequest' AND EntityId='{Id(ch)}' AND Action='DecisionRefused' AND ActorUserId='{w.RteId}'"));
         Assert.Contains("ChangeSelfApproval", Scalar(w.F, "SELECT AfterJson FROM AuditEvents WHERE Action='DecisionRefused' LIMIT 1"));
         // and the database says no to the same write when no service is in the way
-        var e1 = Assert.Throws<SqliteException>(() => Sql(w.F, $"INSERT INTO CabDecisions(Id,ChangeRequestId,Decision,DecidedByUserId,DecidedAt) VALUES('x','{Id(ch)}','Approved','{w.RteId}','2026-11-26T00:00:00Z')"));
+        var e1 = DbAssert.Throws(() => Sql(w.F, $"INSERT INTO CabDecisions(Id,ChangeRequestId,Decision,DecidedByUserId,DecidedAt) VALUES('x','{Id(ch)}','Approved','{w.RteId}','2026-11-26T00:00:00Z')"));
         Assert.Contains(CabRuleText.SelfApproval, e1.Message);
-        var e2 = Assert.Throws<SqliteException>(() => Sql(w.F, $"UPDATE ChangeRequests SET Status='Approved', DecidedByUserId='{w.RteId}', DecidedAt='2026-11-26T00:00:00Z', LastChangedByUserId='{w.RteId}' WHERE Id='{Id(ch)}'"));
+        var e2 = DbAssert.Throws(() => Sql(w.F, $"UPDATE ChangeRequests SET Status='Approved', DecidedByUserId='{w.RteId}', DecidedAt='2026-11-26T00:00:00Z', LastChangedByUserId='{w.RteId}' WHERE Id='{Id(ch)}'"));
         Assert.Contains(CabRuleText.SelfApproval, e2.Message);
         Assert.Equal("Submitted", Scalar(w.F, $"SELECT Status FROM ChangeRequests WHERE Id='{Id(ch)}'"));
         // a second person can, and a Viewer cannot even try

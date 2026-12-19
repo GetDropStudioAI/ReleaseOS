@@ -155,7 +155,7 @@ public class McpQueryApiTests
         Assert.Equal("Planning", Scalar(f, "SELECT CurrentStatus FROM ReleaseTrains WHERE Id='t1'"));
     }
 
-    [SqliteOnlyFact("opens the SQLite database file directly (app.db); needs the provider-neutral SQL helper of REOS-225 step 2")]
+    [Fact]
     public async Task Calling_every_tool_reads_data_and_changes_nothing_but_the_audit_trail()
     {
         using var f = Factory();
@@ -175,6 +175,11 @@ public class McpQueryApiTests
             ("list_analytics_metrics", new { }, "Metric", "M1"),
             ("get_analytics_metric", new { metric = "M1" }, "Metric", "M1"),
         };
+        if (TestProvider.IsPostgres)   // analytics by design: db/analytics.sql is SQLite SQL (REOS-198 step 3); the tool must report an error, not a made-up number
+        {
+            Assert.True((await Call(rig.Token, "get_analytics_metric", new { metric = "M1" })).GetProperty("result").GetProperty("isError").GetBoolean());
+            calls = calls.Where(c => c.Tool != "get_analytics_metric").ToArray();
+        }
         foreach (var (tool, args, type, id) in calls)
         {
             var r = (await Call(rig.Token, tool, args)).GetProperty("result");
@@ -187,8 +192,9 @@ public class McpQueryApiTests
         Assert.Equal("Planning", Scalar(f, "SELECT CurrentStatus FROM ReleaseTrains WHERE Id='t1'"));
 
         // Every request was audited: the actor is the person the token acts as, the entity is the token.
-        Assert.Equal(calls.Length, Count(f, "SELECT COUNT(*) FROM AuditEvents WHERE EntityType='McpCall' AND Action='tools/call'"));
-        Assert.Equal(calls.Length, Count(f, $"SELECT COUNT(*) FROM AuditEvents WHERE EntityType='McpCall' AND EntityId='{rig.TokenId}' AND ActorUserId='{rig.RteId}'"));
+        var refused = TestProvider.IsPostgres ? 1 : 0;   // the analytics call above
+        Assert.Equal(calls.Length + refused, Count(f, "SELECT COUNT(*) FROM AuditEvents WHERE EntityType='McpCall' AND Action='tools/call'"));
+        Assert.Equal(calls.Length + refused, Count(f, $"SELECT COUNT(*) FROM AuditEvents WHERE EntityType='McpCall' AND EntityId='{rig.TokenId}' AND ActorUserId='{rig.RteId}'"));
         var tools = Scalar(f, "SELECT group_concat(json_extract(AfterJson,'$.tool')) FROM AuditEvents WHERE EntityType='McpCall'");
         foreach (var (tool, _, _, _) in calls) Assert.Contains(tool, tools);
         Assert.Equal(0, Count(f, "SELECT COUNT(*) FROM AuditEvents WHERE EntityType='McpCall' AND AfterJson LIKE '%rt_%'"));   // no token material in the trail
@@ -197,24 +203,13 @@ public class McpQueryApiTests
     /// <summary>A fingerprint of every table the tools must not touch: row counts and the sum of Version columns. The audit trail, its chain and the token's use stamp are the allowed changes.</summary>
     private static string Snapshot(ApiFactory f)
     {
-        using var c = new SqliteConnection($"Data Source={f.DbPath};Pooling=False");
-        c.Open();
-        var tables = new List<(string Name, bool Version)>();
-        using (var cmd = c.CreateCommand())
-        {
-            cmd.CommandText = "SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%' AND name NOT LIKE '\\_\\_%' ESCAPE '\\' ORDER BY name";
-            using var rd = cmd.ExecuteReader();
-            while (rd.Read()) tables.Add((rd.GetString(0), false));
-        }
+        using var c = f.OpenDb();
+        var tables = RawSql.Tables(c).Where(t => !t.StartsWith("__", StringComparison.Ordinal)).ToList();
         var sb = new StringBuilder();
-        foreach (var (name, _) in tables.Where(t => t.Name is not ("AuditEvents" or "AuditChainHeads" or "ApiTokens" or "sqlite_sequence")))
+        foreach (var name in tables.Where(t => t is not ("AuditEvents" or "AuditChainHeads" or "ApiTokens" or "sqlite_sequence")))
         {
-            using var cmd = c.CreateCommand();
-            cmd.CommandText = $"SELECT COUNT(*) FROM \"{name}\"";
-            sb.Append(name).Append('=').Append(cmd.ExecuteScalar()).Append(';');
-            using var cols = c.CreateCommand();
-            cols.CommandText = $"SELECT COUNT(*) FROM pragma_table_info('{name}') WHERE name='Version'";
-            if ((long)cols.ExecuteScalar()! > 0) { cmd.CommandText = $"SELECT IFNULL(SUM(Version),0) FROM \"{name}\""; sb.Append(cmd.ExecuteScalar()).Append(';'); }
+            sb.Append(name).Append('=').Append(RawSql.Scalar(c, $"SELECT COUNT(*) FROM \"{name}\"")).Append(';');
+            if (RawSql.Columns(c, name).Contains("Version")) sb.Append(RawSql.Scalar(c, $"SELECT COALESCE(SUM(Version),0) FROM \"{name}\"")).Append(';');
         }
         return sb.ToString();
     }

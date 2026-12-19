@@ -125,23 +125,19 @@ public class ImportExportTests
 
     private static string Fingerprint(ApiFactory f, params string[] except)
     {
-        using var c = new SqliteConnection($"Data Source={f.DbPath};Pooling=False");
-        c.Open();
-        var tables = new List<string>();
-        using (var cmd = c.CreateCommand())
-        {
-            cmd.CommandText = "SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%' ORDER BY name";
-            using var rd = cmd.ExecuteReader();
-            while (rd.Read()) tables.Add(rd.GetString(0));
-        }
+        using var c = f.OpenDb();
+        var tables = RawSql.Tables(c);
         var sb = new StringBuilder();
         foreach (var t in tables.Where(t => !except.Contains(t)))
         {
             sb.Append('#').Append(t).Append('\n');
             using var cmd = c.CreateCommand();
-            cmd.CommandText = $"SELECT * FROM \"{t}\" ORDER BY rowid";
+            cmd.CommandText = $"SELECT * FROM \"{t}\"";
             using var rd = cmd.ExecuteReader();
-            while (rd.Read()) { for (var i = 0; i < rd.FieldCount; i++) sb.Append(rd.IsDBNull(i) ? "\0" : Convert.ToString(rd.GetValue(i))).Append('|'); sb.Append('\n'); }
+            var lines = new List<string>();   // sorted: neither provider promises a row order without ORDER BY
+            while (rd.Read()) { var l = new StringBuilder(); for (var i = 0; i < rd.FieldCount; i++) l.Append(rd.IsDBNull(i) ? "\0" : Convert.ToString(rd.GetValue(i))).Append('|'); lines.Add(l.ToString()); }
+            lines.Sort(StringComparer.Ordinal);
+            foreach (var l in lines) sb.Append(l).Append('\n');
         }
         return Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(sb.ToString())));
     }
@@ -149,7 +145,7 @@ public class ImportExportTests
     private static int Counts(JsonElement preview, string what) => preview.GetProperty("counts").GetProperty(what).GetInt32();
 
     // ---- THE acceptance: one bad row commits nothing and reports row + column -------------------------------------------------------------
-    [SqliteOnlyFact("opens the SQLite database file directly (app.db); needs the provider-neutral SQL helper of REOS-225 step 2")]
+    [Fact]
     public async Task An_import_with_one_bad_row_in_a_large_file_commits_nothing_and_reports_exactly_that_row_and_column()
     {
         var w = await Build(); using var _ = w.F;
@@ -177,7 +173,7 @@ public class ImportExportTests
         Assert.Equal(1, job.GetProperty("errorCount").GetInt32());
         Assert.Equal(1234, job.GetProperty("errors")[0].GetProperty("row").GetInt32());
         Assert.Equal("Day", job.GetProperty("errors")[0].GetProperty("column").GetString());
-        Assert.Equal("1", Scalar(w.F, "SELECT COUNT(*) FROM ImportJobs WHERE ErrorCount=1 AND Status='Previewed' AND json_extract(ErrorsJson,'$[0].row')=1234 AND json_extract(ErrorsJson,'$[0].column')='Day'"));
+        Assert.Equal("1", Scalar(w.F, "SELECT COUNT(*) FROM ImportJobs WHERE ErrorCount=1 AND Status='Previewed' AND CAST(json_extract(ErrorsJson,'$[0].row') AS INTEGER)=1234 AND json_extract(ErrorsJson,'$[0].column')='Day'"));
     }
 
     [Fact]
@@ -194,7 +190,7 @@ public class ImportExportTests
         Assert.Equal("2000", Scalar(w.F, "SELECT COUNT(*) FROM AuditEvents WHERE EntityType='Holiday' AND Action='ImportInsert'"));
     }
 
-    [SqliteOnlyFact("opens the SQLite database file directly (app.db); needs the provider-neutral SQL helper of REOS-225 step 2")]
+    [Fact]
     public async Task One_bad_cell_in_a_multi_column_kind_names_the_column_and_blocks_the_good_rows_too()
     {
         var w = await Build(); using var _ = w.F;
@@ -210,13 +206,13 @@ public class ImportExportTests
         Assert.Equal(["new", "error", "new"], rows);
     }
 
-    [SqliteOnlyFact("opens the SQLite database file directly (app.db); needs the provider-neutral SQL helper of REOS-225 step 2")]
+    [Fact]
     public async Task The_trigger_is_the_backstop_a_job_with_errors_cannot_be_marked_committed_even_by_hand()
     {
         var w = await Build(); using var _ = w.F;
         var p = await Json(await Preview(w.Rte, "Holidays", Csv(["Day", "Name"], ["nope", "x"])));
         var id = p.GetProperty("jobId").GetString()!;
-        var ex = Assert.Throws<SqliteException>(() => Sql(w.F, $"UPDATE ImportJobs SET Status='Committed', CommittedAt='2026-10-01T00:00:00Z' WHERE Id='{id}'"));
+        var ex = DbAssert.Throws(() => Sql(w.F, $"UPDATE ImportJobs SET Status='Committed', CommittedAt='2026-10-01T00:00:00Z' WHERE Id='{id}'"));
         Assert.Contains("Import has row errors", ex.Message);
     }
 
@@ -338,7 +334,7 @@ public class ImportExportTests
     }
 
     // ---- Append / Upsert, audit, versions ---------------------------------------------------------------------------------------------
-    [SqliteOnlyFact("opens the SQLite database file directly (app.db); needs the provider-neutral SQL helper of REOS-225 step 2")]
+    [Fact]
     public async Task Append_refuses_an_existing_key_at_its_row_and_column_and_commits_nothing()
     {
         var w = await Build(); using var _ = w.F;
@@ -384,7 +380,7 @@ public class ImportExportTests
         Assert.Equal(w.RteId, Scalar(w.F, "SELECT ActorUserId FROM AuditEvents WHERE EntityType='Holiday' AND Action='ImportUpdate'"));
         Assert.Equal("1", Scalar(w.F, "SELECT COUNT(*) FROM AuditEvents WHERE EntityType='Holiday' AND Action='ImportInsert' AND EntityId='2026-12-24'"));
         Assert.Equal("0", Scalar(w.F, "SELECT COUNT(*) FROM AuditEvents WHERE EntityType='Holiday' AND EntityId='2026-12-25'"));          // unchanged: no audit row
-        Assert.Equal("1", Scalar(w.F, "SELECT COUNT(*) FROM AuditEvents WHERE EntityType='ImportJob' AND Action='Commit' AND json_extract(AfterJson,'$.inserted')=1 AND json_extract(AfterJson,'$.updated')=1 AND json_extract(AfterJson,'$.unchanged')=1"));
+        Assert.Equal("1", Scalar(w.F, "SELECT COUNT(*) FROM AuditEvents WHERE EntityType='ImportJob' AND Action='Commit' AND CAST(json_extract(AfterJson,'$.inserted') AS INTEGER)=1 AND CAST(json_extract(AfterJson,'$.updated') AS INTEGER)=1 AND CAST(json_extract(AfterJson,'$.unchanged') AS INTEGER)=1"));
         Assert.Equal("Committed", Scalar(w.F, "SELECT Status FROM ImportJobs"));
         Assert.Equal("1", Scalar(w.F, "SELECT COUNT(*) FROM ImportJobs WHERE CommittedAt IS NOT NULL AND Version=2"));
 
@@ -806,7 +802,7 @@ public class ImportExportTests
     }
 
     // ---- THE round trip: every grid that has an import kind re-imports unchanged, from CSV and from XLSX ------------------------------------
-    [SqliteOnlyTheory("opens the SQLite database file directly (app.db); needs the provider-neutral SQL helper of REOS-225 step 2")]
+    [Theory]
     [InlineData("users", "Users")]
     [InlineData("teams", "Teams")]
     [InlineData("holidays", "Holidays")]

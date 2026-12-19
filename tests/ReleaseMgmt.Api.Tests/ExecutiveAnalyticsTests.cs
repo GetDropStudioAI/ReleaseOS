@@ -125,7 +125,7 @@ public class ExecutiveAnalyticsTests(AnalyticsFixture fx) : IClassFixture<Analyt
         }
     }
 
-    [SqliteOnlyFact("opens the SQLite database file directly (app.db); needs the provider-neutral SQL helper of REOS-225 step 2")]
+    [SqliteOnlyFact("analytics by design: reads the SQLite seed fixture through db/analytics.sql, which is SQLite SQL and is not ported to Postgres (REOS-198 step 3)")]
     public async Task A_person_in_all_three_workspaces_reads_the_portfolio_and_each_grouping()
     {
         var c = await Member("vp-all@x.com", "default", "ws-cards", "ws-pay");
@@ -133,7 +133,7 @@ public class ExecutiveAnalyticsTests(AnalyticsFixture fx) : IClassFixture<Analyt
         await AssertCase(c, "workspaces=all&groupBy=quarter,workspace", "workspace and quarter");   // the order asked for does not matter
     }
 
-    [SqliteOnlyFact("opens the SQLite database file directly (app.db); needs the provider-neutral SQL helper of REOS-225 step 2")]
+    [SqliteOnlyFact("analytics by design: reads the SQLite seed fixture through db/analytics.sql, which is SQLite SQL and is not ported to Postgres (REOS-198 step 3)")]
     public async Task The_fiscal_year_start_is_a_setting_and_names_the_quarters()
     {
         using var fiscal = fx.Web.WithWebHostBuilder(b => b.UseSetting(AnalyticsOptions.FiscalYearKey, "10"));
@@ -189,7 +189,7 @@ public class ExecutiveAnalyticsTests(AnalyticsFixture fx) : IClassFixture<Analyt
         Assert.Equal(12, AnalyticsOptions.From(new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?> { [AnalyticsOptions.FiscalYearKey] = " 12 " }).Build()).FiscalYearStartMonth);
     }
 
-    [SqliteOnlyFact("opens the SQLite database file directly (app.db); needs the provider-neutral SQL helper of REOS-225 step 2")]
+    [SqliteOnlyFact("analytics by design: reads the SQLite seed fixture through db/analytics.sql, which is SQLite SQL and is not ported to Postgres (REOS-198 step 3)")]
     public async Task A_person_in_two_of_three_workspaces_gets_exactly_the_two_workspace_figures_and_a_404_for_the_third()
     {
         var c = await Member("director-two@x.com", "default", "ws-cards");
@@ -217,7 +217,7 @@ public class ExecutiveAnalyticsTests(AnalyticsFixture fx) : IClassFixture<Analyt
         Assert.Equal(all - pay, two);
     }
 
-    [SqliteOnlyFact("opens the SQLite database file directly (app.db); needs the provider-neutral SQL helper of REOS-225 step 2")]
+    [SqliteOnlyFact("analytics by design: reads the SQLite seed fixture through db/analytics.sql, which is SQLite SQL and is not ported to Postgres (REOS-198 step 3)")]
     public async Task A_person_in_one_workspace_sees_only_it_and_cannot_name_another()
     {
         var c = await Member("director-pay@x.com", "ws-pay");
@@ -226,7 +226,7 @@ public class ExecutiveAnalyticsTests(AnalyticsFixture fx) : IClassFixture<Analyt
         Assert.Equal(HttpStatusCode.NotFound, (await c.GetAsync($"/api/v1/analytics/M17?{Window}&workspaces=cards")).StatusCode);
     }
 
-    [SqliteOnlyFact("opens the SQLite database file directly (app.db); needs the provider-neutral SQL helper of REOS-225 step 2")]
+    [SqliteOnlyFact("analytics by design: reads the SQLite seed fixture through db/analytics.sql, which is SQLite SQL and is not ported to Postgres (REOS-198 step 3)")]
     public async Task Without_workspaces_only_the_current_workspace_is_read_as_before()
     {
         var c = await Member("viewer-current@x.com", "default", "ws-cards", "ws-pay");
@@ -236,7 +236,7 @@ public class ExecutiveAnalyticsTests(AnalyticsFixture fx) : IClassFixture<Analyt
         Same(["Default"], body.GetProperty("workspaces").EnumerateArray().Select(w => w.GetProperty("name").GetString()).ToArray());
     }
 
-    [SqliteOnlyTheory("opens the SQLite database file directly (app.db); needs the provider-neutral SQL helper of REOS-225 step 2")]
+    [SqliteOnlyTheory("analytics by design: reads the SQLite seed fixture through db/analytics.sql, which is SQLite SQL and is not ported to Postgres (REOS-198 step 3)")]
     [InlineData("groupBy=bogus")]
     [InlineData("groupBy=workspace;DROP")]
     [InlineData("workspaces=")]
@@ -249,7 +249,7 @@ public class ExecutiveAnalyticsTests(AnalyticsFixture fx) : IClassFixture<Analyt
         Assert.Equal("InvalidFilter", JsonDocument.Parse(await res.Content.ReadAsStringAsync()).RootElement.GetProperty("guard").GetString());
     }
 
-    [SqliteOnlyFact("opens the SQLite database file directly (app.db); needs the provider-neutral SQL helper of REOS-225 step 2")]
+    [SqliteOnlyFact("analytics by design: reads the SQLite seed fixture through db/analytics.sql, which is SQLite SQL and is not ported to Postgres (REOS-198 step 3)")]
     public async Task Grouping_applies_to_the_executive_metrics_only()
     {
         var c = await Member("viewer-m1@x.com", "default");
@@ -263,7 +263,7 @@ public class ExecutiveAnalyticsTests(AnalyticsFixture fx) : IClassFixture<Analyt
         Assert.True(both.GetProperty("rows")[0].GetProperty("completed").GetInt64() > one.GetProperty("rows")[0].GetProperty("completed").GetInt64());
     }
 
-    [SqliteOnlyFact("opens the SQLite database file directly (app.db); needs the provider-neutral SQL helper of REOS-225 step 2")]
+    [SqliteOnlyFact("analytics by design: reads the SQLite seed fixture through db/analytics.sql, which is SQLite SQL and is not ported to Postgres (REOS-198 step 3)")]
     public async Task The_scope_endpoint_lists_only_the_persons_own_workspaces_and_how_quarters_count()
     {
         var c = await Member("viewer-scope@x.com", "default", "ws-cards");
@@ -274,7 +274,7 @@ public class ExecutiveAnalyticsTests(AnalyticsFixture fx) : IClassFixture<Analyt
         Same(["workspace", "team", "type", "version", "segment", "quarter"], body.GetProperty("dimensions").EnumerateArray().Select(d => d.GetString()).ToArray());
     }
 
-    [SqliteOnlyFact("opens the SQLite database file directly (app.db); needs the provider-neutral SQL helper of REOS-225 step 2")]
+    [SqliteOnlyFact("analytics by design: reads the SQLite seed fixture through db/analytics.sql, which is SQLite SQL and is not ported to Postgres (REOS-198 step 3)")]
     public async Task The_catalog_marks_the_executive_and_the_as_of_metrics()
     {
         var c = await Member("viewer-index@x.com", "default");

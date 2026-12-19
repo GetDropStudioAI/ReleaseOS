@@ -88,7 +88,7 @@ public class OverviewTests
     private static string[] Kinds(JsonElement o, string? category = null) =>
         [.. o.GetProperty("attention").EnumerateArray().Where(a => category is null || a.GetProperty("category").GetString() == category).Select(a => a.GetProperty("kind").GetString()!)];
 
-    [Fact]
+    [SqliteOnlyFact("analytics by design: depends on db/analytics.sql (metrics, snapshots, evidence pack), SQLite SQL not ported to Postgres (REOS-198 step 3)")]
     public async Task The_cards_match_the_lists_they_count()
     {
         using var w = await Setup();

@@ -146,15 +146,15 @@ public class TenantIsolationTests
         Assert.Equal("1", Scalar(f, $"SELECT COUNT(*) FROM Workspaces WHERE TenantId = '{Acme}'"));
     }
 
-    [SqliteOnlyFact("opens the SQLite database file directly (app.db); needs the provider-neutral SQL helper of REOS-225 step 2")]
+    [Fact]
     public async Task The_database_refuses_a_person_of_one_tenant_in_a_workspace_of_another()
     {
         await using var f = new ApiFactory();
         _ = await As(f, "RTE", "rte@default.example");
         _ = await InAcme(f, "RTE", "rte@acme.example");
-        var e = Assert.Throws<SqliteException>(() => Sql(f, $"INSERT INTO WorkspaceMembers(WorkspaceId,UserId,Role,AddedAt,TenantId) VALUES('{WsAcme}','{UserId(f, "rte@default.example")}','RTE','{T}','{Acme}')"));
+        var e = DbAssert.Throws(() => Sql(f, $"INSERT INTO WorkspaceMembers(WorkspaceId,UserId,Role,AddedAt,TenantId) VALUES('{WsAcme}','{UserId(f, "rte@default.example")}','RTE','{T}','{Acme}')"));
         Assert.Contains("own tenant", e.Message);
-        var e2 = Assert.Throws<SqliteException>(() => Sql(f, $"INSERT INTO Teams(Id,Handle,Name,WorkspaceId) VALUES('tx','x','x','{WsAcme}')"));   // no tenant given: the default is refused for Acme's workspace
+        var e2 = DbAssert.Throws(() => Sql(f, $"INSERT INTO Teams(Id,Handle,Name,WorkspaceId) VALUES('tx','x','x','{WsAcme}')"));   // no tenant given: the default is refused for Acme's workspace
         Assert.Contains("must belong to the tenant of its workspace", e2.Message);
     }
 }

@@ -63,7 +63,7 @@ public class PilotDressRehearsalTests
         return string.Join("\n", d.GetPages().Select(p => p.Text));
     }
 
-    [Fact]
+    [SqliteOnlyFact("analytics by design: depends on db/analytics.sql (metrics, snapshots, evidence pack), SQLite SQL not ported to Postgres (REOS-198 step 3)")]
     public async Task A_high_risk_release_runs_from_the_standard_template_to_a_verified_evidence_pack_through_the_API_alone()
     {
         using var root = new ApiFactory(requireIfMatch: true);

@@ -42,7 +42,7 @@ public class UpgradePathTests
         [.. Rows(path, "SELECT type || ' ' || name || ' ' || tbl_name || ' ' || COALESCE(sql,'') FROM sqlite_master WHERE name NOT LIKE 'sqlite_%' AND name <> '__EFMigrationsHistory' ORDER BY type, name")
             .Select(s => Regex.Replace(Regex.Replace(Regex.Replace(Regex.Replace(s, "--[^\n]*", ""), @"\s+", " "), "CREATE TABLE \"([A-Za-z_]+)\"", "CREATE TABLE $1").Trim(), @" ?([(),]) ?", "$1"))];
 
-    [SqliteOnlyFact("opens the SQLite database file directly (app.db); needs the provider-neutral SQL helper of REOS-225 step 2")]
+    [SqliteOnlyFact("by design: applies the SQLite upgrade scripts (db/upgrades) to a SQLite file; Postgres has no upgrade scripts, its schema is generated and applied at start (REOS-224)")]
     public async Task A_first_release_database_upgraded_by_the_scripts_and_started_once_equals_a_fresh_database()
     {
         using var f = new ApiFactory();

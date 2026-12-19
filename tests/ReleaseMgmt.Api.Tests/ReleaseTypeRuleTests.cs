@@ -88,16 +88,16 @@ public class ReleaseTypeRuleTests
         Assert.Contains(prod!, Scalar(f, $"SELECT AfterJson FROM AuditEvents WHERE EntityId='{id}' AND EntityType='ReleaseTrain' AND Action='Create'"));   // the same transaction wrote the audit row, with the type
     }
 
-    [SqliteOnlyFact("opens the SQLite database file directly (app.db); needs the provider-neutral SQL helper of REOS-225 step 2")]
+    [Fact]
     public async Task The_trigger_is_the_backstop_a_row_inserted_by_SQL_without_a_type_is_refused_in_a_workspace_with_types()
     {
         using var f = new ApiFactory(settings: Seeded);
         await As(f, Roles.RTE, "rte@x.com");
-        var ex = Assert.ThrowsAny<SqliteException>(() => Sql(f, "INSERT INTO ReleaseTrains(Id,Title,TargetReleaseDate,CreatedAt,UpdatedAt) VALUES('x1','x','2026-12-01','2026-10-01T00:00:00Z','2026-10-01T00:00:00Z')"));
+        var ex = DbAssert.Throws(() => Sql(f, "INSERT INTO ReleaseTrains(Id,Title,TargetReleaseDate,CreatedAt,UpdatedAt) VALUES('x1','x','2026-12-01','2026-10-01T00:00:00Z','2026-10-01T00:00:00Z')"));
         Assert.Contains("A release needs a release type", ex.Message);
         var prod = Scalar(f, "SELECT Id FROM ReleaseTypes WHERE Name='Production'");
         Sql(f, $"INSERT INTO ReleaseTrains(Id,Title,TargetReleaseDate,CreatedAt,UpdatedAt,ReleaseTypeId) VALUES('x1','x','2026-12-01','2026-10-01T00:00:00Z','2026-10-01T00:00:00Z','{prod}')");
-        var lose = Assert.ThrowsAny<SqliteException>(() => Sql(f, "UPDATE ReleaseTrains SET ReleaseTypeId=NULL WHERE Id='x1'"));
+        var lose = DbAssert.Throws(() => Sql(f, "UPDATE ReleaseTrains SET ReleaseTypeId=NULL WHERE Id='x1'"));
         Assert.Contains("cannot lose its release type", lose.Message);
     }
 
@@ -175,7 +175,7 @@ public class ReleaseTypeRuleTests
         Assert.NotNull(prod.GetProperty("id").GetString());
     }
 
-    [SqliteOnlyFact("opens the SQLite database file directly (app.db); needs the provider-neutral SQL helper of REOS-225 step 2")]
+    [Fact]
     public async Task The_type_list_is_managed_by_planners_with_If_Match_and_every_write_is_audited()
     {
         using var f = new ApiFactory(settings: Seeded);
@@ -204,7 +204,7 @@ public class ReleaseTypeRuleTests
         var lock1 = await Patch(rte, $"/api/v1/release-types/{prod.GetProperty("id").GetString()}", new { isBeta = true }, prod.GetProperty("version").GetInt32());
         Assert.Equal(HttpStatusCode.UnprocessableEntity, lock1.StatusCode);
         Assert.Contains("cannot become a Beta type", (await Json(lock1)).GetProperty("message").GetString());
-        var trig = Assert.ThrowsAny<SqliteException>(() => Sql(f, $"UPDATE ReleaseTypes SET IsBeta=1 WHERE Id='{prod.GetProperty("id").GetString()}'"));
+        var trig = DbAssert.Throws(() => Sql(f, $"UPDATE ReleaseTypes SET IsBeta=1 WHERE Id='{prod.GetProperty("id").GetString()}'"));
         Assert.Contains("cannot become or stop being a Beta type", trig.Message);
 
         // Archiving the last active type is refused: no new release could be created
@@ -362,7 +362,7 @@ public class AnalyticsTypeFilterTests(AnalyticsFixture fx) : IClassFixture<Analy
         return JsonDocument.Parse(await r.Content.ReadAsStringAsync()).RootElement.GetProperty("rows");
     }
 
-    [SqliteOnlyFact("opens the SQLite database file directly (app.db); needs the provider-neutral SQL helper of REOS-225 step 2")]
+    [Fact]
     public async Task The_two_types_add_up_to_the_whole_for_the_release_level_metrics_and_an_unknown_type_is_empty()
     {
         foreach (var m in new[] { "M1", "M10" })   // aggregate rows: completed trains
@@ -385,7 +385,7 @@ public class AnalyticsTypeFilterTests(AnalyticsFixture fx) : IClassFixture<Analy
         Assert.Equal(months, (await Rows("M15", "tA")).EnumerateArray().Sum(r => r.GetProperty("completed").GetInt64()) + (await Rows("M15", "tB")).EnumerateArray().Sum(r => r.GetProperty("completed").GetInt64()));
     }
 
-    [SqliteOnlyFact("opens the SQLite database file directly (app.db); needs the provider-neutral SQL helper of REOS-225 step 2")]
+    [Fact]
     public async Task The_workbook_names_the_type_it_is_limited_to()
     {
         var c = await Client();

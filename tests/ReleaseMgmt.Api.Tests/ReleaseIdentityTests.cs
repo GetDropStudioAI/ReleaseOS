@@ -33,9 +33,8 @@ public class ReleaseIdentityTests
 
     private static string Scalar(ApiFactory f, string sql)
     {
-        using var c = new SqliteConnection($"Data Source={f.DbPath};Pooling=False");
-        c.Open();
-        using var cmd = c.CreateCommand(); cmd.CommandText = sql;
+        using var c = f.OpenDb();
+        using var cmd = c.CreateCommand(); cmd.CommandText = RawSql.Sql(sql);
         return Convert.ToString(cmd.ExecuteScalar(), System.Globalization.CultureInfo.InvariantCulture) ?? "";
     }
 
@@ -80,16 +79,20 @@ public class ReleaseIdentityTests
         var id = JsonDocument.Parse(await r.Content.ReadAsStringAsync()).RootElement.GetProperty("id").GetString()!;
         await w.Run();
         var file = await ws.Client.GetAsync($"/api/v1/export-jobs/{id}/file");
-        Assert.Equal(HttpStatusCode.OK, file.StatusCode);
+        Assert.True(file.StatusCode == HttpStatusCode.OK, $"{(int)file.StatusCode}: {await file.Content.ReadAsStringAsync()} | job: {Scalar(w.F, $"SELECT Status FROM ExportJobs WHERE Id='{id}'")} | alert: {Scalar(w.F, "SELECT COALESCE(MAX(ErrorMessage),'') FROM SyncAlerts WHERE Kind='ExportFailed'")}");
         return (id, await file.Content.ReadAsByteArrayAsync());
     }
 
-    [SqliteOnlyTheory("opens the SQLite database file directly (app.db); needs the provider-neutral SQL helper of REOS-225 step 2")]
+    [Theory]
     [InlineData("ReleaseReport")]
     [InlineData("RunSheet")]
     [InlineData("Scorecard")]
-    [InlineData("EvidencePack")]
-    public async Task Each_pdf_names_its_own_workspace_key_owner_team_and_environments_on_page_one_and_the_other_workspaces_not_at_all(string kind)
+    public async Task Each_pdf_names_its_own_workspace_key_owner_team_and_environments_on_page_one_and_the_other_workspaces_not_at_all(string kind) => await Each_pdf_names_its_own_workspace_key_owner_team_and_environments_on_page_one_and_the_other_workspaces_not_at_all_Body(kind);
+
+    [SqliteOnlyFact("analytics by design: the evidence pack embeds the metric snapshot, which db/analytics.sql computes; SQLite SQL, not ported to Postgres (REOS-198 step 3)")]
+    public async Task Each_pdf_names_its_own_workspace_key_owner_team_and_environments_on_page_one_and_the_other_workspaces_not_at_all_for_the_evidence_pack() => await Each_pdf_names_its_own_workspace_key_owner_team_and_environments_on_page_one_and_the_other_workspaces_not_at_all_Body("EvidencePack");
+
+    private static async Task Each_pdf_names_its_own_workspace_key_owner_team_and_environments_on_page_one_and_the_other_workspaces_not_at_all_Body(string kind)
     {
         var w = await Setup(); using var _f = w.F;
         foreach (var (mine, other) in new[] { (w.A, w.B), (w.B, w.A) })
@@ -105,12 +108,16 @@ public class ReleaseIdentityTests
         }
     }
 
-    [SqliteOnlyTheory("opens the SQLite database file directly (app.db); needs the provider-neutral SQL helper of REOS-225 step 2")]
+    [Theory]
     [InlineData("ReleaseReport")]
     [InlineData("RunSheet")]
     [InlineData("Scorecard")]
-    [InlineData("EvidencePack")]
-    public async Task Every_page_header_and_footer_names_the_workspace_and_the_release_and_times_are_utc_with_the_display_zone_beside(string kind)
+    public async Task Every_page_header_and_footer_names_the_workspace_and_the_release_and_times_are_utc_with_the_display_zone_beside(string kind) => await Every_page_header_and_footer_names_the_workspace_and_the_release_and_times_are_utc_with_the_display_zone_beside_Body(kind);
+
+    [SqliteOnlyFact("analytics by design: the evidence pack embeds the metric snapshot, which db/analytics.sql computes; SQLite SQL, not ported to Postgres (REOS-198 step 3)")]
+    public async Task Every_page_header_and_footer_names_the_workspace_and_the_release_and_times_are_utc_with_the_display_zone_beside_for_the_evidence_pack() => await Every_page_header_and_footer_names_the_workspace_and_the_release_and_times_are_utc_with_the_display_zone_beside_Body("EvidencePack");
+
+    private static async Task Every_page_header_and_footer_names_the_workspace_and_the_release_and_times_are_utc_with_the_display_zone_beside_Body(string kind)
     {
         var w = await Setup(); using var _f = w.F;
         var (_, pdf) = await Export(w, w.A, kind);
@@ -129,7 +136,7 @@ public class ReleaseIdentityTests
         Assert.DoesNotMatch(@"\d\d:\d\d CT", Regex.Replace(all, Beside, ""));   // no time is given in CT alone
     }
 
-    [SqliteOnlyFact("opens the SQLite database file directly (app.db); needs the provider-neutral SQL helper of REOS-225 step 2")]
+    [Fact]
     public async Task The_window_is_printed_in_utc_with_the_display_zone_beside_it()
     {
         var w = await Setup(); using var _f = w.F;
@@ -137,7 +144,7 @@ public class ReleaseIdentityTests
         Assert.Contains("Fri 30 Oct 06:00–10:00 UTC (01:00–05:00 CT)", AllText(pdf));
     }
 
-    [SqliteOnlyFact("opens the SQLite database file directly (app.db); needs the provider-neutral SQL helper of REOS-225 step 2")]
+    [Fact]
     public async Task The_pdf_metadata_names_the_key_and_the_workspace()
     {
         var w = await Setup(); using var _f = w.F;
@@ -147,7 +154,7 @@ public class ReleaseIdentityTests
         Assert.Contains("Beta Ledger", d.Information.Subject);
     }
 
-    [SqliteOnlyFact("opens the SQLite database file directly (app.db); needs the provider-neutral SQL helper of REOS-225 step 2")]
+    [SqliteOnlyFact("analytics by design: the evidence pack embeds the metric snapshot computed by db/analytics.sql (SQLite SQL, not ported to Postgres, REOS-198 step 3)")]
     public async Task The_evidence_zip_manifest_names_the_workspace_and_the_release_on_every_row()
     {
         var w = await Setup(); using var _f = w.F;
@@ -166,7 +173,7 @@ public class ReleaseIdentityTests
         }
     }
 
-    [SqliteOnlyFact("opens the SQLite database file directly (app.db); needs the provider-neutral SQL helper of REOS-225 step 2")]
+    [Fact]
     public async Task Every_grid_is_stamped_with_its_workspace_and_a_grid_about_releases_with_the_release_model()
     {
         var w = await Setup(); using var _f = w.F;
@@ -199,7 +206,7 @@ public class ReleaseIdentityTests
         }
     }
 
-    [SqliteOnlyFact("opens the SQLite database file directly (app.db); needs the provider-neutral SQL helper of REOS-225 step 2")]
+    [Fact]
     public async Task The_trains_grid_gains_the_workspace_only_and_still_re_imports_unchanged()
     {
         var w = await Setup(); using var _f = w.F;
@@ -211,7 +218,7 @@ public class ReleaseIdentityTests
         Assert.Contains(w.A.Key, csv);
     }
 
-    [SqliteOnlyFact("opens the SQLite database file directly (app.db); needs the provider-neutral SQL helper of REOS-225 step 2")]
+    [SqliteOnlyFact("analytics by design: the workbook is built by db/analytics.sql, which is SQLite SQL and is not ported to Postgres (REOS-198 step 3)")]
     public async Task The_analytics_workbook_names_the_workspace_and_adds_the_release_model_to_per_release_metrics()
     {
         var w = await Setup(); using var _f = w.F;
@@ -246,7 +253,7 @@ public class ReleaseIdentityTests
         Assert.Equal("All releases in the workspace", wb1.Worksheet("About").Cell(7, 2).GetString());
     }
 
-    [SqliteOnlyFact("opens the SQLite database file directly (app.db); needs the provider-neutral SQL helper of REOS-225 step 2")]
+    [SqliteOnlyFact("analytics by design: the workbook is built by db/analytics.sql, which is SQLite SQL and is not ported to Postgres (REOS-198 step 3)")]
     public async Task The_analytics_workbook_of_each_workspace_equals_its_per_metric_exports_and_holds_nothing_of_the_other()
     {
         var w = await Setup(); using var _f = w.F;

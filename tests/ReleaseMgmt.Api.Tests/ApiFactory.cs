@@ -58,6 +58,38 @@ public sealed class ApiFactory(string environment = "Development", bool demoData
         c.Open();
         return c;
     }
+    /// <summary>REOS-226: whether any byte of this host's database holds the text. SQLite: the file and its write-ahead log, read shared. Postgres has no file the test may read, so every value of every table is searched (text, and bytea as Latin-1).</summary>
+    public bool DatabaseHolds(params string[] needles)
+    {
+        if (_pgDb is null)
+        {
+            Microsoft.Data.Sqlite.SqliteConnection.ClearAllPools();
+            foreach (var file in new[] { DbPath, DbPath + "-wal" }.Where(File.Exists))
+            {
+                using var fs = new FileStream(file, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
+                using var ms = new MemoryStream(); fs.CopyTo(ms);
+                var bytes = ms.ToArray();
+                if (needles.Any(n => bytes.AsSpan().IndexOf(System.Text.Encoding.UTF8.GetBytes(n)) >= 0)) return true;
+            }
+            return false;
+        }
+        using var c = OpenDb();
+        foreach (var t in RawSql.Tables(c))
+        {
+            using var cmd = c.CreateCommand();
+            cmd.CommandText = $"SELECT * FROM \"{t}\"";
+            using var r = cmd.ExecuteReader();
+            while (r.Read())
+                for (var i = 0; i < r.FieldCount; i++)
+                {
+                    if (r.IsDBNull(i)) continue;
+                    var v = r.GetValue(i);
+                    var text = v is byte[] b ? System.Text.Encoding.Latin1.GetString(b) : Convert.ToString(v, System.Globalization.CultureInfo.InvariantCulture)!;
+                    if (needles.Any(n => text.Contains(n, StringComparison.Ordinal))) return true;
+                }
+        }
+        return false;
+    }
     public string AttachmentsDir => Path.Combine(_dir, "attachments");
     public const string TestHosts = "localhost;releases.example.com";
     public RecordingControlSender ControlSender { get; } = new();

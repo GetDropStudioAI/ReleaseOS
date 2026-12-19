@@ -58,40 +58,4 @@ public static class PgTestDb
         NpgsqlConnection.ClearPool(new NpgsqlConnection(For(db).ConnectionString));
         try { Exec($"DROP DATABASE IF EXISTS \"{db}\" WITH (FORCE)"); } catch (NpgsqlException) { /* best effort: the next run drops stale reos_api_* databases */ }
     }
-
-    /// <summary>
-    /// REOS-226: runs test SQL written for SQLite on a Postgres host. Identifiers are written bare (Users, Email), so PascalCase words outside string literals are quoted; <c>$name</c> parameters become <c>@name</c>.
-    /// A deliberately small shim (tests keep one spelling); anything SQLite-only in a test's SQL still fails loudly, which is the signal to fix that test.
-    /// </summary>
-    public static string Rewrite(string sql)
-    {
-        sql = System.Text.RegularExpressions.Regex.Replace(sql, @"INSERT OR IGNORE INTO ([^;]*?)\s*(;|$)", "INSERT INTO $1 ON CONFLICT DO NOTHING$2");
-        sql = System.Text.RegularExpressions.Regex.Replace(sql, @"group_concat\(([^,()]+?)(,\s*('[^']*'))?\)", m => $"string_agg(({m.Groups[1].Value})::text, {(m.Groups[3].Success ? m.Groups[3].Value : "','")})").Replace("ifnull(", "coalesce(");
-        var sb = new System.Text.StringBuilder();
-        var parts = sql.Split('\'');   // even parts are outside string literals
-        for (var i = 0; i < parts.Length; i++)
-        {
-            if (i > 0) sb.Append('\'');
-            sb.Append(i % 2 == 1 ? parts[i] : System.Text.RegularExpressions.Regex.Replace(parts[i].Replace('$', '@'), @"\b([A-Z][A-Za-z0-9]*[a-z][A-Za-z0-9]*)\b", "\"$1\""));
-        }
-        return sb.ToString();
-    }
-
-    public static object? Scalar(string db, string sql, params (string Name, object? Value)[] args)
-    {
-        using var c = new NpgsqlConnection(ConnectionString(db));
-        c.Open();
-        using var cmd = new NpgsqlCommand(Rewrite(sql), c);
-        foreach (var (n, v) in args) cmd.Parameters.AddWithValue(n.TrimStart('$', '@'), v ?? DBNull.Value);
-        var r = cmd.ExecuteScalar();
-        return r is DBNull ? null : r;
-    }
-
-    public static int NonQuery(string db, string sql)
-    {
-        using var c = new NpgsqlConnection(ConnectionString(db));
-        c.Open();
-        using var cmd = new NpgsqlCommand(Rewrite(sql), c);
-        return cmd.ExecuteNonQuery();
-    }
 }

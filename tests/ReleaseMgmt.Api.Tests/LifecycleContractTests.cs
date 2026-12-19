@@ -164,7 +164,7 @@ public class LifecycleContractTests
         Assert.Equal(HttpStatusCode.Forbidden, (await Post(owner, "/api/v1/gates/g2:fail")).Status); // owned by someone else
     }
 
-    [SqliteOnlyFact("opens the SQLite database file directly (app.db); needs the provider-neutral SQL helper of REOS-225 step 2")]
+    [Fact]
     public async Task Changing_the_target_date_recomputes_gate_due_dates()
     {
         using var f = new ApiFactory();
@@ -172,13 +172,11 @@ public class LifecycleContractTests
         SeedTrain(f, UserId(f, "rte@x.com"), UserId(f, "rte@x.com"));
         var r = await rte.PatchAsJsonAsync("/api/v1/trains/t1", new { targetReleaseDate = "2026-11-06" });
         Assert.Equal(HttpStatusCode.OK, r.StatusCode);
-        using var c = new SqliteConnection($"Data Source={f.DbPath};Pooling=False"); c.Open();
-        using var cmd = c.CreateCommand(); cmd.CommandText = "SELECT DueOn FROM StageGates WHERE Id='g1'";
-        Assert.Equal("2026-10-30", cmd.ExecuteScalar()); // Fri 11-06 minus 5 business days
+        Assert.Equal("2026-10-30", Scalar(f, "SELECT DueOn FROM StageGates WHERE Id='g1'")); // Fri 11-06 minus 5 business days
     }
 
     // ---- the DbRule safety net --------------------------------------------------------------------------------------
-    [SqliteOnlyFact("opens the SQLite database file directly (app.db); needs the provider-neutral SQL helper of REOS-225 step 2")]
+    [Fact]
     public async Task Escaped_trigger_abort_is_mapped_to_422_DbRule()
     {
         var ctx = new DefaultHttpContext();

@@ -23,7 +23,7 @@ public class CommDispatchTests
     private const string HookUrl = "https://hooks.example.test/services/T0/B0/" + Secret;
 
     /// <summary>Stands in for the real hydrator: replaces the known tokens, reports the rest, escapes values per target (JSON: the whole text).</summary>
-    private sealed class FakeRenderer(string dbPath) : ICommDispatchRenderer
+    private sealed class FakeRenderer(ApiFactory host) : ICommDispatchRenderer
     {
         public Dictionary<string, string> Bodies { get; } = new() { ["c1"] = "**{ReleaseTitle}** is {GoNoGoDecision}.", ["c2"] = "x" };
         public List<(string? TemplateId, string? Text, string Target)> Calls { get; } = [];
@@ -40,12 +40,8 @@ public class CommDispatchTests
                 return target == CommTargets.Html ? WebUtility.HtmlEncode(v) : v;
             });
             if (target == CommTargets.JsonString) s = JsonEncodedText.Encode(s, System.Text.Encodings.Web.JavaScriptEncoder.UnsafeRelaxedJsonEscaping).ToString();
-            using var c = new SqliteConnection($"Data Source={dbPath};Pooling=False");
-            c.Open();
-            using var cmd = c.CreateCommand();
-            cmd.CommandText = "SELECT Version FROM ReleaseTrains WHERE Id=$t";
-            cmd.Parameters.AddWithValue("$t", trainId);
-            return Task.FromResult(new RenderedComm(s, errors, new DateTime(2026, 10, 29, 15, 12, 0, DateTimeKind.Utc), Convert.ToInt32(cmd.ExecuteScalar())));
+            using var c = host.OpenDb();   // either provider
+            return Task.FromResult(new RenderedComm(s, errors, new DateTime(2026, 10, 29, 15, 12, 0, DateTimeKind.Utc), Convert.ToInt32(RawSql.Scalar(c, "SELECT Version FROM ReleaseTrains WHERE Id=?", trainId))));
         }
     }
 
@@ -79,7 +75,7 @@ public class CommDispatchTests
         var root = new ApiFactory(requireIfMatch: requireIfMatch);
         var clock = new FakeTimeProvider(DateTimeOffset.Parse("2026-10-29T15:12:07.789Z"));
         var handler = new FakeHandler();
-        var renderer = new FakeRenderer(root.DbPath);
+        var renderer = new FakeRenderer(root);
         var web = root.WithWebHostBuilder(b =>
         {
             b.UseSetting("Comms:Webhooks:AllowPrivateTargets", allowPrivate ? "true" : "false");   // true: the fake handler has no DNS, so the resolver check is skipped
@@ -147,7 +143,7 @@ public class CommDispatchTests
     private static string HexOf(string s) => Convert.ToHexString(Encoding.UTF8.GetBytes(s));
 
     // ---- the hydration seam -----------------------------------------------------------------------------------------
-    [SqliteOnlyFact("opens the SQLite database file directly (app.db); needs the provider-neutral SQL helper of REOS-225 step 2")]
+    [Fact]
     public async Task An_unknown_token_blocks_dispatch_lists_the_errors_and_writes_nothing()
     {
         using var e = await Setup();
@@ -162,7 +158,7 @@ public class CommDispatchTests
         Assert.Empty(e.Handler.Requests);
     }
 
-    [SqliteOnlyFact("opens the SQLite database file directly (app.db); needs the provider-neutral SQL helper of REOS-225 step 2")]
+    [Fact]
     public async Task An_unknown_token_in_the_subject_blocks_dispatch_too()
     {
         using var e = await Setup();
@@ -171,7 +167,7 @@ public class CommDispatchTests
         Assert.Equal(0, e.Count("CommDispatches"));
     }
 
-    [SqliteOnlyFact("opens the SQLite database file directly (app.db); needs the provider-neutral SQL helper of REOS-225 step 2")]
+    [Fact]
     public async Task With_no_renderer_registered_the_fail_closed_default_refuses_everything()
     {
         using var e = await Setup(fakeRenderer: false, failClosed: true);
@@ -180,7 +176,7 @@ public class CommDispatchTests
         Assert.Equal(0, e.Count("CommDispatches"));
     }
 
-    [SqliteOnlyFact("opens the SQLite database file directly (app.db); needs the provider-neutral SQL helper of REOS-225 step 2")]
+    [Fact]
     public async Task The_real_host_renders_through_the_token_hydrator_and_an_unknown_token_writes_nothing()
     {
         using var e = await Setup(fakeRenderer: false);   // the host's own registration: CommHydrationAdapter over the REOS-44 hydrator
@@ -202,7 +198,7 @@ public class CommDispatchTests
         Assert.Equal(before, e.Count("CommDispatches"));   // an unknown token blocks dispatch: nothing written, nothing sent
     }
 
-    [SqliteOnlyFact("opens the SQLite database file directly (app.db); needs the provider-neutral SQL helper of REOS-225 step 2")]
+    [Fact]
     public async Task Each_channel_renders_for_its_own_target()
     {
         using var e = await Setup();
@@ -250,7 +246,7 @@ public class CommDispatchTests
         Assert.Contains($"\"bodySha256\":\"{sha}\"", Scalar(e.Root, "SELECT AfterJson FROM AuditEvents WHERE EntityType='CommDispatch'"));   // the hash taken at dispatch time
     }
 
-    [SqliteOnlyFact("opens the SQLite database file directly (app.db); needs the provider-neutral SQL helper of REOS-225 step 2")]
+    [Fact]
     public async Task Copy_records_the_rich_text_and_the_markdown_body_as_two_immutable_rows()
     {
         using var e = await Setup();
@@ -265,7 +261,7 @@ public class CommDispatchTests
         Assert.Contains("\"format\":\"Markdown\"", Scalar(e.Root, $"SELECT AfterJson FROM AuditEvents WHERE EntityId='{md.GetProperty("id").GetString()}'"));
     }
 
-    [SqliteOnlyTheory("opens the SQLite database file directly (app.db); needs the provider-neutral SQL helper of REOS-225 step 2")]
+    [Theory]
     [InlineData("nul", "NUL")]
     [InlineData("lone surrogate", "surrogate")]
     public async Task Text_that_cannot_be_stored_exactly_is_refused_not_altered(string kind, string word)
@@ -277,7 +273,7 @@ public class CommDispatchTests
         Assert.Equal(0, e.Count("CommDispatches"));
     }
 
-    [SqliteOnlyFact("opens the SQLite database file directly (app.db); needs the provider-neutral SQL helper of REOS-225 step 2")]
+    [Fact]
     public async Task An_empty_message_is_refused()
     {
         using var e = await Setup();
@@ -286,7 +282,7 @@ public class CommDispatchTests
     }
 
     // ---- schedule ---------------------------------------------------------------------------------------------------
-    [SqliteOnlyFact("opens the SQLite database file directly (app.db); needs the provider-neutral SQL helper of REOS-225 step 2")]
+    [Fact]
     public async Task Fulfilling_a_schedule_item_stamps_SentAt_from_the_clock_and_records_it_against_DueAt()
     {
         using var e = await Setup();
@@ -309,7 +305,7 @@ public class CommDispatchTests
         Assert.Contains("\"late\":true", audit);
     }
 
-    [SqliteOnlyFact("opens the SQLite database file directly (app.db); needs the provider-neutral SQL helper of REOS-225 step 2")]
+    [Fact]
     public async Task A_schedule_item_is_sent_once_and_a_rehearsal_does_not_send_it()
     {
         using var e = await Setup();
@@ -322,7 +318,7 @@ public class CommDispatchTests
         await Ok(await Dispatch(e, new { templateId = "c1", channel = "Copy" }));   // sending the template again without the item is allowed
     }
 
-    [SqliteOnlyFact("opens the SQLite database file directly (app.db); needs the provider-neutral SQL helper of REOS-225 step 2")]
+    [Fact]
     public async Task Template_and_schedule_item_must_belong_to_the_train_and_agree()
     {
         using var e = await Setup();
@@ -337,7 +333,7 @@ public class CommDispatchTests
     }
 
     // ---- webhooks ---------------------------------------------------------------------------------------------------
-    [SqliteOnlyFact("opens the SQLite database file directly (app.db); needs the provider-neutral SQL helper of REOS-225 step 2")]
+    [Fact]
     public async Task A_webhook_target_that_is_not_https_is_refused_before_anything_is_sent()
     {
         using var e = await Setup();
@@ -349,7 +345,7 @@ public class CommDispatchTests
         Assert.Equal(0, e.Count("CommDispatches"));
     }
 
-    [SqliteOnlyFact("opens the SQLite database file directly (app.db); needs the provider-neutral SQL helper of REOS-225 step 2")]
+    [Fact]
     public async Task A_webhook_target_that_is_not_on_the_allowlist_is_refused()
     {
         using var e = await Setup();
@@ -361,7 +357,7 @@ public class CommDispatchTests
         Assert.Equal(0, e.Count("CommDispatches"));
     }
 
-    [SqliteOnlyFact("opens the SQLite database file directly (app.db); needs the provider-neutral SQL helper of REOS-225 step 2")]
+    [Fact]
     public async Task An_allowlisted_https_webhook_delivers_the_exact_stored_json_and_records_Delivered()
     {
         using var e = await Setup();
@@ -383,7 +379,7 @@ public class CommDispatchTests
         Assert.DoesNotContain(Secret, Scalar(e.Root, "SELECT AfterJson FROM AuditEvents WHERE EntityType='CommDispatch'"));
     }
 
-    [SqliteOnlyFact("opens the SQLite database file directly (app.db); needs the provider-neutral SQL helper of REOS-225 step 2")]
+    [Fact]
     public async Task A_generic_destination_gets_subject_and_text_separately_and_can_be_picked_by_its_URL()
     {
         using var e = await Setup();
@@ -395,7 +391,7 @@ public class CommDispatchTests
         Assert.Equal("w3", sent.GetProperty("webhookDestinationId").GetString());
     }
 
-    [SqliteOnlyFact("opens the SQLite database file directly (app.db); needs the provider-neutral SQL helper of REOS-225 step 2")]
+    [Fact]
     public async Task A_renderer_that_does_not_escape_for_JSON_is_refused_before_sending()
     {
         using var e = await Setup();
@@ -415,7 +411,7 @@ public class CommDispatchTests
             Task.FromResult(new RenderedComm("has a \" quote and\na raw newline", [], DateTime.UtcNow, 1));
     }
 
-    [SqliteOnlyFact("opens the SQLite database file directly (app.db); needs the provider-neutral SQL helper of REOS-225 step 2")]
+    [Fact]
     public async Task A_failed_delivery_is_recorded_alerted_and_visible_and_never_hides_the_secret()
     {
         using var e = await Setup();
@@ -439,7 +435,7 @@ public class CommDispatchTests
         Assert.Equal(2, e.Count("CommDispatches", "Outcome='Failed'"));
     }
 
-    [SqliteOnlyFact("opens the SQLite database file directly (app.db); needs the provider-neutral SQL helper of REOS-225 step 2")]
+    [Fact]
     public async Task A_webhook_that_does_not_answer_within_the_timeout_fails_and_says_so()
     {
         using var e = await Setup(timeoutSeconds: 0.3);
@@ -452,10 +448,10 @@ public class CommDispatchTests
         Assert.Equal("Webhook|DeliveryFailed", Scalar(e.Root, "SELECT SourceSystem||'|'||Kind FROM SyncAlerts"));
     }
 
-    [SqliteOnlyFact("opens the SQLite database file directly (app.db); needs the provider-neutral SQL helper of REOS-225 step 2")]
+    [Fact]
     public void The_default_timeout_is_ten_seconds() => Assert.Equal(10.0, CommWebhookSender.DefaultTimeoutSeconds);
 
-    [SqliteOnlyFact("opens the SQLite database file directly (app.db); needs the provider-neutral SQL helper of REOS-225 step 2")]
+    [Fact]
     public async Task A_redirect_is_a_failure_not_a_second_destination()
     {
         using var e = await Setup();
@@ -466,7 +462,7 @@ public class CommDispatchTests
         Assert.Single(e.Handler.Requests);
     }
 
-    [SqliteOnlyFact("opens the SQLite database file directly (app.db); needs the provider-neutral SQL helper of REOS-225 step 2")]
+    [Fact]
     public async Task A_client_error_is_not_retried_and_a_transport_error_names_only_its_type()
     {
         using var e = await Setup();
@@ -479,7 +475,7 @@ public class CommDispatchTests
         Assert.Equal(2, e.Handler.Requests.Count);
     }
 
-    [SqliteOnlyFact("opens the SQLite database file directly (app.db); needs the provider-neutral SQL helper of REOS-225 step 2")]
+    [Fact]
     public async Task Private_and_loopback_targets_are_refused_by_the_sender_unless_explicitly_allowed()
     {
         using var e = await Setup(allowPrivate: false);
@@ -491,7 +487,7 @@ public class CommDispatchTests
     }
 
     // ---- immutability -----------------------------------------------------------------------------------------------
-    [SqliteOnlyFact("opens the SQLite database file directly (app.db); needs the provider-neutral SQL helper of REOS-225 step 2")]
+    [Fact]
     public async Task A_dispatch_cannot_be_edited_or_deleted_over_HTTP_or_in_SQL()
     {
         using var e = await Setup();
@@ -505,33 +501,33 @@ public class CommDispatchTests
             }
         }
         var before = Scalar(e.Root, $"SELECT hex(CAST(HydratedBody AS BLOB)) FROM CommDispatches WHERE Id='{id}'");
-        var upd = Assert.Throws<SqliteException>(() => Sql(e.Root, $"UPDATE CommDispatches SET HydratedBody='tampered' WHERE Id='{id}'"));
+        var upd = DbAssert.Throws(() => Sql(e.Root, $"UPDATE CommDispatches SET HydratedBody='tampered' WHERE Id='{id}'"));
         Assert.Contains("Dispatches are immutable", upd.Message);
-        var del = Assert.Throws<SqliteException>(() => Sql(e.Root, $"DELETE FROM CommDispatches WHERE Id='{id}'"));
+        var del = DbAssert.Throws(() => Sql(e.Root, $"DELETE FROM CommDispatches WHERE Id='{id}'"));
         Assert.Contains("Dispatches are immutable", del.Message);
-        Assert.Throws<SqliteException>(() => Sql(e.Root, "UPDATE CommDispatches SET Outcome='Failed'"));
+        DbAssert.Throws(() => Sql(e.Root, "UPDATE CommDispatches SET Outcome='Failed'"));
         Assert.Equal(before, Scalar(e.Root, $"SELECT hex(CAST(HydratedBody AS BLOB)) FROM CommDispatches WHERE Id='{id}'"));
         Assert.Equal("Handed", Scalar(e.Root, $"SELECT Outcome FROM CommDispatches WHERE Id='{id}'"));
     }
 
-    [SqliteOnlyFact("opens the SQLite database file directly (app.db); needs the provider-neutral SQL helper of REOS-225 step 2")]
+    [Fact]
     public async Task The_database_is_the_backstop_for_webhook_rules_when_the_service_is_bypassed()
     {
         using var e = await Setup();
         var uid = UserId(e.Root, "rte@x.com");
         string Row(string channel, string? dest) => $"INSERT INTO CommDispatches(Id,CommTemplateId,Channel,WebhookDestinationId,HydratedSubject,HydratedBody,DispatchedByUserId,DispatchedAt,Outcome) VALUES('x{Guid.NewGuid():N}','c1','{channel}',{(dest is null ? "NULL" : $"'{dest}'")},'s','b','{uid}','2026-10-29T15:00:00Z','Handed')";
-        Assert.Contains("CHECK", Assert.Throws<SqliteException>(() => Sql(e.Root, Row("Webhook", null))).Message);          // a webhook needs a destination
-        Assert.Contains("CHECK", Assert.Throws<SqliteException>(() => Sql(e.Root, Row("Copy", "w1"))).Message);             // and only a webhook has one
-        Assert.Contains("FOREIGN KEY", Assert.Throws<SqliteException>(() => Sql(e.Root, "PRAGMA foreign_keys=ON; " + Row("Webhook", "not-on-allowlist"))).Message);   // the allowlist is a foreign key
-        Assert.Contains("CHECK", Assert.Throws<SqliteException>(() => Sql(e.Root, $"INSERT INTO WebhookDestinations(Id,Name,Host,ProtectedUrl,UrlHmac,Kind) VALUES('wh','plain','hooks.example.test','https://hooks.example.test/x','{new string('a', 64)}','Generic')")).Message);   // never stored in clear (Q-053e)
-        Assert.Contains("CHECK", Assert.Throws<SqliteException>(() => Sql(e.Root, Row("Copy", null).Replace("'Handed'", "'Sent'"))).Message);
+        Assert.Contains("CHECK", DbAssert.Throws(() => Sql(e.Root, Row("Webhook", null))).Message);          // a webhook needs a destination
+        Assert.Contains("CHECK", DbAssert.Throws(() => Sql(e.Root, Row("Copy", "w1"))).Message);             // and only a webhook has one
+        Assert.Contains("FOREIGN KEY", DbAssert.Throws(() => Sql(e.Root, "PRAGMA foreign_keys=ON; " + Row("Webhook", "not-on-allowlist"))).Message);   // the allowlist is a foreign key
+        Assert.Contains("CHECK", DbAssert.Throws(() => Sql(e.Root, $"INSERT INTO WebhookDestinations(Id,Name,Host,ProtectedUrl,UrlHmac,Kind) VALUES('wh','plain','hooks.example.test','https://hooks.example.test/x','{new string('a', 64)}','Generic')")).Message);   // never stored in clear (Q-053e)
+        Assert.Contains("CHECK", DbAssert.Throws(() => Sql(e.Root, Row("Copy", null).Replace("'Handed'", "'Sent'"))).Message);
         Assert.Equal(0, e.Count("CommDispatches"));
         Sql(e.Root, Row("Webhook", "w1"));   // a valid row goes in (the triggers guard update and delete, not insert)
         Assert.Equal(1, e.Count("CommDispatches"));
     }
 
     // ---- audit, roles, concurrency ------------------------------------------------------------------------------------
-    [SqliteOnlyFact("opens the SQLite database file directly (app.db); needs the provider-neutral SQL helper of REOS-225 step 2")]
+    [Fact]
     public async Task One_audit_row_is_written_in_the_same_transaction_with_actor_and_clock()
     {
         using var e = await Setup();
@@ -549,7 +545,7 @@ public class CommDispatchTests
         Assert.Equal("rte", sent.GetProperty("dispatchedByName").GetString());
     }
 
-    [SqliteOnlyFact("opens the SQLite database file directly (app.db); needs the provider-neutral SQL helper of REOS-225 step 2")]
+    [Fact]
     public async Task Only_RTE_and_ReleaseManager_dispatch_and_everyone_signed_in_reads()
     {
         using var e = await Setup();
@@ -573,7 +569,7 @@ public class CommDispatchTests
         Assert.Equal(HttpStatusCode.NotFound, (await e.Viewer.GetAsync("/api/v1/trains/nope/comms/dispatches")).StatusCode);
     }
 
-    [SqliteOnlyFact("opens the SQLite database file directly (app.db); needs the provider-neutral SQL helper of REOS-225 step 2")]
+    [Fact]
     public async Task A_train_that_moved_since_the_preview_is_a_409_and_a_missing_If_Match_is_a_428_when_required()
     {
         using var e = await Setup();
@@ -590,7 +586,7 @@ public class CommDispatchTests
     }
 
     // ---- the log and the drawer's read model -------------------------------------------------------------------------
-    [SqliteOnlyFact("opens the SQLite database file directly (app.db); needs the provider-neutral SQL helper of REOS-225 step 2")]
+    [Fact]
     public async Task The_log_pages_newest_first_without_gaps_or_duplicates_and_stays_within_its_train()
     {
         using var e = await Setup();
@@ -628,7 +624,7 @@ public class CommDispatchTests
         Assert.Equal(200, big.GetProperty("limit").GetInt32());
     }
 
-    [SqliteOnlyFact("opens the SQLite database file directly (app.db); needs the provider-neutral SQL helper of REOS-225 step 2")]
+    [Fact]
     public async Task The_drawer_context_lists_templates_schedule_states_and_allowlisted_targets_without_URLs()
     {
         using var e = await Setup();

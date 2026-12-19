@@ -89,7 +89,7 @@ public class ReleaseIdentityTests
     [InlineData("Scorecard")]
     public async Task Each_pdf_names_its_own_workspace_key_owner_team_and_environments_on_page_one_and_the_other_workspaces_not_at_all(string kind) => await Each_pdf_names_its_own_workspace_key_owner_team_and_environments_on_page_one_and_the_other_workspaces_not_at_all_Body(kind);
 
-    [SqliteOnlyFact("analytics by design: the evidence pack embeds the metric snapshot, which db/analytics.sql computes; SQLite SQL, not ported to Postgres (REOS-198 step 3)")]
+    [Fact]
     public async Task Each_pdf_names_its_own_workspace_key_owner_team_and_environments_on_page_one_and_the_other_workspaces_not_at_all_for_the_evidence_pack() => await Each_pdf_names_its_own_workspace_key_owner_team_and_environments_on_page_one_and_the_other_workspaces_not_at_all_Body("EvidencePack");
 
     private static async Task Each_pdf_names_its_own_workspace_key_owner_team_and_environments_on_page_one_and_the_other_workspaces_not_at_all_Body(string kind)
@@ -114,7 +114,7 @@ public class ReleaseIdentityTests
     [InlineData("Scorecard")]
     public async Task Every_page_header_and_footer_names_the_workspace_and_the_release_and_times_are_utc_with_the_display_zone_beside(string kind) => await Every_page_header_and_footer_names_the_workspace_and_the_release_and_times_are_utc_with_the_display_zone_beside_Body(kind);
 
-    [SqliteOnlyFact("analytics by design: the evidence pack embeds the metric snapshot, which db/analytics.sql computes; SQLite SQL, not ported to Postgres (REOS-198 step 3)")]
+    [Fact]
     public async Task Every_page_header_and_footer_names_the_workspace_and_the_release_and_times_are_utc_with_the_display_zone_beside_for_the_evidence_pack() => await Every_page_header_and_footer_names_the_workspace_and_the_release_and_times_are_utc_with_the_display_zone_beside_Body("EvidencePack");
 
     private static async Task Every_page_header_and_footer_names_the_workspace_and_the_release_and_times_are_utc_with_the_display_zone_beside_Body(string kind)
@@ -154,7 +154,7 @@ public class ReleaseIdentityTests
         Assert.Contains("Beta Ledger", d.Information.Subject);
     }
 
-    [SqliteOnlyFact("analytics by design: the evidence pack embeds the metric snapshot computed by db/analytics.sql (SQLite SQL, not ported to Postgres, REOS-198 step 3)")]
+    [Fact]
     public async Task The_evidence_zip_manifest_names_the_workspace_and_the_release_on_every_row()
     {
         var w = await Setup(); using var _f = w.F;
@@ -218,7 +218,7 @@ public class ReleaseIdentityTests
         Assert.Contains(w.A.Key, csv);
     }
 
-    [SqliteOnlyFact("analytics by design: the workbook is built by db/analytics.sql, which is SQLite SQL and is not ported to Postgres (REOS-198 step 3)")]
+    [Fact]
     public async Task The_analytics_workbook_names_the_workspace_and_adds_the_release_model_to_per_release_metrics()
     {
         var w = await Setup(); using var _f = w.F;
@@ -253,7 +253,7 @@ public class ReleaseIdentityTests
         Assert.Equal("All releases in the workspace", wb1.Worksheet("About").Cell(7, 2).GetString());
     }
 
-    [SqliteOnlyFact("analytics by design: the workbook is built by db/analytics.sql, which is SQLite SQL and is not ported to Postgres (REOS-198 step 3)")]
+    [Fact]
     public async Task The_analytics_workbook_of_each_workspace_equals_its_per_metric_exports_and_holds_nothing_of_the_other()
     {
         var w = await Setup(); using var _f = w.F;

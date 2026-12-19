@@ -4,7 +4,6 @@ import { mkdtempSync, readFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { openPage, signIn, closeStrayContexts } from './support'
-import { sqliteOnly } from '../db-provider'
 
 // Contexts opened with browser.newContext() stay alive until the worker ends unless closed (support.ts, closeStrayContexts).
 test.afterAll(async ({ browser }) => closeStrayContexts(browser))
@@ -161,7 +160,6 @@ test('Gate board: the CSV holds the rows on screen with the filters applied; the
 })
 
 test('every report screen has the Export menu: it opens with the keyboard, offers CSV, PDF and HTML, and is axe clean', async ({ page }) => {
-  sqliteOnly(test, 'Analytics (db/analytics.sql) is SQLite SQL: on Postgres the API answers 501 NotSupportedOnProvider (REOS-198) (the Analytics screen and its Export menu)')   // REOS-227
   await signIn(page, 'rx-menus-rte@example.com', 'RTE')
   const trainId = (await api(page, 'GET', '/api/v1/trains')).json[0].id as string
   const screens: [string, string, string][] = [
@@ -192,7 +190,6 @@ test('every report screen has the Export menu: it opens with the keyboard, offer
 })
 
 test('Analytics: a tab exports its metrics as CSV per metric, and the legacy workbook and portfolio PDF sit under the same menu', async ({ page }) => {
-  sqliteOnly(test, 'Analytics (db/analytics.sql) is SQLite SQL: on Postgres the API answers 501 NotSupportedOnProvider (REOS-198) (the Analytics screen and its Export menu)')   // REOS-227
   await signIn(page, 'rx-analytics-rte@example.com', 'RTE')
   await openPage(page, '/analytics')
   await expect(page.getByRole('heading', { name: 'Analytics', level: 1 })).toBeVisible()
@@ -227,7 +224,6 @@ test('a Viewer exports only what they can read: the approval queue is theirs alo
 })
 
 test('module off: no CAB export entry anywhere and the endpoints answer 404; module on: the change requests export matches the list', async ({ page }) => {
-  sqliteOnly(test, 'Analytics (db/analytics.sql) is SQLite SQL: on Postgres the API answers 501 NotSupportedOnProvider (REOS-198) (the Analytics screen and its Export menu)')   // REOS-227
   await signIn(page, 'rx-cab-rte@example.com', 'RTE')
   await setModule(page, false)
   const off = (await api(page, 'GET', '/api/v1/reports')).json as { key: string }[]

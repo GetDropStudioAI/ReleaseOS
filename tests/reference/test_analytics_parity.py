@@ -60,6 +60,7 @@ def compare(label, got_cols, got_rows, want_cols, want_rows, problems):
 
 
 def run(dsn=None, log=print):
+    tmp_empty = tempfile.mkdtemp()
     import migrate_sqlite_to_pg as m
     psycopg2, _ = m.connect(dsn or os.environ.get("REOS_PG_DSN") or m.DEFAULT_DSN)
     dsn = dsn or os.environ.get("REOS_PG_DSN") or m.DEFAULT_DSN
@@ -111,10 +112,25 @@ def run(dsn=None, log=print):
         params = {**base, "from": cb["params"]["from"], "to": cb["params"]["to"], "now": cb["params"]["now"], "ws": json.dumps(["default"])}
         for name, want in cb["metrics"].items():
             case("cab", name, params, want, "an_cab")
+        # an EMPTY database: SQLite answers NULL where Postgres would raise 'division by zero' on a zero count, and a figure over nothing must read the same on both
+        import sqlite3, gen_pg_analytics as ga
+        empty = os.path.join(tmp_empty, "empty.db")
+        lite = sqlite3.connect(empty)
+        lite.executescript(open(os.path.join(ROOT, "db", "schema.sql"), encoding="utf-8").read())
+        lite.commit()
+        lite.close()
+        m.migrate(empty, dsn, "an_empty", replace=True, log=lambda *_: None)
+        lite = sqlite3.connect(empty)
+        for title, name, lsql in ga.parse_and_expand(open(ga.ANALYTICS, encoding="utf-8").read()):
+            ep = {**base, "by": ",workspace,quarter,", "fy": 10, "gate_bd": "{}"}
+            q = lsql
+            c = lite.execute(q, {k: v for k, v in ep.items() if ":" + k in q})
+            case("empty database", name, ep, {"columns": [d[0] for d in c.description], "rows": [list(r) for r in c.fetchall()]}, "an_empty")
+        lite.close()
         cur.execute("SET search_path TO public")
-        for schema in ("an_base", "an_cab"):
+        for schema in ("an_base", "an_cab", "an_empty"):
             cur.execute(f'DROP SCHEMA IF EXISTS "{schema}" CASCADE')
-        conn.commit()
+            conn.commit()   # one schema per transaction: dropping 143 tables and 573 triggers takes many locks
     finally:
         conn.close()
     log(f"{checked} metric runs on Postgres compared with SQLite's figures: {len(problems)} difference(s)")

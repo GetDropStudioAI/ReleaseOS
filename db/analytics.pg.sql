@@ -6,7 +6,7 @@
 SELECT
   count(*)                                                        AS completed,
   sum(CASE WHEN (substr(CAST(t."ActualEndAt" AS text), 1, 10) <= b."PlannedReleaseDate") THEN 1 WHEN NOT (substr(CAST(t."ActualEndAt" AS text), 1, 10) <= b."PlannedReleaseDate") THEN 0 END)                AS on_time,
-  CAST(round(CAST(100.0 * sum(CASE WHEN (substr(CAST(t."ActualEndAt" AS text), 1, 10) <= b."PlannedReleaseDate") THEN 1 WHEN NOT (substr(CAST(t."ActualEndAt" AS text), 1, 10) <= b."PlannedReleaseDate") THEN 0 END) / count(*) AS numeric),  1) AS double precision) AS on_time_pct
+  CAST(round(CAST(100.0 * sum(CASE WHEN (substr(CAST(t."ActualEndAt" AS text), 1, 10) <= b."PlannedReleaseDate") THEN 1 WHEN NOT (substr(CAST(t."ActualEndAt" AS text), 1, 10) <= b."PlannedReleaseDate") THEN 0 END) / NULLIF(count(*), 0) AS numeric),  1) AS double precision) AS on_time_pct
 FROM "ReleaseTrains" t
 JOIN "Baselines" b ON b."ReleaseTrainId" = t."Id"
 WHERE t."WorkspaceId" IN (SELECT value FROM app_json_each(@ws)) AND (@type IS NULL OR t."ReleaseTypeId" = @type) AND t."CurrentStatus" = 'Complete' AND substr(CAST(t."ActualEndAt" AS text), 1, 10) BETWEEN @from AND @to;
@@ -46,7 +46,7 @@ FROM ranked GROUP BY "GateName" ORDER BY median_h DESC, "GateName";
 -- M4  Gate first-pass rate — certified without ever entering Failed or being waived
 -- name: gate_first_pass
 SELECT g."GateName", count(*) AS gates,
-       CAST(round(CAST(100.0 * sum(CASE WHEN (NOT EXISTS (SELECT 1 FROM "GateTransitions" x WHERE x."StageGateId" = g."Id" AND x."ToStatus" IN ('Failed','Waived'))) THEN 1 WHEN NOT (NOT EXISTS (SELECT 1 FROM "GateTransitions" x WHERE x."StageGateId" = g."Id" AND x."ToStatus" IN ('Failed','Waived'))) THEN 0 END) / count(*) AS numeric),  1) AS double precision) AS first_pass_pct,
+       CAST(round(CAST(100.0 * sum(CASE WHEN (NOT EXISTS (SELECT 1 FROM "GateTransitions" x WHERE x."StageGateId" = g."Id" AND x."ToStatus" IN ('Failed','Waived'))) THEN 1 WHEN NOT (NOT EXISTS (SELECT 1 FROM "GateTransitions" x WHERE x."StageGateId" = g."Id" AND x."ToStatus" IN ('Failed','Waived'))) THEN 0 END) / NULLIF(count(*), 0) AS numeric),  1) AS double precision) AS first_pass_pct,
        sum(CASE WHEN (g."Status" = 'Waived') THEN 1 WHEN NOT (g."Status" = 'Waived') THEN 0 END) AS waived
 FROM "StageGates" g JOIN "ReleaseTrains" t ON t."Id" = g."ReleaseTrainId"
 WHERE t."WorkspaceId" IN (SELECT value FROM app_json_each(@ws)) AND (@type IS NULL OR t."ReleaseTypeId" = @type) AND t."CurrentStatus" = 'Complete' AND substr(CAST(t."ActualEndAt" AS text), 1, 10) BETWEEN @from AND @to
@@ -121,8 +121,8 @@ SELECT count(*) AS completed,
        sum(CASE WHEN ("CloseCode" = 'Unsuccessful') THEN 1 WHEN NOT ("CloseCode" = 'Unsuccessful') THEN 0 END)          AS unsuccessful,
        CAST(round(CAST(100.0 * (SELECT count(DISTINCT r."ReleaseTrainId") FROM "RunbookRuns" r WHERE r."Mode" = 'Live' AND r."Outcome" = 'RolledBack'
                       AND r."ReleaseTrainId" IN (SELECT "Id" FROM "ReleaseTrains" WHERE "WorkspaceId" IN (SELECT value FROM app_json_each(@ws)) AND (@type IS NULL OR "ReleaseTypeId" = @type) AND "CurrentStatus" = 'Complete' AND substr(CAST("ActualEndAt" AS text), 1, 10) BETWEEN @from AND @to))
-             / count(*) AS numeric),  1) AS double precision)                     AS rollback_pct,
-       CAST(round(CAST(100.0 * sum(CASE WHEN ("CloseCode" <> 'Successful') THEN 1 WHEN NOT ("CloseCode" <> 'Successful') THEN 0 END) / count(*) AS numeric),  1) AS double precision) AS change_fail_pct
+             / NULLIF(count(*), 0) AS numeric),  1) AS double precision)                     AS rollback_pct,
+       CAST(round(CAST(100.0 * sum(CASE WHEN ("CloseCode" <> 'Successful') THEN 1 WHEN NOT ("CloseCode" <> 'Successful') THEN 0 END) / NULLIF(count(*), 0) AS numeric),  1) AS double precision) AS change_fail_pct
 FROM "ReleaseTrains" WHERE "WorkspaceId" IN (SELECT value FROM app_json_each(@ws)) AND (@type IS NULL OR "ReleaseTypeId" = @type) AND "CurrentStatus" = 'Complete' AND substr(CAST("ActualEndAt" AS text), 1, 10) BETWEEN @from AND @to;
 
 -- M11 Freeze exceptions — overrides granted, and approval lead time (hours before expiry)
@@ -136,13 +136,13 @@ WHERE f."WorkspaceId" IN (SELECT value FROM app_json_each(@ws)) AND substr(CAST(
 -- name: comms_timeliness
 SELECT count(*) AS scheduled, sum(CASE WHEN ("SentAt" IS NOT NULL AND "SentAt" <= "DueAt") THEN 1 WHEN NOT ("SentAt" IS NOT NULL AND "SentAt" <= "DueAt") THEN 0 END) AS on_time,
        sum(CASE WHEN ("SentAt" IS NULL AND "DueAt" < @now) THEN 1 WHEN NOT ("SentAt" IS NULL AND "DueAt" < @now) THEN 0 END) AS missed,
-       CAST(round(CAST(100.0 * sum(CASE WHEN ("SentAt" IS NOT NULL AND "SentAt" <= "DueAt") THEN 1 WHEN NOT ("SentAt" IS NOT NULL AND "SentAt" <= "DueAt") THEN 0 END) / count(*) AS numeric),  1) AS double precision) AS on_time_pct
+       CAST(round(CAST(100.0 * sum(CASE WHEN ("SentAt" IS NOT NULL AND "SentAt" <= "DueAt") THEN 1 WHEN NOT ("SentAt" IS NOT NULL AND "SentAt" <= "DueAt") THEN 0 END) / NULLIF(count(*), 0) AS numeric),  1) AS double precision) AS on_time_pct
 FROM "CommSchedule" WHERE "ReleaseTrainId" IN (SELECT "Id" FROM "ReleaseTrains" WHERE "WorkspaceId" IN (SELECT value FROM app_json_each(@ws)) AND (@type IS NULL OR "ReleaseTypeId" = @type)) AND substr(CAST("DueAt" AS text), 1, 10) BETWEEN @from AND @to;
 
 -- M13 Waiver rate — share of Compliance gates passed by waiver (a governance smell when rising)
 -- name: waiver_rate
 SELECT to_char(CAST( g."CertifiedAt" AS timestamp), 'YYYY-MM') AS month, count(*) AS compliance_gates,
-       sum(CASE WHEN (g."Status" = 'Waived') THEN 1 WHEN NOT (g."Status" = 'Waived') THEN 0 END) AS waived, CAST(round(CAST(100.0 * sum(CASE WHEN (g."Status" = 'Waived') THEN 1 WHEN NOT (g."Status" = 'Waived') THEN 0 END) / count(*) AS numeric),  1) AS double precision) AS waived_pct
+       sum(CASE WHEN (g."Status" = 'Waived') THEN 1 WHEN NOT (g."Status" = 'Waived') THEN 0 END) AS waived, CAST(round(CAST(100.0 * sum(CASE WHEN (g."Status" = 'Waived') THEN 1 WHEN NOT (g."Status" = 'Waived') THEN 0 END) / NULLIF(count(*), 0) AS numeric),  1) AS double precision) AS waived_pct
 FROM "StageGates" g WHERE g."ReleaseTrainId" IN (SELECT "Id" FROM "ReleaseTrains" WHERE "WorkspaceId" IN (SELECT value FROM app_json_each(@ws)) AND (@type IS NULL OR "ReleaseTypeId" = @type)) AND g."GateClass" = 'Compliance' AND g."CertifiedAt" IS NOT NULL
   AND substr(CAST(g."CertifiedAt" AS text), 1, 10) BETWEEN @from AND @to GROUP BY month ORDER BY month;
 
@@ -248,12 +248,12 @@ WITH rel AS (
   SELECT workspace, team, release_type, version, segment, quarter, track, max(CASE WHEN rn = (n + 1) / 2 THEN slip END) AS median_slip FROM ranked GROUP BY workspace, team, release_type, version, segment, quarter, track
 )
 SELECT workspace, team, release_type, version, segment, quarter, track, count(*) AS completed, count(slip) AS measured, sum(CASE WHEN (slip <= 0) THEN 1 WHEN NOT (slip <= 0) THEN 0 END) AS on_time,
-       CAST(round(CAST(100.0 * sum(CASE WHEN (slip <= 0) THEN 1 WHEN NOT (slip <= 0) THEN 0 END) / count(slip) AS numeric),  1) AS double precision) AS on_time_pct,
+       CAST(round(CAST(100.0 * sum(CASE WHEN (slip <= 0) THEN 1 WHEN NOT (slip <= 0) THEN 0 END) / NULLIF(count(slip), 0) AS numeric),  1) AS double precision) AS on_time_pct,
        (SELECT m.median_slip FROM med m WHERE m.workspace = c.workspace AND m.team = c.team AND m.release_type = c.release_type AND m.version = c.version
                                           AND m.segment = c.segment AND m.quarter = c.quarter AND m.track = c.track) AS median_slip_days,
        max(slip) AS max_slip_days,
        sum(CASE WHEN (close_code <> 'Successful') THEN 1 WHEN NOT (close_code <> 'Successful') THEN 0 END) AS change_failed,
-       CAST(round(CAST(100.0 * sum(CASE WHEN (close_code <> 'Successful') THEN 1 WHEN NOT (close_code <> 'Successful') THEN 0 END) / count(*) AS numeric),  1) AS double precision) AS change_fail_pct
+       CAST(round(CAST(100.0 * sum(CASE WHEN (close_code <> 'Successful') THEN 1 WHEN NOT (close_code <> 'Successful') THEN 0 END) / NULLIF(count(*), 0) AS numeric),  1) AS double precision) AS change_fail_pct
 FROM c GROUP BY workspace, team, release_type, version, segment, quarter, track
 ORDER BY quarter, workspace, team, release_type, version, segment, track;
 
@@ -519,7 +519,7 @@ WITH rel AS (
   WHERE p."FinishedAt" IS NOT NULL AND substr(CAST(p."FinishedAt" AS text), 1, 10) BETWEEN @from AND @to
 )
 SELECT workspace, team, release_type, version, segment, quarter, count(*) AS deployments, sum(CASE WHEN (state = 'Successful') THEN 1 WHEN NOT (state = 'Successful') THEN 0 END) AS successful, sum(CASE WHEN (state = 'Failed') THEN 1 WHEN NOT (state = 'Failed') THEN 0 END) AS failed, sum(CASE WHEN (state = 'RolledBack') THEN 1 WHEN NOT (state = 'RolledBack') THEN 0 END) AS rolled_back,
-       CAST(round(CAST(100.0 * sum(CASE WHEN (state = 'Successful') THEN 1 WHEN NOT (state = 'Successful') THEN 0 END) / count(*) AS numeric),  1) AS double precision) AS success_pct, sum(breaches) AS breaches, sum(availability_breaches) AS availability_breaches
+       CAST(round(CAST(100.0 * sum(CASE WHEN (state = 'Successful') THEN 1 WHEN NOT (state = 'Successful') THEN 0 END) / NULLIF(count(*), 0) AS numeric),  1) AS double precision) AS success_pct, sum(breaches) AS breaches, sum(availability_breaches) AS availability_breaches
 FROM d GROUP BY workspace, team, release_type, version, segment, quarter
 ORDER BY quarter, workspace, team, release_type, version, segment;
 
@@ -609,7 +609,7 @@ ORDER BY ord, CASE change_type WHEN 'Standard' THEN 1 WHEN 'Normal' THEN 2 WHEN 
 -- M27 Emergency share — of the change requests raised in the period (Cancelled ones not counted), how many were Emergency. CAB module (REOS-181)
 -- name: emergency_share
 SELECT count(*) AS changes, coalesce(sum(CASE WHEN (c."ChangeType" = 'Standard') THEN 1 WHEN NOT (c."ChangeType" = 'Standard') THEN 0 END), 0) AS standard, coalesce(sum(CASE WHEN (c."ChangeType" = 'Normal') THEN 1 WHEN NOT (c."ChangeType" = 'Normal') THEN 0 END), 0) AS normal, coalesce(sum(CASE WHEN (c."ChangeType" = 'Emergency') THEN 1 WHEN NOT (c."ChangeType" = 'Emergency') THEN 0 END), 0) AS emergency,
-       CAST(round(CAST(100.0 * sum(CASE WHEN (c."ChangeType" = 'Emergency') THEN 1 WHEN NOT (c."ChangeType" = 'Emergency') THEN 0 END) / count(*) AS numeric),  1) AS double precision) AS emergency_pct
+       CAST(round(CAST(100.0 * sum(CASE WHEN (c."ChangeType" = 'Emergency') THEN 1 WHEN NOT (c."ChangeType" = 'Emergency') THEN 0 END) / NULLIF(count(*), 0) AS numeric),  1) AS double precision) AS emergency_pct
 FROM "ChangeRequests" c
 WHERE c."WorkspaceId" IN (SELECT value FROM app_json_each(@ws))
   AND EXISTS (SELECT 1 FROM "WorkspaceModules" m WHERE m."WorkspaceId" = c."WorkspaceId" AND m."ModuleKey" = 'cab' AND m."Enabled" = 1)
@@ -629,7 +629,7 @@ WITH chg AS (
   SELECT change_type, measured, failed, 0 AS ord FROM chg UNION ALL SELECT 'All', measured, failed, 1 FROM chg
 )
 SELECT change_type, count(*) AS implemented, sum(measured) AS measured, sum(measured * failed) AS failed,
-       CAST(round(CAST(100.0 * sum(measured * failed) / nullif(sum(measured), 0) AS numeric),  1) AS double precision) AS change_fail_pct
+       CAST(round(CAST(100.0 * sum(measured * failed) / NULLIF(nullif(sum(measured), 0), 0) AS numeric),  1) AS double precision) AS change_fail_pct
 FROM grp GROUP BY change_type, ord
 ORDER BY ord, CASE change_type WHEN 'Standard' THEN 1 WHEN 'Normal' THEN 2 WHEN 'Emergency' THEN 3 ELSE 4 END;
 
@@ -679,7 +679,7 @@ WITH certified AS (
   SELECT "GateName", first_pass FROM certified UNION ALL SELECT 'All gates', first_pass FROM certified
 )
 SELECT "GateName", count(*) AS certified, sum(first_pass) AS first_pass, count(*) - sum(first_pass) AS not_first_pass,
-       CASE WHEN count(*) >= 3 THEN CAST(round(CAST(100.0 * sum(first_pass) / count(*) AS numeric),  1) AS double precision) END AS first_pass_pct
+       CASE WHEN count(*) >= 3 THEN CAST(round(CAST(100.0 * sum(first_pass) / NULLIF(count(*), 0) AS numeric),  1) AS double precision) END AS first_pass_pct
 FROM grp GROUP BY "GateName" ORDER BY "GateName" = 'All gates' DESC, "GateName";
 
 -- M31 Gate waiver rate — waivers granted in the period per gate name, against the gates certified or waived in it (REOS-215)
@@ -698,7 +698,7 @@ WITH decided AS (
   SELECT n."GateName", (SELECT count(*) FROM decided d WHERE d."GateName" = n."GateName") AS decided, (SELECT count(*) FROM granted w WHERE w."GateName" = n."GateName") AS waivers, 1 AS ord FROM names n
   UNION ALL SELECT 'All gates', (SELECT count(*) FROM decided), (SELECT count(*) FROM granted), 0
 )
-SELECT "GateName", decided, waivers AS waivers_granted, CASE WHEN decided >= 3 THEN CAST(round(CAST(100.0 * waivers / decided AS numeric),  1) AS double precision) END AS waiver_pct
+SELECT "GateName", decided, waivers AS waivers_granted, CASE WHEN decided >= 3 THEN CAST(round(CAST(100.0 * waivers / NULLIF(decided, 0) AS numeric),  1) AS double precision) END AS waiver_pct
 FROM per WHERE ord = 0 OR waivers > 0 OR decided > 0 ORDER BY ord, "GateName";
 
 -- M32 Gate waiver reasons — waivers granted in the period grouped by the reason as written (trimmed, case folded). Waivers carry no reason code in the schema, so identical wording is the grouping (REOS-215)

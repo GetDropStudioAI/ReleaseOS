@@ -50,7 +50,7 @@ public class LeadershipApiTests
         return new(f, rte, viewer, rteId, vid);
     }
 
-    [SqliteOnlyFact("analytics by design: the leadership page is built from db/analytics.sql (SQLite SQL, not ported to Postgres, REOS-198 step 3)")]
+    [Fact]
     public async Task The_page_carries_exactly_the_figures_of_the_digest_built_for_the_same_instant_with_the_previous_digest_comparison()
     {
         using var e = await Start();
@@ -85,7 +85,7 @@ public class LeadershipApiTests
         foreach (var r in page.GetProperty("model").GetProperty("releases").EnumerateArray()) { Assert.Contains(r.GetProperty("health").GetString(), new[] { "On track", "At risk", "Off track" }); Assert.False(string.IsNullOrWhiteSpace(r.GetProperty("reason").GetString())); }
     }
 
-    [SqliteOnlyFact("analytics by design: the leadership page is built from db/analytics.sql (SQLite SQL, not ported to Postgres, REOS-198 step 3)")]
+    [Fact]
     public async Task A_figure_that_cannot_be_computed_is_a_dash_with_the_reason_in_the_data_quality_footer_never_zero()
     {
         using var e = await Start();
@@ -99,7 +99,7 @@ public class LeadershipApiTests
         Assert.Contains("Week-on-week change", gaps);   // no digest has been sent yet
     }
 
-    [SqliteOnlyFact("analytics by design: the leadership page is built from db/analytics.sql (SQLite SQL, not ported to Postgres, REOS-198 step 3)")]
+    [Fact]
     public async Task A_Viewer_reads_it_and_every_non_GET_call_under_it_is_refused_while_nothing_is_written()
     {
         using var e = await Start();
@@ -119,7 +119,7 @@ public class LeadershipApiTests
         Assert.Equal(HttpStatusCode.UnprocessableEntity, (await e.Viewer.GetAsync("/api/v1/leadership?scope=Everything")).StatusCode);
     }
 
-    [SqliteOnlyFact("analytics by design: the leadership page is built from db/analytics.sql (SQLite SQL, not ported to Postgres, REOS-198 step 3)")]
+    [Fact]
     public async Task A_role_sees_only_the_releases_it_may_read_across_two_workspaces()
     {
         using var e = await Start();
@@ -139,7 +139,7 @@ public class LeadershipApiTests
         Assert.NotEqual(HttpStatusCode.OK, (await e.Viewer.GetAsync("/api/v1/w/secret/leadership")).StatusCode);
     }
 
-    [SqliteOnlyFact("analytics by design: the leadership page is built from db/analytics.sql (SQLite SQL, not ported to Postgres, REOS-198 step 3)")]
+    [Fact]
     public async Task The_export_menus_report_is_listed_for_a_Viewer_and_its_csv_and_html_hold_the_pages_figures()
     {
         using var e = await Start();

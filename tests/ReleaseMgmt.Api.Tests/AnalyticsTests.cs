@@ -234,7 +234,7 @@ public class AnalyticsTests(AnalyticsFixture fx) : IClassFixture<AnalyticsFixtur
         Assert.Equal("2026-04-01", body.GetProperty("from").GetString());
     }
 
-    [SqliteOnlyTheory("analytics by design: reads the SQLite seed fixture through db/analytics.sql, which is SQLite SQL and is not ported to Postgres (REOS-198 step 3)")]
+    [SqliteOnlyTheory("by design: reads the committed SQLite seed fixture (fixtures/seed.db) through the SQLite analytics connection; the same figures are proven on Postgres by tests/reference/test_analytics_parity.py (REOS-198)")]
     [InlineData("from=2026-01-01'%20OR%20'1'='1&to=2026-12-31")]
     [InlineData("from=2026-01-01&to=2026-12-31'%3B%20DROP%20TABLE%20ReleaseTrains%3B--")]
     [InlineData("from=2026-01-01&to=2026-12-31&now=x'%3B%20DELETE%20FROM%20Blockers%3B--")]
@@ -288,7 +288,7 @@ public class AnalyticsTests(AnalyticsFixture fx) : IClassFixture<AnalyticsFixtur
     }
 
     // ---- read-only and untouched ------------------------------------------------------------------------------------------------------
-    [SqliteOnlyFact("analytics by design: reads the SQLite seed fixture through db/analytics.sql, which is SQLite SQL and is not ported to Postgres (REOS-198 step 3)")]
+    [SqliteOnlyFact("by design: reads the committed SQLite seed fixture (fixtures/seed.db) through the SQLite analytics connection; the same figures are proven on Postgres by tests/reference/test_analytics_parity.py (REOS-198)")]
     public async Task The_analytics_connection_cannot_write()
     {
         var factory = new SqliteAnalyticsConnectionFactory(fx.SeedCopy);
@@ -300,7 +300,7 @@ public class AnalyticsTests(AnalyticsFixture fx) : IClassFixture<AnalyticsFixtur
         Assert.Equal(1L, cmd.ExecuteScalar());
     }
 
-    [SqliteOnlyFact("analytics by design: reads the SQLite seed fixture through db/analytics.sql, which is SQLite SQL and is not ported to Postgres (REOS-198 step 3)")]
+    [SqliteOnlyFact("by design: reads the committed SQLite seed fixture (fixtures/seed.db) through the SQLite analytics connection; the same figures are proven on Postgres by tests/reference/test_analytics_parity.py (REOS-198)")]
     public async Task Running_every_metric_never_modifies_the_seed_and_the_seed_is_not_migrated()
     {
         foreach (var i in Enumerable.Range(1, 24)) await Service.RunAsync($"M{i}", ExpectedWindow());

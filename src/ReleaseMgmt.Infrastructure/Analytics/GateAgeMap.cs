@@ -1,6 +1,8 @@
 using System.Globalization;
 using System.Text.Json;
-using Microsoft.Data.Sqlite;
+using System.Data;
+using System.Data.Common;
+using Npgsql;
 using ReleaseMgmt.Domain.Services;
 
 namespace ReleaseMgmt.Infrastructure.Analytics;
@@ -13,15 +15,17 @@ namespace ReleaseMgmt.Infrastructure.Analytics;
 /// </summary>
 public sealed class GateAgeMap
 {
-    public async Task<string> JsonAsync(SqliteConnection conn, IReadOnlyList<string> workspaces, string localDay, CancellationToken ct = default)
+    public async Task<string> JsonAsync(DbConnection conn, IReadOnlyList<string> workspaces, string localDay, CancellationToken ct = default)
     {
         var scope = JsonSerializer.Serialize(workspaces);
         var today = DateOnly.ParseExact(localDay, "yyyy-MM-dd", CultureInfo.InvariantCulture);
         var holidays = new Dictionary<string, HashSet<DateOnly>>(StringComparer.Ordinal);
         await using (var cmd = conn.CreateCommand())
         {
-            cmd.CommandText = "SELECT WorkspaceId, Day FROM Holidays WHERE WorkspaceId IN (SELECT value FROM json_each($ws))";
-            cmd.Parameters.AddWithValue("$ws", scope);
+            cmd.CommandText = AnalyticsCommands.IsPostgres(conn)
+                ? "SELECT \"WorkspaceId\", \"Day\" FROM \"Holidays\" WHERE \"WorkspaceId\" IN (SELECT value FROM app_json_each(@ws))"
+                : "SELECT WorkspaceId, Day FROM Holidays WHERE WorkspaceId IN (SELECT value FROM json_each($ws))";
+            AnalyticsCommands.Text(cmd, "ws", scope);
             await using var r = await cmd.ExecuteReaderAsync(ct);
             while (await r.ReadAsync(ct))
             {
@@ -32,13 +36,19 @@ public sealed class GateAgeMap
         var days = new SortedDictionary<string, int>(StringComparer.Ordinal);
         await using (var cmd = conn.CreateCommand())
         {
-            cmd.CommandText = """
+            cmd.CommandText = AnalyticsCommands.IsPostgres(conn)
+                ? """
+                SELECT g."Id", t."WorkspaceId", g."DueOn"
+                FROM "StageGates" g JOIN "ReleaseTrains" t ON t."Id" = g."ReleaseTrainId"
+                WHERE t."WorkspaceId" IN (SELECT value FROM app_json_each(@ws)) AND t."ArchivedAt" IS NULL AND g."Status" NOT IN ('Certified', 'Waived') AND g."DueOn" < @today
+                """
+                : """
                 SELECT g.Id, t.WorkspaceId, g.DueOn
                 FROM StageGates g JOIN ReleaseTrains t ON t.Id = g.ReleaseTrainId
                 WHERE t.WorkspaceId IN (SELECT value FROM json_each($ws)) AND t.ArchivedAt IS NULL AND g.Status NOT IN ('Certified', 'Waived') AND g.DueOn < $today
                 """;
-            cmd.Parameters.AddWithValue("$ws", scope);
-            cmd.Parameters.AddWithValue("$today", localDay);
+            AnalyticsCommands.Text(cmd, "ws", scope);
+            AnalyticsCommands.Text(cmd, "today", localDay);
             await using var r = await cmd.ExecuteReaderAsync(ct);
             while (await r.ReadAsync(ct))
             {

@@ -10,6 +10,7 @@ on:
     paths:
       - 'db/**'
       - 'tools/gen_pg_schema.py'
+      - 'tools/gen_pg_analytics.py'
       - 'docs/TENANCY.md'
       - 'tools/migrate_sqlite_to_pg.py'
       - 'tools/verify_audit_chain.py'
@@ -58,9 +59,11 @@ jobs:
         run: |
           python tests/reference/test_schema.py --dialect postgres --report | tee oracle-postgres.log
           tail -n 25 oracle-postgres.log | grep -E "^[0-9]+ passed, 0 failed" > /dev/null
+      - name: "db/analytics.pg.sql is what tools/gen_pg_analytics.py generates from db/analytics.sql (REOS-198)"
+        run: python tools/gen_pg_analytics.py --check
       - name: "Same-event trigger order: manifest, batch-1 pairs and cascades, Postgres against SQLite (REOS-197)"
         run: python tests/reference/test_trigger_order.py
-      - name: "Rule parity: SQLite and Postgres carry the same rules and every trigger has a proving case (REOS-198)"
+      - name: "Rule parity and metric parity: same rules, every trigger proven, all 36 metrics equal on both engines (REOS-198)"
         run: python tests/reference/test_parity.py --write
       - name: "The parity test itself fails on drift (REOS-198)"
         run: python tests/reference/test_parity_selftest.py

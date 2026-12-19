@@ -6,8 +6,8 @@ export const onPostgres = process.env.E2E_DB === 'postgres'
 type TestApi = typeof base
 
 /**
- * Marks a spec file (call at the top level) or a describe block / test (call inside it) as needing a feature that is still SQLite-only (REOS-198 step 1 answers it
- * 501 NotSupportedOnProvider on Postgres: db/analytics.sql, the tenant export, the built-in backup). On Postgres it is SKIPPED, never silently: the reason is the skip
+ * Marks a spec file (call at the top level) or a describe block / test (call inside it) as needing a feature that is still SQLite-only (answered 501 NotSupportedOnProvider
+ * on Postgres: the tenant export and deletion, the built-in backup; analytics is no longer one of them, REOS-198 ported it to db/analytics.pg.sql). On Postgres it is SKIPPED, never silently: the reason is the skip
  * description, and skip-reporter.ts prints every such test with its reason at the end of the run. On SQLite it does nothing.
  */
 export function sqliteOnly(test: TestApi, reason: string): void {

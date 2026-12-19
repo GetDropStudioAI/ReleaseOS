@@ -2,10 +2,8 @@ import AxeBuilder from '@axe-core/playwright'
 import { readFileSync } from 'node:fs'
 import { expect, test, type Page } from '@playwright/test'
 import { pressTab, signIn } from './support'
-import { sqliteOnly } from '../db-provider'
 
 // REOS-227: every test in this file needs a SQLite-only feature; skipped on Postgres (E2E_DB=postgres), with the reason, never silently.
-sqliteOnly(test, 'Analytics (db/analytics.sql) is SQLite SQL: on Postgres the API answers 501 NotSupportedOnProvider (REOS-198) and the page cannot draw a chart')
 
 // REOS-47: Analytics screen. The e2e app runs the real demo seed, so this asserts SHAPES (six headline figures, a finding per chart, downloads that are real files,
 // both themes), never exact numbers. Exact numbers are pinned by the API tests (AnalyticsTests) and the web unit tests (npm test).

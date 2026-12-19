@@ -3,7 +3,6 @@ import { createHash } from 'node:crypto'
 import { readFile } from 'node:fs/promises'
 import { expect, test } from '@playwright/test'
 import { openTab, signIn, trainByTitle } from './support'
-import { sqliteOnly } from '../db-provider'
 
 // REOS-50: PDF exports on the train view. The app must be started with Pdf__QuestPdfLicense=Community (or Professional/Enterprise): the licence is the deployer's choice
 // (DECISIONS OI-2) and is never defaulted, so without it the panel must say so readably instead of queuing a job.
@@ -42,7 +41,6 @@ test('an RTE generates a release report, sees it finish and its SHA-256 matches 
 })
 
 test('a Governance Officer generates the evidence pack ZIP and its SHA-256 verifies', async ({ page }) => {
-  sqliteOnly(test, 'the audit evidence pack embeds the metric snapshot, which reads db/analytics.sql: on Postgres the export fails with NotSupportedOnProvider (REOS-198)')   // REOS-227
   test.skip(!licensed, 'needs Pdf__QuestPdfLicense')
   await signIn(page, 'gov@example.com', 'GovernanceOfficer')
   const t = await trainByTitle(page, 'Reporting')

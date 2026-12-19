@@ -11,6 +11,7 @@ on:
       - 'tests/**'
       - 'db/**'
       - 'tools/gen_pg_schema.py'
+      - 'tools/gen_pg_analytics.py'
       - '.github/workflows/dotnet-postgres.yml'
   push:
     branches: [main]

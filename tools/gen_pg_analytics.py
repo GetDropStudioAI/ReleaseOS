@@ -13,6 +13,7 @@ What is translated (every rule has a case in tests/reference/test_analytics_pari
   * instr -> strpos, json_extract(x,'$.k') -> (x::json ->> 'k'), json_each -> app_json_each (the schema's own helper)
   * round(x, n)             half away from zero on the decimal value, returned as double precision (SQLite round() is always REAL)
   * CAST(x AS INTEGER)      truncates a REAL (SQLite) instead of rounding it (Postgres); text goes straight to bigint
+  * x / y -> x / NULLIF(y, 0) (SQLite answers NULL for a zero divisor, Postgres raises an error)
   * scalar max(a,b)/min(a,b) -> greatest/least; sum(<comparison>) -> sum of 1/0/NULL (SQLite compares to an integer, Postgres to a boolean)
   * identifiers are quoted like the schema's (gen_pg_schema.translate_sql), IS / IS NOT become IS [NOT] DISTINCT FROM
   * every statement ends with an explicit text ordering in the file's own ORDER BY; text sorts under COLLATE "C" (SQLite's binary order), see ORDER BY below
@@ -100,6 +101,29 @@ def _has_top_level_comparison(tokens):
 
 def _timestamp(expr_tokens):
     return [W("CAST"), P("(")] + expr_tokens + [W(" AS timestamp"), P(")")]
+
+
+def safe_division(tokens):
+    """SQLite answers NULL for x / 0; Postgres raises 'division by zero' (an empty period divides a sum by a count of 0): the divisor becomes NULLIF(divisor, 0). A non-zero literal divisor is left alone."""
+    out, i = [], 0
+    while i < len(tokens):
+        t = tokens[i]
+        if t == P("/"):
+            end = g._operand_right(tokens, i)
+            start = g.next_sig(tokens, i)
+            if end is not None:
+                operand = tokens[start:end + 1]
+                if not (len(operand) == 1 and operand[0][0] == "num" and float(operand[0][1]) != 0):
+                    out.append(t)
+                    out.extend(tokens[i + 1:start])
+                    out.append(W("NULLIF("))
+                    out.extend(safe_division(operand))
+                    out.append(W(", 0)"))
+                    i = end + 1
+                    continue
+        out.append(t)
+        i += 1
+    return out
 
 
 def rewrite(tokens):
@@ -195,7 +219,7 @@ def quote_aliases(text):
 
 
 def translate(sql, idents):
-    tokens = rewrite(g.tokenize(sql))
+    tokens = rewrite(safe_division(g.tokenize(sql)))
     text = g.untok(tokens)
     text = g.translate_sql(text, idents, where="analytics")
     return params(quote_aliases(text))

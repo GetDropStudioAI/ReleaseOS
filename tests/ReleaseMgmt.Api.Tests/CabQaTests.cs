@@ -176,7 +176,7 @@ public class CabQaTests
         Assert.True(a.StatusCode == HttpStatusCode.Unauthorized, $"{route} signed out: expected 401, got {(int)a.StatusCode}");
     }
 
-    [SqliteOnlyFact("analytics by design: the CAB metrics come from db/analytics.sql, SQLite SQL not ported to Postgres (REOS-198 step 3)")]
+    [Fact]
     public async Task The_four_analytics_metrics_of_the_module_are_readable_by_every_role_and_a_signed_out_call_gets_401()
     {
         using var w = await Make(enabled: true);

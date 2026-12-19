@@ -99,9 +99,9 @@ public static class RawSql
                  $"FROM information_schema.columns c WHERE c.table_schema = 'public' AND c.table_name = {m.Groups[1].Value})", RegexOptions.IgnoreCase);
         st = Regex.Replace(st, @"\bpragma_index_info\(\s*([^)]+?)\s*\)",
             m => $"(SELECT a.attname::text AS name FROM pg_index i JOIN pg_class ic ON ic.oid = i.indexrelid JOIN pg_attribute a ON a.attrelid = i.indrelid AND a.attnum = ANY (i.indkey) WHERE ic.relname = {m.Groups[1].Value} ORDER BY array_position(i.indkey::int2[], a.attnum))", RegexOptions.IgnoreCase);
-        st = Regex.Replace(st, @"\bIS\s+NOT\s+(?!NULL\b|TRUE\b|FALSE\b|DISTINCT\b)", "IS DISTINCT FROM ", RegexOptions.IgnoreCase);
-        st = Regex.Replace(st, @"\bIS\s+(?!NOT\b|NULL\b|TRUE\b|FALSE\b|DISTINCT\b)", "IS NOT DISTINCT FROM ", RegexOptions.IgnoreCase);
-        return st;
+        // outside string literals only: message templates and test data contain the words "is not" / "is"
+        return Regex.Replace(st, @"'(?:[^']|'')*'|\bIS\s+NOT\s+(?!NULL\b|TRUE\b|FALSE\b|DISTINCT\b)|\bIS\s+(?!NOT\b|NULL\b|TRUE\b|FALSE\b|DISTINCT\b)", m =>
+            m.Value[0] == '\'' ? m.Value : Regex.IsMatch(m.Value, @"^IS\s+NOT\s", RegexOptions.IgnoreCase) ? "IS DISTINCT FROM " : "IS NOT DISTINCT FROM ", RegexOptions.IgnoreCase);
     }
 
     private static readonly Dictionary<string, string> ReplaceKeys = new(StringComparer.Ordinal) { ["Holidays"] = "WorkspaceId, Day", ["ChangeRecords"] = "ReleaseTrainId" };

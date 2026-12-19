@@ -3164,3 +3164,19 @@ Built to: `verify-audit` reads a SQLite file and (REOS-224) refuses a Postgres h
 Infrastructure suite on Postgres (88 failing for test-side SQL, Q-224f) is not touched by this story's pass: the work order named the Api suite. Dropped by Postgres in the Api suite only; the `PgTestDb` Rewrite/Scalar/NonQuery shim of the first REOS-226 pass was removed in favour of `RawSql`.
 <!-- <<< REOS-226b <<< -->
 
+<!-- >>> REOS-226c >>> -->
+### Q-226f: the Postgres .NET workflow is non-gating and starts Postgres with `docker run`
+Built to, say if wrong: `.github/workflows/dotnet-postgres.yml` is not a required check yet (as e2e-postgres.yml); it starts Postgres 16 in a step with `-c max_connections=3000` because GitHub `services:` cannot pass a container command; Api is sharded in 3 chunks with `tools/test_chunks.py`. Say when it should become required.
+
+### Q-226g: `RawSql` also translates `sqlite_master`, `pragma_table_info`, `pragma_index_info` and `IS [NOT] <value>`
+Built to, say if wrong: same decision as Q-226b (tests keep SQLite's spelling), extended to the catalog reads the trigger suite uses; the catalog view strips the `tN_` trigger prefix so names and counts match `db/schema.sql`.
+
+### Q-226h: the two WebhookUrlProtection upgrade tests are `SqliteOnly`
+Built to, say if wrong: `WebhookUrlProtectionUpgrade` rebuilds a legacy SQLite table through a SQLite connection string; a Postgres database is created from the current schema and cannot hold plaintext addresses, so there is nothing to port. Listed as by design in docs/reviews/REOS-226.md.
+<!-- <<< REOS-226c <<< -->
+
+
+<!-- >>> REOS-226d >>> -->
+### Q-226i: the audit sealer on Postgres waits for in-flight audit writers
+Built to, say if wrong: on Postgres `AuditChainService` locks `AuditEvents` (SHARE ROW EXCLUSIVE, NOWAIT, 5 tries 25 ms apart) so it never seals past an uncommitted lower Id; new audit INSERTs wait for one seal batch. The alternative (an outbox or a per-row "committed" marker) would be a schema change.
+<!-- <<< REOS-226d <<< -->

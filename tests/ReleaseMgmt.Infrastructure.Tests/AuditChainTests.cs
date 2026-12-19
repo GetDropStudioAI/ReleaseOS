@@ -2,6 +2,7 @@ using System.Data.Common;
 using System.Diagnostics;
 using Microsoft.Data.Sqlite;
 using ReleaseMgmt.Domain.Services;
+using ReleaseMgmt.Tests.Shared;
 using ReleaseMgmt.Infrastructure.Services;
 using static ReleaseMgmt.Infrastructure.Tests.OpsKit;
 
@@ -260,6 +261,32 @@ public sealed class AuditChainTests(TriggerSuiteFixture fx) : IClassFixture<Trig
         foreach (var c in await k.Chain.VerifyAllAsync()) Assert.Equal("Verified", c.Status);
         Assert.Equal(120, k.Count("SELECT SealedCount FROM AuditChainHeads WHERE ChainId='default'"));
         Assert.Equal(120, k.Count("SELECT SealedCount FROM AuditChainHeads WHERE ChainId='*'"));
+    }
+
+    /// <summary>
+    /// REOS-226: on Postgres an Id is drawn when the INSERT runs and the row commits later. A row with a lower Id still in flight must hold the sealer back, or a later committed row is sealed first and the slow one ends up
+    /// "added behind the chain" for good (seen once on a slow CI runner). On SQLite there is one writer, so the situation cannot arise and the test has nothing to do.
+    /// </summary>
+    [Fact]
+    public async Task A_row_still_in_flight_holds_back_the_rows_after_it_and_the_chain_stays_whole()
+    {
+        if (!TestProvider.IsPostgres) return;   // SQLite: the slow writer would hold the database write lock, so no later row can commit before it
+        var k = Kit();
+        using var slow = TestDb.Open(k.Path);
+        using var tx = slow.BeginTransaction();
+        using (var cmd = slow.CreateCommand())
+        {
+            cmd.Transaction = tx;
+            RawSql.Bind(cmd, "INSERT INTO AuditEvents(OccurredAt,ActorUserId,EntityType,EntityId,Action,WorkspaceId) VALUES(?,?,'Probe','p1','Slow',?)", [Iso(T0), "rte", "default"]);
+            cmd.ExecuteNonQuery();
+        }
+        Event(k, "Fast");   // committed after the slow row drew a lower Id
+        Assert.Equal(0, await k.Chain.SealPendingAsync());
+        Assert.Equal(0, k.Count("SELECT count(*) FROM AuditEvents WHERE Hash IS NOT NULL"));
+        tx.Commit();
+        Assert.Equal(2, await k.Chain.SealPendingAsync());
+        Assert.Equal(0, k.Count("SELECT count(*) FROM AuditEvents WHERE Hash IS NULL"));
+        foreach (var c in await k.Chain.VerifyAllAsync()) Assert.Equal("Verified", c.Status);
     }
 
     [SqliteOnlyFact("copies the database file with SQLite's online backup")]

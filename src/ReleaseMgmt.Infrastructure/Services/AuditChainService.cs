@@ -86,12 +86,17 @@ public sealed class AuditChainService(IDbContextFactory<ReleaseDbContext> dbf, T
 
     /// <summary>The write lock up front (no snapshot to go stale between reading the head and writing). SQLite: BEGIN IMMEDIATE. Postgres has no database write lock, so the equivalent is a transaction that
     /// first takes a transaction-scoped advisory lock named for the sealer: a second sealer (another host) waits here, and then sees the head the first one wrote.</summary>
-    private static async Task<DbTransaction?> BeginSeal(DbConnection c, CancellationToken ct)
+    private static async Task<(bool Ok, DbTransaction? Tx)> BeginSeal(DbConnection c, CancellationToken ct)
     {
-        if (!IsPostgres(c)) { await Exec(c, "BEGIN IMMEDIATE", ct); return null; }
+        if (!IsPostgres(c)) { await Exec(c, "BEGIN IMMEDIATE", ct); return (true, null); }
         var tx = await c.BeginTransactionAsync(ct);
         await Exec(c, tx, "SELECT pg_advisory_xact_lock(hashtext('reos.audit.seal'))", ct);
-        return tx;
+        // REOS-226: SQLite has one writer, so every row below the head is committed when the sealer looks. Postgres draws an Id when the INSERT runs and commits later: a row with a lower Id can still be in flight while a higher one
+        // is committed and sealed, and the sealer (which reads Id > head) would never seal it; verification would call it "added behind the chain". So the sealer takes a lock that conflicts with an INSERT in flight (SHARE ROW EXCLUSIVE)
+        // and never waits for it (NOWAIT): if a writer is mid-transaction the pass is skipped and tried again a moment later; while the sealer holds it (one short batch) a new INSERT waits for it.
+        try { await Exec(c, tx, "LOCK TABLE \"AuditEvents\" IN SHARE ROW EXCLUSIVE MODE NOWAIT", ct); }
+        catch (PostgresException e) when (e.SqlState == PostgresErrorCodes.LockNotAvailable) { await tx.RollbackAsync(ct); return (false, null); }
+        return (true, tx);
     }
 
     private async Task<int> SealChainAsync(DbConnection c, string chain, CancellationToken ct)
@@ -99,7 +104,14 @@ public sealed class AuditChainService(IDbContextFactory<ReleaseDbContext> dbf, T
         var total = 0;
         while (true)
         {
-            var tx = await BeginSeal(c, ct);
+            DbTransaction? tx = null;
+            for (var attempt = 0; ; attempt++)   // a writer in flight on Postgres: wait a moment and look again, a few times; the timer and the commit signal come back anyway
+            {
+                bool ok; (ok, tx) = await BeginSeal(c, ct);
+                if (ok) break;
+                if (attempt >= 4) return total;
+                await Task.Delay(25, ct);
+            }
             try
             {
                 long lastId = 0; var lastHash = AuditChain.Genesis;

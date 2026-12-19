@@ -1,0 +1,86 @@
+name: .NET tests on Postgres
+
+# REOS-226: the Infrastructure and Api xUnit suites against Postgres (REOS_TEST_PROVIDER=Postgres, REOS_PG_DSN), the same tests ci.yml runs on SQLite.
+# NOT a required check yet (docs/QUESTIONS.md, REOS-226): a failure here is a provider difference to fix, never a test to skip. fail-fast is off so every part reports.
+# Tests that only make sense on SQLite carry [SqliteOnlyFact]/[SqliteOnlyTheory]; the runner reports them as Skipped with the reason, and docs/reviews/REOS-226.md lists every one.
+# The Postgres server is started by a step (docker run), not by `services:`, because the Api harness opens one database per test class and needs max_connections=3000, which a service container cannot be given (no command).
+on:
+  pull_request:
+    paths:
+      - 'src/**'
+      - 'tests/**'
+      - 'db/**'
+      - 'tools/gen_pg_schema.py'
+      - '.github/workflows/dotnet-postgres.yml'
+  push:
+    branches: [main]
+  schedule:
+    - cron: '17 4 * * *'   # nightly, UTC
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  dotnet-postgres:
+    name: dotnet-postgres (${{ matrix.part }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 240
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [infrastructure, api-1, api-2, api-3]
+    env:
+      REOS_TEST_PROVIDER: Postgres
+      REOS_PG_DSN: postgresql://postgres:postgres@localhost:5432/reos_test
+      Pdf__QuestPdfLicense: Evaluation   # test runs only: accepted in Development, refused in production (OI-2)
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262   # v4
+      - uses: actions/setup-dotnet@67a3573c9a986a3f9c594539f4ab511d57bb3ce9   # v4
+        with:
+          dotnet-version: 10.0.x
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020   # v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: src/ReleaseMgmt.Web/package-lock.json
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065   # v5
+        with:
+          python-version: '3.12'
+      - name: "Kernel limits for the Api harness (one host per test class: file watchers)"
+        run: sudo sysctl -w fs.inotify.max_user_instances=8192
+      - name: "Start Postgres 16 with max_connections=3000 and create the test database"
+        run: |
+          docker run -d --name pg -e POSTGRES_PASSWORD=postgres -p 5432:5432 postgres:16 -c max_connections=3000
+          for i in $(seq 1 30); do docker exec pg pg_isready -U postgres && break; sleep 2; done
+          docker exec pg psql -U postgres -c "CREATE DATABASE reos_test"
+          docker exec pg psql -U postgres -Atc "SHOW max_connections"
+      - name: Build web
+        working-directory: src/ReleaseMgmt.Web
+        run: |
+          npm ci
+          npm run build
+      - name: Build
+        run: dotnet build ReleaseMgmt.sln --configuration Release
+      - name: "Infrastructure tests on Postgres"
+        if: matrix.part == 'infrastructure'
+        run: dotnet test tests/ReleaseMgmt.Infrastructure.Tests --configuration Release --no-build --filter "Category!=Load"
+      - name: "Api tests on Postgres, chunk ${{ matrix.part }} of 3 (whole classes, tools/test_chunks.py as in ci.yml)"
+        if: startsWith(matrix.part, 'api-')
+        shell: bash
+        run: |
+          n="${{ matrix.part }}"; n="${n#api-}"
+          dotnet test tests/ReleaseMgmt.Api.Tests --configuration Release --no-build --list-tests > api-list.txt
+          python tools/test_chunks.py 3 < api-list.txt > api-chunks.txt
+          filter="$(sed -n "${n}p" api-chunks.txt)"
+          test -n "$filter" || { echo "no chunk $n"; exit 1; }
+          dotnet test tests/ReleaseMgmt.Api.Tests --configuration Release --no-build --filter "($filter)&Category!=Load"
+      - name: Keep the host logs when a part fails
+        if: failure()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02   # v4
+        with:
+          name: dotnet-postgres-${{ matrix.part }}
+          path: |
+            logs
+            **/TestResults
+          if-no-files-found: ignore

@@ -5,6 +5,7 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.Logging.Abstractions;
 using Npgsql;
+using ReleaseMgmt.Tests.Shared;
 using ReleaseMgmt.Infrastructure.Persistence;
 using ReleaseMgmt.Infrastructure.Services;
 
@@ -148,7 +149,7 @@ public static class TestDb
     /// </summary>
     public static bool IsRuleViolation(Exception e, out string text)
     {
-        if (DbRules.TryGetMessage(e, out var rule)) { text = e.Message + " | " + rule; return true; }
+        if (DbRules.TryGetMessage(e, out var rule)) { text = DbAssert.Normalise(e.Message) + " | " + rule; return true; }
         text = e.Message;
         return false;
     }

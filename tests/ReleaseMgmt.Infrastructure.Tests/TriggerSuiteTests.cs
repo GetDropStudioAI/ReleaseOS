@@ -1280,6 +1280,15 @@ INSERT INTO TemplateTasks(Id,TemplateId,TemplateGateId,TaskDescription,SequenceO
             Exec(ds, $"DROP TRIGGER {n}");
         Exec(ds, "PRAGMA ignore_check_constraints=ON");
         Exec(ds, "PRAGMA foreign_keys=OFF");
+        if (TestProvider.IsPostgres)   // the same three switches on Postgres: no CHECKs (dropped), no foreign-key checks (replica role), the tenant-move triggers still fire (ENABLE ALWAYS); REOS-226
+        {
+            using var sw = ds.CreateCommand();
+            sw.CommandText = @"DO $do$ DECLARE r record; BEGIN
+                FOR r IN SELECT conrelid::regclass AS t, conname FROM pg_constraint WHERE contype = 'c' AND connamespace = 'public'::regnamespace LOOP EXECUTE format('ALTER TABLE %s DROP CONSTRAINT %I', r.t, r.conname); END LOOP;
+                FOR r IN SELECT tgrelid::regclass AS t, tgname FROM pg_trigger WHERE NOT tgisinternal AND tgname ~ '^t[0-9]+_trg_Tn_' LOOP EXECUTE format('ALTER TABLE %s ENABLE ALWAYS TRIGGER %I', r.t, r.tgname); END LOOP;
+                END $do$; SET session_replication_role = replica;";
+            sw.ExecuteNonQuery();
+        }
         foreach (var t in roots)
         {
             var cols = Rows(ds, $"SELECT name, type, \"notnull\", dflt_value, pk FROM pragma_table_info('{t}')")

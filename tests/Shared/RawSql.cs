@@ -71,11 +71,37 @@ public static class RawSql
             var ignore = Regex.IsMatch(st, @"^\s*INSERT\s+OR\s+IGNORE\s+INTO\b", RegexOptions.IgnoreCase);
             if (ignore) st = Regex.Replace(st, @"INSERT\s+OR\s+IGNORE\s+INTO", "INSERT INTO", RegexOptions.IgnoreCase);
             st = RewriteCalls(st);
+            st = RewriteCatalog(st);
             st = Regex.Replace(st, @"\s+COLLATE\s+NOCASE\b", "", RegexOptions.IgnoreCase);
             if (ignore) st = st.TrimEnd() + " ON CONFLICT DO NOTHING";
             stmts.Add(st);
         }
         return string.Join(";", stmts);
+    }
+
+    // sqlite_master, pragma_table_info(t), pragma_index_info(i) and "IS [NOT] <value>" read from the Postgres catalog instead (REOS-226).
+    // Postgres names a trigger t<N>_<name> (the generated schema prefixes it so same-event triggers fire in file order), so the catalog view strips the prefix.
+    private const string SqliteMasterView =
+        "(SELECT table_name::text AS name, 'table'::text AS type, table_name::text AS tbl_name, NULL::text AS sql FROM information_schema.tables WHERE table_schema = 'public' AND table_type = 'BASE TABLE' " +
+        "UNION ALL SELECT regexp_replace(t.tgname, '^t[0-9]+_', '')::text, 'trigger'::text, c.relname::text, NULL::text FROM pg_trigger t JOIN pg_class c ON c.oid = t.tgrelid WHERE NOT t.tgisinternal " +
+        "UNION ALL SELECT indexname::text, 'index'::text, tablename::text, NULL::text FROM pg_indexes WHERE schemaname = 'public')";
+
+    private static string RewriteCatalog(string st)
+    {
+        if (st.Contains("sqlite_master", StringComparison.OrdinalIgnoreCase))
+            st = Regex.Replace(st, @"\bsqlite_master\b(\s+(?:AS\s+)?(?!(?:WHERE|ORDER|GROUP|LIMIT|JOIN|ON|UNION|AND|OR)\b)[A-Za-z_]\w*)?",
+                m => m.Groups[1].Success ? SqliteMasterView + m.Groups[1].Value : SqliteMasterView + " AS sqlite_master", RegexOptions.IgnoreCase);
+        st = Regex.Replace(st, @"\bpragma_table_info\(\s*([^)]+?)\s*\)",
+            m => "(SELECT c.column_name::text AS name, CASE WHEN c.data_type IN ('bigint','integer','smallint') THEN 'INTEGER' WHEN c.data_type IN ('double precision','real','numeric') THEN 'REAL' ELSE 'TEXT' END AS type, " +
+                 "CASE WHEN c.is_nullable = 'NO' THEN 1 ELSE 0 END AS \"notnull\", c.column_default::text AS dflt_value, " +
+                 "CASE WHEN EXISTS (SELECT 1 FROM information_schema.key_column_usage k JOIN information_schema.table_constraints tc ON tc.constraint_name = k.constraint_name AND tc.table_schema = k.table_schema " +
+                 "WHERE tc.constraint_type = 'PRIMARY KEY' AND k.table_schema = 'public' AND k.table_name = c.table_name AND k.column_name = c.column_name) THEN 1 ELSE 0 END AS pk " +
+                 $"FROM information_schema.columns c WHERE c.table_schema = 'public' AND c.table_name = {m.Groups[1].Value})", RegexOptions.IgnoreCase);
+        st = Regex.Replace(st, @"\bpragma_index_info\(\s*([^)]+?)\s*\)",
+            m => $"(SELECT a.attname::text AS name FROM pg_index i JOIN pg_class ic ON ic.oid = i.indexrelid JOIN pg_attribute a ON a.attrelid = i.indrelid AND a.attnum = ANY (i.indkey) WHERE ic.relname = {m.Groups[1].Value} ORDER BY array_position(i.indkey::int2[], a.attnum))", RegexOptions.IgnoreCase);
+        st = Regex.Replace(st, @"\bIS\s+NOT\s+(?!NULL\b|TRUE\b|FALSE\b|DISTINCT\b)", "IS DISTINCT FROM ", RegexOptions.IgnoreCase);
+        st = Regex.Replace(st, @"\bIS\s+(?!NOT\b|NULL\b|TRUE\b|FALSE\b|DISTINCT\b)", "IS NOT DISTINCT FROM ", RegexOptions.IgnoreCase);
+        return st;
     }
 
     private static readonly Dictionary<string, string> ReplaceKeys = new(StringComparer.Ordinal) { ["Holidays"] = "WorkspaceId, Day", ["ChangeRecords"] = "ReleaseTrainId" };

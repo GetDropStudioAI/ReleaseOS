@@ -21,7 +21,7 @@ public sealed class TenantProvisioningTests(TriggerSuiteFixture fx) : IClassFixt
 
     private sealed class Factory(string path) : IDbContextFactory<ReleaseDbContext>
     {
-        public ReleaseDbContext CreateDbContext() => new(new DbContextOptionsBuilder<ReleaseDbContext>().UseSqlite($"Data Source={path};Pooling=False").AddInterceptors(new SqliteConnectionInterceptor()).Options);
+        public ReleaseDbContext CreateDbContext() => TestDb.Context(path);
     }
 
     private ResidencyPolicy Policy(string stack)
@@ -41,7 +41,7 @@ public sealed class TenantProvisioningTests(TriggerSuiteFixture fx) : IClassFixt
 
     private static string Sql(string path, string sql)
     {
-        using var c = TriggerSuiteFixture.Open(path); using var cmd = c.CreateCommand(); cmd.CommandText = sql;
+        using var c = TriggerSuiteFixture.Open(path); using var cmd = c.CreateCommand(); TriggerSuiteFixture.Bind(cmd, sql, []);
         var v = cmd.ExecuteScalar(); return v is null or DBNull ? "" : Convert.ToString(v)!;
     }
     private static string Fail<T>(ServiceResult<T> r) => r.IsOk ? "(ok)" : string.Join(" | ", r.Failures.Select(f => $"{f.Guard}: {f.Message}"));

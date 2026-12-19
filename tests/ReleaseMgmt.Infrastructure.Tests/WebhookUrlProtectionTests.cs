@@ -60,7 +60,7 @@ public sealed class WebhookUrlProtectionTests(TriggerSuiteFixture fx) : IClassFi
         return path;
     }
 
-    [Fact]
+    [SqliteOnlyFact("WebhookUrlProtectionUpgrade is the SQLite startup upgrade (it rebuilds the legacy WebhookDestinations table through a SQLite connection string); a Postgres database is created from the current schema and never held plaintext addresses")]
     public async Task A_database_with_plaintext_addresses_is_converted_once_to_the_schema_sql_table_and_keeps_its_references()
     {
         var path = LegacyDatabase();
@@ -118,7 +118,7 @@ public sealed class WebhookUrlProtectionTests(TriggerSuiteFixture fx) : IClassFi
             $"INSERT INTO WebhookDestinations(Id,Name,Host,ProtectedUrl,UrlHmac,Kind) VALUES('w3','x','hooks.slack.com','{dup.ProtectedUrl}','{dup.UrlHmac}','Slack')")).Message);
     }
 
-    [Fact]
+    [SqliteOnlyFact("WebhookUrlProtectionUpgrade is the SQLite startup upgrade (it rebuilds the legacy WebhookDestinations table through a SQLite connection string); a Postgres database is created from the current schema and never held plaintext addresses")]
     public async Task A_lost_address_key_is_recreated_and_every_readable_row_is_rehashed_the_unreadable_are_reported()
     {
         var path = fx.FreshPath();

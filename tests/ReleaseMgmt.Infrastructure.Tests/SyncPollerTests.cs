@@ -16,7 +16,7 @@ public sealed class SyncPollerTests(TriggerSuiteFixture fx) : IClassFixture<Trig
     private record AlertRow(string Id, string Source, string Kind, long Count, bool Resolved, string? Train, string Message, string? ResolvedAt);
 
     private static List<AlertRow> Alerts(Env e, string? kind = null) =>
-        [.. e.Query("SELECT Id,SourceSystem,Kind,OccurrenceCount,IsResolved,ReleaseTrainId,ErrorMessage,ResolvedAt FROM SyncAlerts WHERE (? IS NULL OR Kind=?) ORDER BY FirstOccurredAt,Id", kind, kind)
+        [.. e.Query("SELECT Id,SourceSystem,Kind,OccurrenceCount,IsResolved,ReleaseTrainId,ErrorMessage,ResolvedAt FROM SyncAlerts WHERE (CAST(? AS TEXT) IS NULL OR Kind=?) ORDER BY FirstOccurredAt,Id", kind, kind)
             .Select(r => new AlertRow((string)r[0]!, (string)r[1]!, (string)r[2]!, (long)r[3]!, (long)r[4]! == 1, (string?)r[5], (string)r[6]!, (string?)r[7]))];
 
     private Env Sn(Action<Env>? seed = null, Dictionary<string, string?>? cfg = null)

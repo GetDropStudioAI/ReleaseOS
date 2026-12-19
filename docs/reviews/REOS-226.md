@@ -93,3 +93,61 @@ Listed with `dotnet test --filter "Category=SqliteOnly"`; each attribute carries
 - The **Infrastructure** suite on Postgres (88 failing for test-side SQL per Q-224f) was not worked in this round; the order named the Api suite. `RawSql` is shared, so most of it should now be one run away, but it is **not run or claimed**.
 - Analytics on Postgres (the 78 above).
 - Concurrency-sensitive tests ran once per slice here, not repeatedly: a flake hunt on Postgres has not been done.
+
+---
+
+# Round 3 (2026-12-19, branch `reos-s14-226c`): the Infrastructure suite on Postgres, the CI workflow, the skip list
+
+**Evidence marks:** **[V]** ran in this session. Local Postgres 16 (`max_connections=3000`), `fs.inotify.max_user_instances=8192`, `REOS_TEST_PROVIDER=Postgres`. No `db/schema.sql` change; no shipped code changed (test helpers and one workflow only), so the Api project was not re-run on SQLite; it was re-run on Postgres because the shared `RawSql` changed.
+
+## Counts per project on Postgres [V]
+
+| Project | Before (this session's first run, base `8835a5c`) | After |
+|---|---|---|
+| Infrastructure (1,054 listed) | 960 pass, **33 fail**, 61 skip (REOS-224's note said about 88) | **991 pass, 0 fail, 63 skip** |
+| Api (non-Load, 1,702) | 1,674 pass, 0 fail, 90 skip (round 2, different slicing) | **1,621 pass, 0 fail, 81 skip** (one process, 2 h 5 m) |
+| Domain (736) | no database | 736 pass, 0 fail, 0 skip (same on both providers) |
+| DrDrill (8) | takes no provider (rehearses SQLite file recovery) | 8 pass, 0 fail, 0 skip, same with the variable set |
+
+SQLite, unchanged and green: Infrastructure 1,065, Domain 736; `dotnet build ReleaseMgmt.sln -c Release --no-incremental` 0 warnings. (Listing counts differ by provider only because a skipped theory is listed as one test.)
+
+## The 33 Infrastructure failures and what fixed them
+
+| Cause | Tests | Fix (all test-side; none was a shipped-code defect) |
+|---|---:|---|
+| `sqlite_master` read in trigger-suite assertions (trigger counts, table lists) | 7 | `RawSql.ToPostgres` rewrites `sqlite_master` into a catalog view over `information_schema.tables`, `pg_trigger` (the `tN_` prefix stripped: one Postgres trigger per `db/schema.sql` trigger, 577) and `pg_indexes` |
+| `pragma_table_info(...)` (name, type, notnull, dflt_value, pk) and `pragma_index_info(...)` | 2 | rewritten to subqueries over `information_schema.columns` / `pg_index`; the "fill a row by column type" tenant-move case also drops CHECKs, sets `session_replication_role=replica` and `ENABLE ALWAYS` on the tenant-move triggers (the three PRAGMAs it needs on SQLite) |
+| `x IS NOT 'default'` (SQLite's null-safe compare) | 2 | `IS [NOT] <value>` becomes `IS [NOT] DISTINCT FROM` |
+| UNIQUE violation text: Postgres says "duplicate key value ...", the test expects SQLite's "UNIQUE" | 1 | `TestDb.IsRuleViolation` runs the message through `DbAssert.Normalise` |
+| `(? IS NULL OR Kind=?)`: Postgres cannot type a bare parameter | 13 (`SyncPollerTests`) | the test spells `CAST(? AS TEXT) IS NULL` (valid on both) |
+| `TenantProvisioningTests` built its own SQLite context and read it with raw unquoted SQL | 8 | the factory is `TestDb.Context(path)`, the scalar helper binds through the provider-aware `Bind` |
+| `WebhookUrlProtectionUpgrade` is the SQLite startup upgrade of a legacy table | 2 | `SqliteOnly`, by design (below) |
+
+## Every remaining skip on Postgres, with its reason [V]
+
+**Infrastructure: 63 skipped cases, all by design** (the SQLite file, SQLite SQL or SQLite's catalog is the thing under test; Postgres has its own oracle or answers `NotSupportedOnProvider`):
+
+| Cases | Reason | By design? |
+|---:|---|---|
+| 8 + 1 + 1 | analytics (`db/analytics.sql`, SQLite SQL, not ported by instruction): `SqliteAnalyticsConnectionFactory`, evidence pack render, report render | **by design until REOS-198 step 3** |
+| 7 | the expand/contract migrator rewrites the SQLite schema | by design |
+| 7 + 2 | tenant deletion, purge, archive and export read the SQLite catalog; on Postgres they stop with `NotSupportedOnProvider` (covered by `The_export_the_deletion_and_the_purge_are_provider_aware`) | by design (Q-224d) |
+| 6 | the EF-migrated SQLite database is compared with `db/schema.sql` (Postgres: `tests/reference/test_parity.py`) | by design |
+| 5 + 4 + 2 + 2 + 1 | the SQLite file backup (`BackupRunner`, online backup, restored file, locks and WAL) | by design |
+| 4 | the model is built on SQLite in memory | by design |
+| 3 | reads the SQLite file's bytes to prove no secret is in it | by design here; the Api suite proves the same on Postgres (`DatabaseHolds`) |
+| 2 + 2 | online-migration guard reads the SQLite migration history; the SQLite `db/upgrades` scripts | by design |
+| 2 | SQLite exception mapping on an in-memory database | by design (the Postgres mapping is `DbRules`, covered by the trigger suite) |
+| 2 | `EXPLAIN QUERY PLAN` is SQLite syntax | by design (Postgres plan: the REOS-198 oracle) |
+| 2 | `WebhookUrlProtectionUpgrade`, the SQLite startup upgrade of a legacy table | by design |
+
+**Api: 81 skipped cases (non-Load run).** 78 are analytics (the 24 metrics, executive and leadership pages, digest, scheduled reports, evidence pack, workbook, CAB metrics): **by design, and the only skips that are a real gap in the product on Postgres**, because `db/analytics.sql` answers 501 `NotSupportedOnProvider` until it is ported (not ported here, by instruction). 3 are by design: the SQLite upgrade scripts, the built-in SQLite backup, the tenant export.
+
+**Not by design (to be removed, not defended):** none in Infrastructure or Api other than the 78 + 9 analytics cases above, which are by design only while the port is outstanding. Nothing is quarantined; no test was skipped to get green except the two webhook-upgrade tests, whose subject does not exist on Postgres.
+
+## Not done
+
+- Analytics on Postgres (the 78 Api and 10 Infrastructure cases above).
+- The new CI workflow (`.github/workflows/dotnet-postgres.yml`) is written and passes `tests/tools/test_workflows.py` but has **not run on GitHub**; its first run may show runner-specific problems (Postgres start-up, timing). It is non-gating.
+- Flake hunt on Postgres (each suite ran once per provider in this round).
+

@@ -554,3 +554,13 @@ Owner: the spend, the accounts, the region choice, the plan approval in step 6, 
 
 ### 20.6 Cost estimate
 `python3 tools/infra_cost.py [--zone us|eu] [--json]` reads `infra/` and prints a monthly figure per region. Unit prices and usage are assumptions written in the script (list prices from memory, a flat EU multiplier, 100 GB egress, 500 GB storage, one NAT gateway), never a quote. Change the usage with `--nat-gateways`, `--egress-gb`, `--s3-gb`, `--log-gb`, `--waf-million-requests`, `--alb-lcu`, `--eu-multiplier`. Test: `python3 tests/tools/test_infra_cost.py`.
+
+## 22. The .NET test suites on Postgres (REOS-226)
+
+`REOS_TEST_PROVIDER=Postgres` with `REOS_PG_DSN=postgresql://<user>:<password>@<host>:5432/<db>` runs the Infrastructure and Api xUnit suites against Postgres 16 instead of SQLite (the database named in the DSN must exist; the harness clones a database per test class from it). Unset is the SQLite default, unchanged. Domain and DrDrill take no provider (Domain has no database, DrDrill rehearses SQLite file recovery), so they run the same either way.
+
+**Locally.** Postgres needs `max_connections=3000` (one cloned database per Api host, pool of 12) and the Linux host `sysctl -w fs.inotify.max_user_instances=8192`. `fsync=off` makes it faster. Infrastructure takes about 2 minutes; the Api project several hours in one process, so slice it by class as CI does.
+
+**CI.** `.github/workflows/dotnet-postgres.yml`: Ubuntu, 4 parts (`infrastructure`, `api-1`..`api-3`, the Api chunks come from `tools/test_chunks.py` exactly as in `ci.yml`), `fail-fast: false`. It runs on pull requests touching `src/`, `tests/`, `db/`, on pushes to main and nightly at 04:17 UTC. The Postgres server is started by a step (`docker run ... postgres:16 -c max_connections=3000`), not by `services:`, because GitHub service containers cannot be given a command. Chromium is not installed. **Not a required check yet** (`docs/QUESTIONS.md`, Q-226f); a failing part is a provider difference to fix, never a test to skip.
+
+**What is skipped.** Only tests tagged `[SqliteOnlyFact]`/`[SqliteOnlyTheory]`, each with its reason, reported as Skipped (`dotnet test --filter "Category=SqliteOnly"` lists them). The complete list with reasons, and which are by design, is in `docs/reviews/REOS-226.md` (round 3).

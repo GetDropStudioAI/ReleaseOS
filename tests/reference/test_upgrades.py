@@ -1169,6 +1169,25 @@ for sql, want, label in [
     except sqlite3.DatabaseError as e:
         check(want is not None and want in str(e), label + f" ({e})")
 # <<< UPGRADE 037 <<<
+# >>> UPGRADE 038 (REOS-198): four shadowed rules are dropped, the rule that answered still answers, and nothing else changes >>>
+DEAD38 = ("trg_Ws_AiCreditPacks_Update", "trg_Ws_GitHubManifests_Update", "trg_Ws_GitHubManifestItems_Update", "trg_Ws_ServiceNowCabObservations_Update")
+t38 = baseline_db()
+for s in SCRIPTS:
+    if s.name[:3] >= "038":
+        break
+    t38.executescript(s.read_text())
+before38 = shape(t38)
+rows38 = {t: t38.execute(f"SELECT COUNT(*) FROM {t}").fetchone()[0] for t in ("Users", "ReleaseTrains", "AuditEvents", "Tenants", "Workspaces")}
+check(all(("trigger", n) in before38 for n in DEAD38), "038: the four rules exist before the upgrade")
+for s in SCRIPTS:
+    if s.name.startswith("038_"):
+        t38.executescript(s.read_text())
+after38 = shape(t38)
+check({t: t38.execute(f"SELECT COUNT(*) FROM {t}").fetchone()[0] for t in rows38} == rows38, "038: existing rows are untouched")
+check(all(("trigger", n) not in after38 for n in DEAD38), "038: the four rules are gone")
+check({k: v for k, v in before38.items() if k[1] not in DEAD38} == after38, "038: nothing else changes (no table, index or other trigger)")
+check(all(("trigger", n) in after38 for n in ("trg_AiPack_Immutable", "trg_GitHub_ManifestIsSnapshot", "trg_GitHub_ManifestItemIsSnapshot", "trg_SN_CabObservationIsEvidence")), "038: the rules that shadowed them are still there")
+# <<< UPGRADE 038 <<<
 again = baseline_db()
 for s in SCRIPTS:
     again.executescript(s.read_text())

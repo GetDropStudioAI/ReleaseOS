@@ -76,7 +76,7 @@ ORDER BY t.ActualEndAt, t.Title;
 
 -- M3  Gate cycle time — first entry to InProgress until first Certified/Waived, per gate name, median and p90 (hours)
 -- name: gate_cycle_time
-WITH spans AS (
+WITH spans0 AS (
   SELECT g.GateName,
          (julianday(min(CASE WHEN tr.ToStatus IN ('Certified','Waived') THEN tr.OccurredAt END))
         - julianday(min(CASE WHEN tr.ToStatus = 'InProgress' THEN tr.OccurredAt END))) * 24.0 AS hours
@@ -85,14 +85,15 @@ WITH spans AS (
   JOIN ReleaseTrains t ON t.Id = g.ReleaseTrainId
   WHERE t.WorkspaceId IN (SELECT value FROM json_each(:ws)) AND (:type IS NULL OR t.ReleaseTypeId = :type) AND date(tr.OccurredAt) BETWEEN :from AND :to
   GROUP BY g.Id
-  HAVING hours IS NOT NULL
+), spans AS (
+  SELECT * FROM spans0 WHERE hours IS NOT NULL
 ), ranked AS (
   SELECT GateName, hours,
          row_number() OVER (PARTITION BY GateName ORDER BY hours) AS rn,
          count(*)     OVER (PARTITION BY GateName)                AS n
   FROM spans
 )
-SELECT GateName, n AS samples,
+SELECT GateName, max(n) AS samples,
        round(max(CASE WHEN rn = (n + 1) / 2 THEN hours END), 1)              AS median_h,
        round(max(CASE WHEN rn = max(1, CAST(0.9 * n + 0.999 AS INTEGER)) THEN hours END), 1) AS p90_h
 FROM ranked GROUP BY GateName ORDER BY median_h DESC, GateName;
@@ -234,7 +235,7 @@ WITH {{rel}}, f AS (
 ), ranked AS (
   SELECT *, row_number() OVER (PARTITION BY {{keycols}} ORDER BY minutes) AS rn, count(*) OVER (PARTITION BY {{keycols}}) AS n FROM v
 )
-SELECT {{keycols}}, n AS restores,
+SELECT {{keycols}}, max(n) AS restores,
        round(max(CASE WHEN rn = (n + 1) / 2 THEN minutes END), 1) AS median_min,
        round(max(minutes), 1) AS max_min
 FROM ranked GROUP BY {{keycols}}
@@ -308,7 +309,7 @@ WITH {{rel}}, lat AS (
 ), ranked AS (
   SELECT *, row_number() OVER (PARTITION BY {{keycols}}, step ORDER BY hours) AS rn, count(*) OVER (PARTITION BY {{keycols}}, step) AS n FROM v
 )
-SELECT {{keycols}}, step, n AS samples,
+SELECT {{keycols}}, step, max(n) AS samples,
        round(max(CASE WHEN rn = (n + 1) / 2 THEN hours END), 1) AS median_h,
        round(max(CASE WHEN rn = max(1, CAST(0.9 * n + 0.999 AS INTEGER)) THEN hours END), 1) AS p90_h
 FROM ranked GROUP BY {{keycols}}, step, ord
@@ -358,7 +359,7 @@ WITH {{rel}}, c AS (
 ), ranked AS (
   SELECT *, row_number() OVER (PARTITION BY {{keycols}} ORDER BY lead_days) AS rn, count(*) OVER (PARTITION BY {{keycols}}) AS n FROM c
 )
-SELECT {{keycols}}, n AS completed,
+SELECT {{keycols}}, max(n) AS completed,
        round(max(CASE WHEN rn = (n + 1) / 2 THEN lead_days END), 1) AS median_lead_days,
        round(max(CASE WHEN rn = max(1, CAST(0.9 * n + 0.999 AS INTEGER)) THEN lead_days END), 1) AS p90_lead_days
 FROM ranked GROUP BY {{keycols}}
@@ -409,7 +410,7 @@ WITH chg AS (
 ), ranked AS (
   SELECT change_type, ord, hours, row_number() OVER (PARTITION BY change_type ORDER BY hours) AS rn, count(*) OVER (PARTITION BY change_type) AS n FROM grp
 )
-SELECT change_type, n AS changes,
+SELECT change_type, max(n) AS changes,
        round(max(CASE WHEN rn = (n + 1) / 2 THEN hours END), 1) AS median_h,
        round(max(CASE WHEN rn = max(1, CAST(0.9 * n + 0.999 AS INTEGER)) THEN hours END), 1) AS p90_h,
        round(max(hours), 1) AS max_h
@@ -429,7 +430,7 @@ WITH chg AS (
 ), ranked AS (
   SELECT change_type, ord, hours, row_number() OVER (PARTITION BY change_type ORDER BY hours) AS rn, count(*) OVER (PARTITION BY change_type) AS n FROM grp
 )
-SELECT change_type, n AS decided,
+SELECT change_type, max(n) AS decided,
        round(max(CASE WHEN rn = (n + 1) / 2 THEN hours END), 1) AS median_h,
        round(max(CASE WHEN rn = max(1, CAST(0.9 * n + 0.999 AS INTEGER)) THEN hours END), 1) AS p90_h,
        round(max(hours), 1) AS max_h
@@ -465,7 +466,7 @@ ORDER BY ord, CASE change_type WHEN 'Standard' THEN 1 WHEN 'Normal' THEN 2 WHEN 
 
 -- M29 Gate cycle time by gate, class, release type and owner team — first InProgress to first Certified, median and p90 (hours); fewer than 3 gates gives no figure (REOS-215)
 -- name: gate_cycle_breakdown
-WITH spans AS (
+WITH spans0 AS (
   SELECT g.Id, g.GateName, g.GateClass, COALESCE(ty.Name, '(no type)') AS rtype, COALESCE(tm.Name, '(person-owned)') AS owner_team,
          (julianday(min(CASE WHEN tr.ToStatus = 'Certified' THEN tr.OccurredAt END))
         - julianday(min(CASE WHEN tr.ToStatus = 'InProgress' THEN tr.OccurredAt END))) * 24.0 AS hours,
@@ -476,8 +477,9 @@ WITH spans AS (
   LEFT JOIN ReleaseTypes ty ON ty.Id = t.ReleaseTypeId
   LEFT JOIN Teams tm ON tm.Id = g.OwnerTeamId
   WHERE t.WorkspaceId IN (SELECT value FROM json_each(:ws)) AND (:type IS NULL OR t.ReleaseTypeId = :type)
-  GROUP BY g.Id
-  HAVING hours IS NOT NULL AND hours >= 0 AND date(certified_at) BETWEEN :from AND :to
+  GROUP BY g.Id, ty.Name, tm.Name
+), spans AS (
+  SELECT * FROM spans0 WHERE hours IS NOT NULL AND hours >= 0 AND date(certified_at) BETWEEN :from AND :to
 ), dims AS (
   SELECT 'all' AS dimension, 'All gates' AS value, hours FROM spans
   UNION ALL SELECT 'gate', GateName, hours FROM spans
@@ -490,9 +492,9 @@ WITH spans AS (
          count(*)     OVER (PARTITION BY dimension, value)                AS n
   FROM dims
 )
-SELECT dimension, value, n AS samples,
-       CASE WHEN n >= 3 THEN round(max(CASE WHEN rn = (n + 1) / 2 THEN hours END), 1) END AS median_h,
-       CASE WHEN n >= 3 THEN round(max(CASE WHEN rn = max(1, CAST(0.9 * n + 0.999 AS INTEGER)) THEN hours END), 1) END AS p90_h
+SELECT dimension, value, max(n) AS samples,
+       CASE WHEN max(n) >= 3 THEN round(max(CASE WHEN rn = (n + 1) / 2 THEN hours END), 1) END AS median_h,
+       CASE WHEN max(n) >= 3 THEN round(max(CASE WHEN rn = max(1, CAST(0.9 * n + 0.999 AS INTEGER)) THEN hours END), 1) END AS p90_h
 FROM ranked GROUP BY dimension, value
 ORDER BY CASE dimension WHEN 'all' THEN 0 WHEN 'gate' THEN 1 WHEN 'class' THEN 2 WHEN 'release_type' THEN 3 ELSE 4 END, value;
 
@@ -500,7 +502,7 @@ ORDER BY CASE dimension WHEN 'all' THEN 0 WHEN 'gate' THEN 1 WHEN 'class' THEN 2
 -- name: gate_first_pass_rate
 WITH certified AS (
   SELECT g.Id, g.GateName,
-         NOT EXISTS (SELECT 1 FROM GateTransitions x WHERE x.StageGateId = g.Id AND (x.ToStatus = 'Failed' OR x.FromStatus = 'Certified')) AS first_pass
+         CASE WHEN NOT EXISTS (SELECT 1 FROM GateTransitions x WHERE x.StageGateId = g.Id AND (x.ToStatus = 'Failed' OR x.FromStatus = 'Certified')) THEN 1 ELSE 0 END AS first_pass
   FROM StageGates g JOIN ReleaseTrains t ON t.Id = g.ReleaseTrainId
   WHERE t.WorkspaceId IN (SELECT value FROM json_each(:ws)) AND (:type IS NULL OR t.ReleaseTypeId = :type)
     AND date((SELECT min(x.OccurredAt) FROM GateTransitions x WHERE x.StageGateId = g.Id AND x.ToStatus = 'Certified')) BETWEEN :from AND :to

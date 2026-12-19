@@ -93,6 +93,6 @@ check(dp, "UPDATE GateTransitions SET ToStatus='Certified' WHERE StageGateId='g1
 dp.execute("INSERT INTO GoNoGoDecisions(Id,ReleaseTrainId,Decision,DecidedByUserId,DecidedAt,GateSnapshotJson) VALUES('gn1','t1','Go','rte',?,'[]')", (NOW,))
 check(dp, "DELETE FROM GoNoGoDecisions WHERE Id='gn1'", False, "delete a recorded decision", expect="immutable")
 check(dp, "UPDATE MetricRollups SET WorkspaceId='w2' WHERE DeploymentId='d1'", False, "a rollup moved to another workspace", expect=WS)
-# trg_Ws_AiCreditPacks_Update cannot be reached: trg_AiPack_Immutable refuses every update first (see parity_unproven.txt); this pins which rule answers
+# upgrade 038 removed trg_Ws_AiCreditPacks_Update (it could never answer: trg_AiPack_Immutable refuses every update first); this pins which rule answers
 check(dp, "UPDATE AiCreditPacks SET WorkspaceId='w2' WHERE Id='cp1'", False, "a credit pack moved to another workspace is refused as an edit", expect="never changes once granted")
 check(dp, "UPDATE ApprovalPolicyRequirements SET EligibleValue='tm2' WHERE Id='rq1'", False, "a policy seat re-pointed at another workspace's team", expect="team belongs to another workspace")

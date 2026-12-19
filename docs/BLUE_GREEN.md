@@ -12,7 +12,7 @@ Each stack runs two ECS services (`blue`, `green`) behind one load balancer; `ac
 | No `DROP TABLE`, `DROP INDEX`, `DROP COLUMN`, `RENAME`, table rebuild, and no `UPDATE`/`DELETE` of application rows. A trigger may be dropped only to be created again in the same script. | The old build still reads and writes the old shape. | same |
 | Existing tables keep their columns in the same order, type and key; existing rows, indexes and triggers all survive. | Compared before and after each script on a real SQLite database built from the baseline. | same (dynamic) |
 | A script's guard equals the previous script's result (`CHAIN 1` = previous `CHAIN 3`); numbers are contiguous; a script never names a table a *later* script creates. | Scripts cannot run out of order, twice or with one skipped. | same (chain, refs) |
-| A contract step is declared in `CONTRACT_SCRIPTS` in `tools/upgrade_audit.py`. The list is empty. | Rebuilding a table is a review decision with its own release, never a default. | same |
+| A contract step is declared in `CONTRACT_SCRIPTS` in `tools/upgrade_audit.py`. The list holds only 038 (REOS-198: four triggers that never answered, shadowed by a rule that refuses every update first; Q-198d). | Rebuilding a table is a review decision with its own release, never a default. | same |
 
 Scripts 001 to 027 rebuild tables (they predate this story): they are maintenance-window upgrades and are listed, not judged. From 028 on every script passes the rules above (`python3 tools/upgrade_audit.py --report` prints what each added).
 

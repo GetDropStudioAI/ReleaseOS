@@ -97,7 +97,7 @@ public sealed class AppProcess : IAsyncDisposable
         p.OutputDataReceived += (_, e) => { if (e.Data is not null) lock (app._output) app._output.AppendLine(e.Data); };
         p.ErrorDataReceived += (_, e) => { if (e.Data is not null) lock (app._output) app._output.AppendLine(e.Data); };
         p.BeginOutputReadLine(); p.BeginErrorReadLine();
-        // 240 s: a cold Windows runner applies the whole schema (143 tables, 577 triggers) on first start; 90 s failed there on CI
+        // 240 s: a cold Windows runner applies the whole schema (143 tables, 573 triggers) on first start; 90 s failed there on CI
         try { await app.WaitHealthyAsync(timeout ?? TimeSpan.FromSeconds(240)); }
         catch { await app.DisposeAsync(); throw; }
         return app;

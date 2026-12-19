@@ -278,7 +278,10 @@ assert_true(sorted(roots) == sorted(['Teams','Holidays','TrainTemplates','CommTe
             'SlackConnections','SlackUserLinks','SlackMessages','SlackEvents',   # UPGRADE 033 (REOS-173)
             'GitHubProtectionApps','GitHubProtectionRules','GitHubProtectionDecisions',   # UPGRADE 034 (REOS-171)
             'SecretAccessLog']), "WorkspaceId on every root table, and only there", str(sorted(roots)))
-moving = [t for t in roots if t not in ('AuditEvents', 'SecretAccessLog') and not db6.execute(f"SELECT 1 FROM sqlite_master WHERE type='trigger' AND name='trg_Ws_{t}_Update'").fetchone()]
+# UPGRADE 038: four tables are covered by a BEFORE UPDATE rule with no column list (nothing in them ever changes), which fires first, so they carry no separate move rule
+IMMUTABLE_COVER = {'AiCreditPacks': 'trg_AiPack_Immutable', 'GitHubManifests': 'trg_GitHub_ManifestIsSnapshot', 'GitHubManifestItems': 'trg_GitHub_ManifestItemIsSnapshot', 'ServiceNowCabObservations': 'trg_SN_CabObservationIsEvidence'}
+moving = [t for t in roots if t not in ('AuditEvents', 'SecretAccessLog')
+          and not db6.execute(f"SELECT 1 FROM sqlite_master WHERE type='trigger' AND name=?", (IMMUTABLE_COVER.get(t, f'trg_Ws_{t}_Update'),)).fetchone()]
 assert_true(moving == [], "every root table but the append-only audit log and secret access log refuses a change of workspace", str(moving))
 check(db6, "INSERT INTO Workspaces(Id,Name,Slug,CreatedAt) VALUES('w3','X','Payments-EU',?)", False, "workspace slug with capitals", (NOW,), expect="CHECK")
 check(db6, "INSERT INTO Workspaces(Id,Name,Slug,CreatedAt) VALUES('w3','X','payments eu',?)", False, "workspace slug with a space", (NOW,), expect="CHECK")

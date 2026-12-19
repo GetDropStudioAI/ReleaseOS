@@ -16,7 +16,7 @@ What is translated (every rule has a case in tests/reference/test_analytics_pari
   * x / y -> x / NULLIF(y, 0) (SQLite answers NULL for a zero divisor, Postgres raises an error)
   * scalar max(a,b)/min(a,b) -> greatest/least; sum(<comparison>) -> sum of 1/0/NULL (SQLite compares to an integer, Postgres to a boolean)
   * identifiers are quoted like the schema's (gen_pg_schema.translate_sql), IS / IS NOT become IS [NOT] DISTINCT FROM
-  * every statement ends with an explicit text ordering in the file's own ORDER BY; text sorts under COLLATE "C" (SQLite's binary order), see ORDER BY below
+  * every statement ends with an explicit ORDER BY (the file's own); text sorts by the DATABASE collation, which equals SQLite's binary order only on a C / POSIX / C.UTF-8 database (Q-198c)
 Usage:  python3 tools/gen_pg_analytics.py            # write db/analytics.pg.sql
         python3 tools/gen_pg_analytics.py --check    # exit 1 if the committed file is not what the generator produces
 Library: pg_statements() -> {name: (title, sql)}   (used by tests/reference/test_analytics_parity.py)

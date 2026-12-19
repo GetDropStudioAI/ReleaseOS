@@ -75,6 +75,12 @@ def run(dsn=None, log=print):
     _, conn = m.connect(dsn)
     try:
         cur = conn.cursor()
+        # SQLite orders text by bytes; the generated Postgres SQL orders by the database's collation. Parity of row ORDER therefore needs a binary-order database
+        # (C / POSIX / C.UTF-8). Fail with the reason instead of reporting a phantom metric difference (seen on the CI service's default en_US.utf8).
+        cur.execute("SELECT datcollate FROM pg_database WHERE datname = current_database()")
+        coll = cur.fetchone()[0]
+        if coll not in ("C", "POSIX", "C.UTF-8", "C.utf8"):
+            raise SystemExit(f"test_analytics_parity needs a binary-collation database (initdb --locale=C); this one is {coll!r}, whose text order differs from SQLite's (Q-198c)")
 
         def at(schema):
             cur.execute(f'SET search_path TO "{schema}", public')

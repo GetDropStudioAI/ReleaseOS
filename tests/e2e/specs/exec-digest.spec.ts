@@ -44,8 +44,8 @@ async function pretendEmailIsOn(page: Page, over: { enabled?: boolean } = {}) {
       return await route.fulfill({ response: res, json: j })
     } catch (e) {
       // A reload or a navigation cancels the request the page had in flight, and Playwright then disposes the response this handler was reading ("Response has been
-      // disposed", seen once in the full regression). There is nobody left to answer; any other error is a real failure and is rethrown.
-      if (/disposed|closed|aborted|cancel/i.test(String(e))) return
+      // disposed"; "route.fetch: Test ended" when the test finishes first, seen in regression run77). There is nobody left to answer; any other error is a real failure and is rethrown.
+      if (/disposed|closed|aborted|cancel|test ended/i.test(String(e))) return
       throw e
     }
   })

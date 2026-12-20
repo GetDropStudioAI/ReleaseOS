@@ -18,14 +18,22 @@ if (process.env.E2E_DB === 'postgres') {
   const admin = new URL(process.env.E2E_PG_DSN ?? 'postgresql://postgres:postgres@localhost:5432/postgres')
   const dbName = 'reos_e2e'
   const psql = (sql) => spawnSync('psql', [admin.toString(), '-v', 'ON_ERROR_STOP=1', '-qAt', '-c', sql], { encoding: 'utf8' })
-  for (const sql of [`DROP DATABASE IF EXISTS ${dbName} WITH (FORCE)`, `CREATE DATABASE ${dbName}`]) {
+  // REOS-229: the host runs as the application role (no BYPASSRLS; tenant row-level security applies) and uses the host role (BYPASSRLS, owns the database) for the schema, the sign-in lookup and
+  // the background outer loop. The two roles come from tools/pg_roles.sql (E2E_PG_APP_USER / E2E_PG_HOST_USER and passwords from the environment; the workflow creates them in the service container).
+  const appUser = process.env.E2E_PG_APP_USER ?? 'reos_app'
+  const hostUser = process.env.E2E_PG_HOST_USER ?? 'reos_host'
+  const roleUrl = (user, passwordVar, fallbackPassword) => { const u = new URL(admin); u.username = user; u.password = process.env[passwordVar] ?? fallbackPassword; u.pathname = `/${dbName}`; return u }
+  for (const sql of [`DROP DATABASE IF EXISTS ${dbName} WITH (FORCE)`, `CREATE DATABASE ${dbName} OWNER ${hostUser}`]) {
     const r = psql(sql)
-    if (r.error || r.status !== 0) { console.error(`[e2e] E2E_DB=postgres: "${sql}" failed on ${admin.host}: ${r.error?.message ?? r.stderr}`); process.exit(1) }
+    if (r.error || r.status !== 0) { console.error(`[e2e] E2E_DB=postgres: "${sql}" failed on ${admin.host}: ${r.error?.message ?? r.stderr} (are the roles of tools/pg_roles.sql created?)`); process.exit(1) }
   }
-  const app = new URL(admin); app.pathname = `/${dbName}`
+  const app = roleUrl(appUser, 'E2E_PG_APP_PASSWORD', 'app_pw')
+  const host = roleUrl(hostUser, 'E2E_PG_HOST_PASSWORD', 'host_pw')
   env.Db__Provider = 'Postgres'
   env.Db__Postgres__ConnectionString = app.toString()
-  console.log(`[e2e] database provider: Postgres (${app.host}/${dbName}); SQLite-only specs are skipped, each with its reason`)
+  env.Db__Postgres__HostConnectionString = host.toString()
+  env.Db__Postgres__ApplicationRole = appUser
+  console.log(`[e2e] database provider: Postgres (${app.host}/${dbName}) as application role ${appUser}, host role ${hostUser}; SQLite-only specs are skipped, each with its reason`)
 }
 const py = process.platform === 'win32' ? ['python'] : ['python3']
 const child = spawn(py[0], [join(root, 'start.py'), '--no-browser'], { cwd: root, env, stdio: 'inherit' })

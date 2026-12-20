@@ -39,6 +39,7 @@ public sealed class BillingMaintenanceWorker(SubscriptionService service, Billin
 {
     protected override async Task ExecuteAsync(CancellationToken stop)
     {
+        using var outerLoopHostWide = ReleaseMgmt.Domain.Common.TenantScope.HostWide();   // REOS-229: the outer loop works across tenants (host role on Postgres); per workspace it enters that workspace, and so its tenant
         if (!options.Enabled) return;
         var interval = TimeSpan.FromMinutes(Math.Clamp(config.GetValue("Billing:MaintenanceMinutes", 15), 1, 24 * 60));
         try

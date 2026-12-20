@@ -8,6 +8,7 @@ public sealed class SessionStateJanitor(SessionService sessions, IAlertSink aler
 {
     protected override async Task ExecuteAsync(CancellationToken stop)
     {
+        using var outerLoopHostWide = ReleaseMgmt.Domain.Common.TenantScope.HostWide();   // REOS-229: the outer loop works across tenants (host role on Postgres); per workspace it enters that workspace, and so its tenant
         var idle = TimeSpan.FromDays(config.GetValue("Session:IdleDays", 30));
         var every = TimeSpan.FromHours(config.GetValue("Session:JanitorHours", 6));
         using var timer = new PeriodicTimer(every);

@@ -83,13 +83,16 @@ public sealed partial class WorkspaceMembersService(IDbContextFactory<ReleaseDbC
             var w = new Workspaces { Id = Ids.New(), Name = name, Slug = slug, Region = region, CreatedAt = now };
             db.Set<Workspaces>().Add(w);
             db.Set<WorkspaceMembers>().Add(new WorkspaceMembers { WorkspaceId = w.Id, UserId = actor.UserId, Role = mine, AddedAt = now });
-            Audit(db, actor, null, "Workspace", w.Id, "Create", null, new { w.Name, w.Slug, w.Region, w.Version }).WorkspaceId = w.Id;
-            Audit(db, actor, null, "WorkspaceMember", actor.UserId, "Add", null, new { workspaceId = w.Id, role = mine, creator = true }).WorkspaceId = w.Id;
             try { await db.SaveChangesAsync(ct); }
             catch (DbUpdateException ex) when (ReleaseMgmt.Infrastructure.Services.DbRules.IsUniqueViolation(ex))   // a race past the check above
             {
                 return ServiceResult<WorkspaceChoice>.Fail(new GuardFailure(SlugTaken, $"The short name “{slug}” is already used by a workspace on this server. Choose another"));
             }
+            // REOS-229: the audit rows name the new workspace, and the row-level-security check of AuditEvents needs that workspace visible when the row is inserted: EF orders inserts by foreign keys, and AuditEvents has none to
+            // Workspaces, so the workspace is saved first and its audit rows second, in the same transaction (the service's), so both still commit or neither does.
+            Audit(db, actor, null, "Workspace", w.Id, "Create", null, new { w.Name, w.Slug, w.Region, w.Version }).WorkspaceId = w.Id;
+            Audit(db, actor, null, "WorkspaceMember", actor.UserId, "Add", null, new { workspaceId = w.Id, role = mine, creator = true }).WorkspaceId = w.Id;
+            await db.SaveChangesAsync(ct);
             return ServiceResult<WorkspaceChoice>.Ok(new(w.Id, w.Name, w.Slug, w.Region, mine));
         }, ct);
     }

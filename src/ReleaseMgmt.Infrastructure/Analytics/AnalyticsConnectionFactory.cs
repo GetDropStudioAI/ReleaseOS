@@ -51,13 +51,14 @@ public sealed class SqliteAnalyticsConnectionFactory(string connectionStringOrPa
 /// The Postgres host's analytics connection (REOS-198). Read-only the way the SQLite one is: <c>default_transaction_read_only = on</c> for the session, so a statement that wrote would be refused
 /// by the server whatever the SQL says. The connection string is the app's own (<c>Db:Postgres:ConnectionString</c>); pooling stays on, as every Npgsql use does.
 /// </summary>
-public sealed class PostgresAnalyticsConnectionFactory(string connectionString, PgTenantResolver? resolver = null) : IAnalyticsConnectionFactory
+public sealed class PostgresAnalyticsConnectionFactory(string connectionString, PgTenantResolver? resolver = null, string? hostConnectionString = null) : IAnalyticsConnectionFactory
 {
     public AnalyticsDialect Dialect => AnalyticsDialect.Postgres;
 
     public async Task<DbConnection> OpenAsync(CancellationToken ct = default)
     {
-        var c = new NpgsqlConnection(connectionString);
+        // REOS-229: a flow that declared itself host-wide with no tenant and no workspace reads as the host role (like its contexts); every other flow is the application role, under the policies
+        var c = new NpgsqlConnection(hostConnectionString is not null && PostgresContextFactory.IsHostWideFlow ? hostConnectionString : connectionString);
         try
         {
             await c.OpenAsync(ct);

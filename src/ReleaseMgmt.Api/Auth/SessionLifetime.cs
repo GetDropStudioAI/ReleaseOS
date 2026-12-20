@@ -92,6 +92,7 @@ public sealed class SessionLifetime(TimeProvider time, IConfiguration config, ID
 
         var stamp = WholeSeconds(now);
         var expires = WholeSeconds(until) < until ? WholeSeconds(until).AddSeconds(1) : until;   // round up: never prune a row before its session ends
+        using var _hostWide = ReleaseMgmt.Domain.Common.TenantScope.HostWide();   // REOS-229: before a tenant is known (sign-in, session): the host role on Postgres
         await using var db = await dbf.CreateDbContextAsync(ct);
         await using var tx = await db.Database.BeginTransactionAsync(ct);
         await db.Set<SessionRevocations>().Where(r => r.ExpiresAt < stamp).ExecuteDeleteAsync(ct);
@@ -121,6 +122,7 @@ public sealed class SessionLifetime(TimeProvider time, IConfiguration config, ID
         {
             if (_loaded) return;
             var now = WholeSeconds(time.GetUtcNow().UtcDateTime);
+            using var _hostWide = ReleaseMgmt.Domain.Common.TenantScope.HostWide();   // REOS-229: before a tenant is known (sign-in, session): the host role on Postgres
             await using var db = await dbf.CreateDbContextAsync(ct);
             var rows = await db.Set<SessionRevocations>().AsNoTracking().Where(r => r.ExpiresAt > now).Select(r => new { r.SessionId, r.ExpiresAt }).ToListAsync(ct);
             foreach (var r in rows) _signedOut.TryAdd(r.SessionId, r.ExpiresAt);

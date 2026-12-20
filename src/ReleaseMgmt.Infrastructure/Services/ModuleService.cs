@@ -38,6 +38,8 @@ public sealed class ModuleService(IDbContextFactory<ReleaseDbContext> dbf, TimeP
 
     public async Task<bool> IsEnabledAsync(string workspaceId, string moduleKey, CancellationToken ct = default)
     {
+        // REOS-229: the caller names the workspace (key-authenticated receivers ask before they have entered one): outside any scope, enter it, so on Postgres the read runs in that workspace's tenant instead of failing RE002
+        using var named = WorkspaceScope.Current is null && TenantScope.Current is null ? WorkspaceScope.Enter(workspaceId) : null;
         await using var db = await OpenAsync(ct);
         return await db.Set<WorkspaceModules>().AsNoTracking().IgnoreQueryFilters().AnyAsync(m => m.WorkspaceId == workspaceId && m.ModuleKey == moduleKey && m.Enabled, ct);
     }

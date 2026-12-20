@@ -21,6 +21,7 @@ public sealed class UserProvisioner(IDbContextFactory<ReleaseDbContext> dbf, Tim
 
     public async Task<string> UpsertAsync(string email, string displayName, string role, CancellationToken ct = default)
     {
+        using var _hostWide = ReleaseMgmt.Domain.Common.TenantScope.HostWide();   // REOS-229: before a tenant is known (sign-in, session): the host role on Postgres
         await using var db = await dbf.CreateDbContextAsync(ct);
         await using var tx = await db.Database.BeginTransactionAsync(ct);
         var u = await db.Set<Users>().SingleOrDefaultAsync(x => x.Email == email, ct); // Email is COLLATE NOCASE in the schema

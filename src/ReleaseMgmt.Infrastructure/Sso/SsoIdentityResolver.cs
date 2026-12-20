@@ -23,6 +23,7 @@ public sealed record SsoUser(string UserId, string Email, string DisplayName, st
 /// </summary>
 public sealed class SsoIdentityResolver(IDbContextFactory<ReleaseDbContext> dbf, TimeProvider time, IRealtimePublisher? realtime = null) : ServiceBase(dbf, time, realtime)
 {
+    private readonly IDbContextFactory<ReleaseDbContext> _dbf = dbf;
     private static ServiceResult<SsoUser> Refuse(string reason, string message) => ServiceResult<SsoUser>.Fail(new GuardFailure(reason, message));
 
     public Task<ServiceResult<SsoUser>> ResolveAsync(string tenantId, string? defaultWorkspaceId, ExternalIdentity id, CancellationToken ct = default) =>
@@ -40,7 +41,7 @@ public sealed class SsoIdentityResolver(IDbContextFactory<ReleaseDbContext> dbf,
             var bind = false;
             if (user is null)
             {
-                if (await db.Set<Users>().IgnoreQueryFilters().AnyAsync(u => u.Email == email && u.TenantId != tenantId, ct))   // Email is COLLATE NOCASE
+                if (await CrossTenantLookup.EmailTakenAsync(_dbf, email, exceptTenant: tenantId, ct: ct))   // Email is COLLATE NOCASE
                     return Refuse(SsoReasons.IdentityConflict, "This email address belongs to another account");
                 user = await db.Set<Users>().SingleOrDefaultAsync(u => u.TenantId == tenantId && u.Email == email, ct);
                 if (user is not null)
@@ -51,7 +52,7 @@ public sealed class SsoIdentityResolver(IDbContextFactory<ReleaseDbContext> dbf,
                     bind = true;
                 }
             }
-            else if (!string.Equals(user.Email, email, StringComparison.OrdinalIgnoreCase) && await db.Set<Users>().IgnoreQueryFilters().AnyAsync(u => u.Email == email && u.Id != user.Id, ct))
+            else if (!string.Equals(user.Email, email, StringComparison.OrdinalIgnoreCase) && await CrossTenantLookup.EmailTakenAsync(_dbf, email, exceptUserId: user.Id, ct: ct))
                 return Refuse(SsoReasons.IdentityConflict, "Your email address at the identity provider belongs to another account");
 
             var scim = user is null ? null : await db.Set<ScimUsers>().SingleOrDefaultAsync(s => s.UserId == user.Id, ct);

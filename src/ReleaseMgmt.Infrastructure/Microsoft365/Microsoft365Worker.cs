@@ -38,6 +38,7 @@ public sealed class Microsoft365Worker(Microsoft365Pass pass, SyncAlertWriter al
 
     protected override async Task ExecuteAsync(CancellationToken stop)
     {
+        using var outerLoopHostWide = ReleaseMgmt.Domain.Common.TenantScope.HostWide();   // REOS-229: the outer loop works across tenants (host role on Postgres); per workspace it enters that workspace, and so its tenant
         if (!Microsoft365Config.HostEnabled(config)) { log.LogInformation("Microsoft 365 write-back is off for the host; the worker is not running"); return; }
         if (Microsoft365Config.OnQueue(config)) return;   // the durable queue runs the pass (Jobs:Queue:Microsoft365)
         var failing = false;

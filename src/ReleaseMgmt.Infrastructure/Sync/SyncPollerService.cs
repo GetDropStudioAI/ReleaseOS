@@ -66,6 +66,7 @@ public sealed class SyncPollerService : BackgroundService
 
     protected override async Task ExecuteAsync(CancellationToken stop)
     {
+        using var outerLoopHostWide = ReleaseMgmt.Domain.Common.TenantScope.HostWide();   // REOS-229: the outer loop works across tenants (host role on Postgres); per workspace it enters that workspace, and so its tenant
         if (!_o.Enabled) { _log.LogWarning("Sync:Enabled is false; the sync poller is not running"); return; }
         if (OnQueue)   // REOS-201: the durable queue runs the cycles (Jobs:Queue:SyncPoller); this host only mirrors their finish times for /healthz
         {

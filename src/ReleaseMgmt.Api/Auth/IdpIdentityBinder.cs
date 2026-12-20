@@ -22,6 +22,7 @@ public sealed class IdpIdentityBinder(IDbContextFactory<ReleaseDbContext> dbf, T
     /// <summary>Before provisioning: resolves the identity. Returns null when sign-in may continue, else the refusal with its reason code (already logged).</summary>
     public async Task<OidcSignIn.SignInRefused?> PrepareAsync(string issuer, string subject, string email, bool emailVerified, CancellationToken ct = default)
     {
+        using var _hostWide = ReleaseMgmt.Domain.Common.TenantScope.HostWide();   // REOS-229: before a tenant is known (sign-in): the host role on Postgres
         await using var db = await dbf.CreateDbContextAsync(ct);
         await using var tx = await db.Database.BeginTransactionAsync(ct);
         var bound = await db.Set<Users>().SingleOrDefaultAsync(u => u.IdpIssuer == issuer && u.IdpSubject == subject, ct);
@@ -62,6 +63,7 @@ public sealed class IdpIdentityBinder(IDbContextFactory<ReleaseDbContext> dbf, T
     /// <summary>After provisioning: binds a user created by this sign-in. False (logged) if someone else's identity was bound to it in the meantime.</summary>
     public async Task<bool> BindAsync(string userId, string issuer, string subject, CancellationToken ct = default)
     {
+        using var _hostWide = ReleaseMgmt.Domain.Common.TenantScope.HostWide();   // REOS-229: before a tenant is known (sign-in): the host role on Postgres
         await using var db = await dbf.CreateDbContextAsync(ct);
         await using var tx = await db.Database.BeginTransactionAsync(ct);
         var u = await db.Set<Users>().SingleAsync(x => x.Id == userId, ct);

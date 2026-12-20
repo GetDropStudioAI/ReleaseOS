@@ -3,6 +3,8 @@ name: E2E on Postgres
 # REOS-227 (REOS-198 follow-up): the Playwright suite (tests/e2e) against a host on Postgres (Db:Provider=Postgres), chromium only, in 3 shards like ci.yml's e2e parts.
 # One switch selects it: E2E_DB=postgres (tests/e2e/run-app.mjs creates a fresh reos_e2e database on the service container and starts the host through start.py).
 # NOT a required check yet: the first full runs list product failures (docs/reviews/REOS-227.md), which REOS-226 fixes. fail-fast is off so every shard reports.
+# REOS-229: the host runs as the application role (NOBYPASSRLS, the tenant row-level-security policies apply) and uses the host role (BYPASSRLS) for the schema, the sign-in lookup and the background outer loop;
+# tools/pg_roles.sql makes both in the service container (throw-away passwords), tests/e2e/run-app.mjs gives the host their connection strings. E2E_PG_DSN stays the administrator that creates the database.
 # Specs that need a SQLite-only feature (analytics, tenant export, built-in backup answer 501 NotSupportedOnProvider) are skipped loudly with the reason (tests/e2e/db-provider.ts).
 on:
   pull_request:
@@ -44,6 +46,8 @@ jobs:
     env:
       E2E_DB: postgres
       E2E_PG_DSN: postgresql://postgres:postgres@localhost:5432/postgres
+      E2E_PG_APP_PASSWORD: ci-app-pw
+      E2E_PG_HOST_PASSWORD: ci-host-pw
       Pdf__QuestPdfLicense: Evaluation   # test runs only: accepted in Development, refused in production (OI-2)
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262   # v4
@@ -58,6 +62,10 @@ jobs:
       - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065   # v5
         with:
           python-version: '3.12'
+      - name: "Create the application role (NOBYPASSRLS) and the host role (BYPASSRLS), tools/pg_roles.sql"
+        run: |
+          psql "$E2E_PG_DSN" -v ON_ERROR_STOP=1 -v app_password="$E2E_PG_APP_PASSWORD" -v host_password="$E2E_PG_HOST_PASSWORD" -f tools/pg_roles.sql
+          psql "$E2E_PG_DSN" -Atc "SELECT rolname, rolsuper, rolbypassrls FROM pg_roles WHERE rolname IN ('reos_app','reos_host') ORDER BY 1"
       - name: Build web
         working-directory: src/ReleaseMgmt.Web
         run: |

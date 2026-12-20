@@ -91,7 +91,7 @@ for (const scheme of ['light', 'dark'] as const) {
       await expect(page.getByRole('switch')).toHaveCount(0)
       await scan(page, `/drafts (${scheme})`)
       await page.getByRole('button', { name: 'Draft with AI' }).click()
-      await expect(page.getByRole('alert')).toContainText(/key/i)   // the refusal is in words
+      await expect(page.getByRole('alert').filter({ hasText: /key/i })).toBeVisible()   // the refusal is in words; the sync banner is also a role=alert, so pick the refusal by its words (REOS-231)
       await scan(page, `/drafts refused (${scheme})`)
     })
 

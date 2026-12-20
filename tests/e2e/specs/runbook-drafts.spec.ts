@@ -182,7 +182,7 @@ test('a request without a provider key is refused in words and nothing is drafte
   const { trainId } = await seedRelease(page, 'nokey')
   await openRunbookDrafts(page, trainId)
   await page.getByRole('button', { name: 'Draft runbook with AI' }).click()
-  await expect(page.getByRole('alert')).toContainText(/key/i)
+  await expect(page.getByRole('alert').filter({ hasText: /key/i })).toBeVisible()   // the sync banner is also a role=alert, so pick the refusal by its words (REOS-231)
 })
 
 test('a Viewer can read runbook drafts but cannot ask for one', async ({ page }) => {

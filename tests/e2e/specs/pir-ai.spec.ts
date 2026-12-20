@@ -107,7 +107,7 @@ for (const scheme of ['light', 'dark'] as const) {
       await expect(page.getByText(/found in \d+ reviews, each shared by at least 3|recurring cause/)).toBeVisible()
       await scan(page, `the review with recurring causes (${scheme})`)
       await page.getByRole('button', { name: 'Draft summary with AI' }).click()
-      await expect(page.getByRole('alert')).toContainText(/key/i)        // the refusal is in words
+      await expect(page.getByRole('alert').filter({ hasText: /key/i })).toBeVisible()        // the refusal is in words; the sync banner is also a role=alert, so pick the refusal by its words (REOS-231)
       await scan(page, `a refused draft (${scheme})`)
     })
 

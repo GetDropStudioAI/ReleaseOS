@@ -96,11 +96,34 @@ public class DeliveryOnQueueTests
         await RaceAsync(a, b);
         Assert.Single(f.WebhookSender.Sent);                                                                                   // one delivery, sent once
         Assert.Equal("Delivered", Scalar(f, "SELECT Status FROM WebhookDeliveries"));
-        Assert.Equal(1, Count(f, "SELECT COUNT(*) FROM Jobs WHERE Type='webhook.out.send' AND Status='Done'"));
+        Assert.Equal(2, Count(f, "SELECT COUNT(*) FROM Jobs WHERE Type='webhook.out.send' AND Status='Done'"));                // REOS-228: the slot's fan-out job and the one job of the receiver host
         await RaceAsync(a, b);                                                                                                 // the same slot again: nothing more
-        Assert.Equal(1, Count(f, "SELECT COUNT(*) FROM Jobs WHERE Type='webhook.out.send'"));
+        Assert.Equal(2, Count(f, "SELECT COUNT(*) FROM Jobs WHERE Type='webhook.out.send'"));
         Assert.Single(f.WebhookSender.Sent);
-        Assert.Equal("{}", Scalar(f, "SELECT Payload FROM Jobs WHERE Type='webhook.out.send'").Replace("null", "{}"));         // ids only, no secret, no url, no body
+        Assert.Equal("{}", Scalar(f, "SELECT Payload FROM Jobs WHERE Type='webhook.out.send' AND IdempotencyKey LIKE 'webhook.out.send@%'").Replace("null", "{}"));   // the fan-out names no installation
+        Assert.Equal("{\"installation\":\"hooks.example.com\"}", Scalar(f, "SELECT Payload FROM Jobs WHERE Type='webhook.out.send' AND IdempotencyKey LIKE 'inst:%'"));   // ids only, no secret, no url, no body
+    }
+
+    [Fact]
+    public async Task Outbound_sending_is_one_job_per_receiver_host_and_each_host_gets_only_its_own_deliveries()
+    {
+        var (f, clock) = await Start(new() { ["Jobs:Queue:WebhooksOut"] = "true", ["Webhooks:Out:Worker:Enabled"] = "true" });
+        using var _ = f;
+        var rte = await As(f, Roles.RTE, "rte@x.com");
+        foreach (var (name, url) in new[] { ("One", "https://hooks.example.com/a/tok3n-1111aaaa"), ("Two", "https://Other.example.org/b/tok3n-2222bbbb"), ("Three", "https://hooks.example.com/c/tok3n-3333cccc") })
+        {
+            var r = await rte.PostAsJsonAsync("/api/v1/webhooks", new { name, url, eventTypes = new[] { "*" } });
+            var id = JsonDocument.Parse(await r.Content.ReadAsStringAsync()).RootElement.GetProperty("subscription").GetProperty("id").GetString()!;
+            Assert.Equal(System.Net.HttpStatusCode.OK, (await rte.PostAsync($"/api/v1/webhooks/{id}:test", null)).StatusCode);
+        }
+        var runner = f.Services.GetRequiredService<JobRunner>();
+        await runner.EnsureSchedulesAsync();
+        clock.Advance(TimeSpan.FromSeconds(2));
+        await runner.RunOnceAsync();
+        Assert.Equal(2, Count(f, "SELECT COUNT(*) FROM Jobs WHERE Type='webhook.out.send' AND IdempotencyKey LIKE 'inst:%'"));   // two receiver hosts, three subscriptions
+        Assert.Equal(2, Count(f, "SELECT COUNT(*) FROM Jobs WHERE Type='webhook.out.send' AND Payload IN ('{\"installation\":\"hooks.example.com\"}','{\"installation\":\"other.example.org\"}')"));
+        Assert.Equal(3, f.WebhookSender.Sent.Count);
+        Assert.Equal(3, Count(f, "SELECT COUNT(*) FROM WebhookDeliveries WHERE Status='Delivered'"));
     }
 
     [Fact]
@@ -113,8 +136,9 @@ public class DeliveryOnQueueTests
         await b.EnsureSchedulesAsync();
         clock.Advance(TimeSpan.FromSeconds(2));
         await b.MaintainAsync();
+        Assert.True(await b.RunNextAsync());                                                                                   // REOS-228: the fan-out job queues the receiver host's job ...
         var queue = f.Services.GetRequiredService<JobQueueService>();
-        var dead = (await queue.ClaimAsync("host-dead", ["webhook.out.send"]))!;
+        var dead = (await queue.ClaimAsync("host-dead", ["webhook.out.send"]))!;                                                // ... which the host that dies takes
         var handler = f.Services.GetServices<IJobHandler>().Single(h => h.Type == "webhook.out.send");
         await handler.RunAsync(dead.Context(), CancellationToken.None);                                                        // the side effect happened ...
         Assert.Single(f.WebhookSender.Sent);                                                                                    // ... and the host died before it could mark the job done

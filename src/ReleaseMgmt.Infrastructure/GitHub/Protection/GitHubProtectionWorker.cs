@@ -20,14 +20,17 @@ public sealed class GitHubProtectionPass(GitHubProtectionDecisionService service
         foreach (var ws in await WorkspaceLoop.ActiveAsync(dbf, ct))
         {
             ct.ThrowIfCancellationRequested();
-            try
-            {
-                if (!await modules.IsEnabledAsync(ws, ModuleKeys.DeploymentGate, ct)) continue;
-                using (WorkspaceScope.Enter(ws)) await service.RunOnceAsync(ct);
-            }
+            try { await RunWorkspaceAsync(ws, ct); }
             catch (Exception ex) when (ex is not OperationCanceledException) { log.LogError(ex, "The deployment protection pass failed for workspace {Workspace}", ws); first ??= ex; }
         }
         if (first is not null) System.Runtime.ExceptionServices.ExceptionDispatchInfo.Capture(first).Throw();
+    }
+
+    /// <summary>REOS-228: the pass of one workspace (a no-op with the module off), what a per-installation job runs for each workspace of its installation.</summary>
+    public async Task RunWorkspaceAsync(string ws, CancellationToken ct)
+    {
+        if (!await modules.IsEnabledAsync(ws, ModuleKeys.DeploymentGate, ct)) return;
+        using (WorkspaceScope.Enter(ws)) await service.RunOnceAsync(ct);
     }
 }
 

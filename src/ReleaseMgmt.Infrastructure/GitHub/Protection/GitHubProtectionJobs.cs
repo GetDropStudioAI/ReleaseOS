@@ -12,7 +12,7 @@ namespace ReleaseMgmt.Infrastructure.GitHub.Protection;
 /// gate and an answered decision is not sent twice (the decision row records the callback). A failing pass raises the loop's own <c>SyncEngine/Stalled</c> alert keyed "github-protection", is rethrown for the queue's retry and dead letter,
 /// and a clean pass resolves it (rule 8). GitHub's inbound events are applied by the inbound receiver in the request, so they are not a loop and stay there.
 /// </summary>
-public sealed class GitHubProtectionJobHandler(GitHubProtectionPass pass, SyncAlertWriter alerts, GitHubProtectionOptions options, IConfiguration config, Microsoft.Extensions.Logging.ILogger<GitHubProtectionJobHandler> log) : IJobHandler, IJobScheduleSource
+public sealed class GitHubProtectionJobHandler(GitHubProtectionPass pass, SyncAlertWriter alerts, GitHubProtectionOptions options, IConfiguration config, Microsoft.Extensions.Logging.ILogger<GitHubProtectionJobHandler> log, InstallationFanOut? fanOut = null) : IJobHandler, IJobScheduleSource
 {
     public const string JobType = "github.protection";
     public string Type => JobType;
@@ -20,6 +20,12 @@ public sealed class GitHubProtectionJobHandler(GitHubProtectionPass pass, SyncAl
 
     public async Task RunAsync(JobContext job, CancellationToken ct)
     {
+        if (fanOut is not null)   // REOS-228: one job per GitHub App installation account (the fan-out raises and resolves the alerts, naming the installation)
+        {
+            await fanOut.RunAsync(job, new InstallationPass(JobType, "deployment protection", "SyncEngine", "Stalled", GitHubProtectionWorker.StallKey, fanOut.ByGitHubAccountAsync,
+                (u, c) => pass.RunWorkspaceAsync(u.Unit, c)), ct);
+            return;
+        }
         try
         {
             await pass.RunAsync(ct);

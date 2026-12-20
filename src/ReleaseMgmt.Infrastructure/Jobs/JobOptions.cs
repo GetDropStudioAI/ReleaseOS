@@ -15,7 +15,11 @@ public sealed record JobOptions(
     public const string EmailPass = "email.pass", ExportRender = "export.render", ExportMaintenance = "export.maintenance", JobsMaintenance = "jobs.maintenance";
 
     /// <summary>How many jobs of this type may run at once across ALL hosts (the claim counts Running rows, so two hosts share the limit).</summary>
-    public int LimitFor(string type) => TypeConcurrency.TryGetValue(type, out var n) ? n : DefaultTypeConcurrency;
+    public int LimitFor(string type) => TypeConcurrency.TryGetValue(type, out var n) ? n
+        : IntegrationInstallationKeys.All.Any(k => k.Type == type) ? Math.Max(DefaultTypeConcurrency, IntegrationTypeConcurrency) : DefaultTypeConcurrency;
+
+    /// <summary>REOS-228: the default per-type ceiling of the four integration types (Jira, ServiceNow, GitHub write-back, webhook delivery). They now run one job per installation, so the type ceiling must not serialise them: <c>Jobs:InstallationMax</c>, the tenant and host ceilings do. <c>Jobs:Concurrency:&lt;type&gt;</c> still overrides.</summary>
+    public const int IntegrationTypeConcurrency = 16;
 
     /// <summary>Exponential backoff after a failed try (1-based attempt), capped. A Retry-After from the failure can only lengthen it (see the queue's FailAsync).</summary>
     public TimeSpan Backoff(int attempt)

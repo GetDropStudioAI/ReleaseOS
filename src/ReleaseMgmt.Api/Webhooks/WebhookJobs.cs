@@ -18,13 +18,22 @@ public static class WebhookJobs
 }
 
 /// <summary>Sends what is due. A delivery is recorded after the call, so a host that dies in between sends it once more; the delivery id is stable and a receiver drops a repeat (the processor's documented at-least-once). A claimed-twice job finds the row already Delivered and sends nothing.</summary>
-public sealed class WebhookSendJobHandler(WebhookDeliveryProcessor processor, WebhookOutOptions options, SyncAlertWriter alerts, IConfiguration config, ILogger<WebhookSendJobHandler> log) : IJobHandler, IJobScheduleSource
+public sealed class WebhookSendJobHandler(WebhookDeliveryProcessor processor, WebhookOutOptions options, SyncAlertWriter alerts, IConfiguration config, ILogger<WebhookSendJobHandler> log, InstallationFanOut? fanOut = null) : IJobHandler, IJobScheduleSource
 {
     public string Type => WebhookJobs.SendType;
     public IEnumerable<ScheduleSpec> Schedules() => DeliveryQueue.On(config, DeliveryQueue.WebhooksOut) && options.WorkerEnabled ? [new(TenantIds.Default, Type, Type, options.Poll)] : [];
 
     public async Task RunAsync(JobContext job, CancellationToken ct)
     {
+        if (fanOut is not null)   // REOS-228: one job per subscription receiver host; the fan-out job itself only queues them (no subscription: the host-wide pass)
+        {
+            await fanOut.RunAsync(job, new InstallationPass(Type, "webhook sender", "Webhook", "DeliveryFailed", "worker", fanOut.ByWebhookHostAsync, async (u, c) =>
+            {
+                var host = u.Installation;
+                while (await processor.ProcessDueAsync(host, c) >= options.Batch) { }   // a full batch: more may be due
+            }, ex => $"The webhook sender stopped a pass: {ex.GetType().Name}: {ex.Message}"), ct);
+            return;
+        }
         try
         {
             while (await processor.ProcessDueAsync(ct) >= options.Batch) { }   // a full batch: more may be due

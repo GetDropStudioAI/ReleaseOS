@@ -36,24 +36,30 @@ public sealed class WritebackPass(IDbContextFactory<ReleaseDbContext> dbf, SyncA
 
 /// <summary>
 /// REOS-201, Jira write-back on the durable queue (<c>Jobs:Queue:Jira</c>, default off): a schedule queues one <c>jira.writeback</c> job per <c>Connectors:Jira:Writeback:IntervalSeconds</c> slot for the default tenant (host-wide work,
-/// the pass visits every workspace itself); the type's ceiling of one means two hosts never run the pass at once. The payload is empty: the credentials stay in the per-tenant store and the ledger rows are the work. Idempotent
+/// the pass visits every workspace itself; with REOS-228 that job is the FAN-OUT: it queues one job per connector host, payload <c>{"installation":"<host>"}</c>, and runs the workspaces with no connector itself, see <see cref="InstallationFanOut"/>); the type's ceiling of one means two hosts never run the pass at once. The payload is empty: the credentials stay in the per-tenant store and the ledger rows are the work. Idempotent
 /// execution is the service's own (a ledger row is marked Sending before the call), which the queue's at-least-once needs. Nothing is scheduled while <c>Connectors:Jira:Writeback:Enabled</c> is false.
 /// </summary>
-public sealed class JiraWritebackJobHandler(JiraWritebackService service, WritebackPass pass, IConfiguration config) : IJobHandler, IJobScheduleSource
+public sealed class JiraWritebackJobHandler(JiraWritebackService service, WritebackPass pass, IConfiguration config, InstallationFanOut? fanOut = null) : IJobHandler, IJobScheduleSource
 {
     public const string JobType = "jira.writeback";
     public string Type => JobType;
-    public Task RunAsync(JobContext job, CancellationToken ct) => pass.RunAsync("Jira write-back", JiraWritebackWorker.StallKey, service.RunOnceAsync, ct);
+    public Task RunAsync(JobContext job, CancellationToken ct) => fanOut is null
+        ? pass.RunAsync("Jira write-back", JiraWritebackWorker.StallKey, service.RunOnceAsync, ct)   // no fan-out registered (a bare test kit): the host-wide pass
+        : fanOut.RunAsync(job, new InstallationPass(JobType, "Jira write-back", "SyncEngine", "Stalled", JiraWritebackWorker.StallKey, c => fanOut.ByConnectorAsync("Jira", c),
+            async (u, c) => { using (WorkspaceScope.Enter(u.Unit)) await service.RunOnceAsync(c); }), ct);
     public IEnumerable<ScheduleSpec> Schedules() => DeliveryQueue.On(config, DeliveryQueue.Jira) && JiraWritebackConfig.HostEnabled(config)
         ? [new(TenantIds.Default, JobType, JobType, JiraWritebackConfig.Interval(config))] : [];
 }
 
 /// <summary>REOS-201, ServiceNow write-back on the durable queue (<c>Jobs:Queue:ServiceNow</c>, default off). As <see cref="JiraWritebackJobHandler"/>: one <c>servicenow.writeback</c> job per <c>Connectors:ServiceNow:Writeback:IntervalSeconds</c> slot.</summary>
-public sealed class ServiceNowWritebackJobHandler(ServiceNowWritebackService service, WritebackPass pass, IConfiguration config) : IJobHandler, IJobScheduleSource
+public sealed class ServiceNowWritebackJobHandler(ServiceNowWritebackService service, WritebackPass pass, IConfiguration config, InstallationFanOut? fanOut = null) : IJobHandler, IJobScheduleSource
 {
     public const string JobType = "servicenow.writeback";
     public string Type => JobType;
-    public Task RunAsync(JobContext job, CancellationToken ct) => pass.RunAsync("ServiceNow write-back", ServiceNowWritebackWorker.StallKey, service.RunOnceAsync, ct);
+    public Task RunAsync(JobContext job, CancellationToken ct) => fanOut is null
+        ? pass.RunAsync("ServiceNow write-back", ServiceNowWritebackWorker.StallKey, service.RunOnceAsync, ct)   // no fan-out registered (a bare test kit): the host-wide pass
+        : fanOut.RunAsync(job, new InstallationPass(JobType, "ServiceNow write-back", "SyncEngine", "Stalled", ServiceNowWritebackWorker.StallKey, c => fanOut.ByConnectorAsync("ServiceNow", c),
+            async (u, c) => { using (WorkspaceScope.Enter(u.Unit)) await service.RunOnceAsync(c); }), ct);
     public IEnumerable<ScheduleSpec> Schedules() => DeliveryQueue.On(config, DeliveryQueue.ServiceNow) && ServiceNowWritebackConfig.HostEnabled(config)
         ? [new(TenantIds.Default, JobType, JobType, ServiceNowWritebackConfig.Interval(config))] : [];
 }

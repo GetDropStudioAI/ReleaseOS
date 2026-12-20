@@ -81,7 +81,7 @@ Source: [`FABLE-REVIEW-2026-12.md`](FABLE-REVIEW-2026-12.md), reviewed commit `0
 - finding_docs: docs/reviews/FABLE-REVIEW-2026-12.md (sections 3 to 6); docs/reviews/FABLE-REVIEW-2026-12-appendix-authz.md, docs/reviews/FABLE-REVIEW-2026-12-appendix-integ.md
 - existing_jira: none
 - labels: fable-review-2026-12, security
-- jira_key: 
+- jira_key: REOS-232
 - description:
 
   **Goal.** A host-wide credential store must not be writable by a tenant-level role.
@@ -110,7 +110,7 @@ Source: [`FABLE-REVIEW-2026-12.md`](FABLE-REVIEW-2026-12.md), reviewed commit `0
 - finding_docs: docs/reviews/FABLE-REVIEW-2026-12.md (sections 3 to 6); docs/reviews/FABLE-REVIEW-2026-12-appendix-authz.md
 - existing_jira: none
 - labels: fable-review-2026-12, security
-- jira_key: 
+- jira_key: REOS-233
 - description:
 
   **Goal.** A tenant sets its own AI key and can never replace another tenant's; host-wide settings are not tenant-writable.
@@ -138,7 +138,7 @@ Source: [`FABLE-REVIEW-2026-12.md`](FABLE-REVIEW-2026-12.md), reviewed commit `0
 - finding_docs: docs/reviews/FABLE-REVIEW-2026-12.md (sections 3 to 6); docs/reviews/FABLE-REVIEW-2026-12-appendix-authz.md, docs/reviews/FABLE-REVIEW-2026-12-appendix-data.md, docs/reviews/FABLE-REVIEW-2026-12-appendix-idsec.md
 - existing_jira: none (Q-200j, Q-202s, Q-203h record the open question)
 - labels: fable-review-2026-12, security
-- jira_key: 
+- jira_key: REOS-234
 - description:
 
   **Goal.** Tenant-wide and host-wide administration require a role held at that level, not a workspace role.
@@ -168,7 +168,7 @@ Source: [`FABLE-REVIEW-2026-12.md`](FABLE-REVIEW-2026-12.md), reviewed commit `0
 - finding_docs: docs/reviews/FABLE-REVIEW-2026-12.md (sections 3 to 6); docs/reviews/FABLE-REVIEW-2026-12-appendix-authz.md, docs/reviews/FABLE-REVIEW-2026-12-appendix-data.md, docs/reviews/FABLE-REVIEW-2026-12-appendix-idsec.md
 - existing_jira: none
 - labels: fable-review-2026-12, security
-- jira_key: 
+- jira_key: REOS-235
 - description:
 
   **Goal.** Close the reachable escalation paths now, without a schema change.
@@ -196,7 +196,7 @@ Source: [`FABLE-REVIEW-2026-12.md`](FABLE-REVIEW-2026-12.md), reviewed commit `0
 - finding_docs: docs/reviews/FABLE-REVIEW-2026-12.md (sections 3 to 6); docs/reviews/FABLE-REVIEW-2026-12-appendix-authz.md, docs/reviews/FABLE-REVIEW-2026-12-appendix-idsec.md
 - existing_jira: none
 - labels: fable-review-2026-12, security
-- jira_key: 
+- jira_key: REOS-236
 - description:
 
   **Goal.** A workspace admin cannot switch an account off or on for the whole tenant, nobody changes their own role, and a removed person stays removed.
@@ -225,7 +225,7 @@ Source: [`FABLE-REVIEW-2026-12.md`](FABLE-REVIEW-2026-12.md), reviewed commit `0
 - finding_docs: docs/reviews/FABLE-REVIEW-2026-12.md (sections 3 to 6); docs/reviews/FABLE-REVIEW-2026-12-appendix-integ.md
 - existing_jira: none (REOS-171 is Done)
 - labels: fable-review-2026-12, security
-- jira_key: 
+- jira_key: REOS-237
 - description:
 
   **Goal.** A deployment is approved only for the commit the release certified.
@@ -253,7 +253,7 @@ Source: [`FABLE-REVIEW-2026-12.md`](FABLE-REVIEW-2026-12.md), reviewed commit `0
 - finding_docs: docs/reviews/FABLE-REVIEW-2026-12.md (sections 3 to 6); docs/reviews/FABLE-REVIEW-2026-12-appendix-data.md
 - existing_jira: none (REOS-114 is Done)
 - labels: fable-review-2026-12, security
-- jira_key: 
+- jira_key: REOS-238
 - description:
 
   **Goal.** A rewrite of audit history by someone with database access is detectable.
@@ -282,7 +282,7 @@ Source: [`FABLE-REVIEW-2026-12.md`](FABLE-REVIEW-2026-12.md), reviewed commit `0
 - finding_docs: docs/reviews/FABLE-REVIEW-2026-12.md (sections 3 to 6); docs/reviews/FABLE-REVIEW-2026-12-appendix-data.md
 - existing_jira: none
 - labels: fable-review-2026-12, security
-- jira_key: 
+- jira_key: REOS-239
 - description:
 
   **Goal.** After a tenant is purged every remaining chain still verifies.
@@ -309,7 +309,7 @@ Source: [`FABLE-REVIEW-2026-12.md`](FABLE-REVIEW-2026-12.md), reviewed commit `0
 - finding_docs: docs/reviews/FABLE-REVIEW-2026-12.md (sections 3 to 6); docs/reviews/FABLE-REVIEW-2026-12-appendix-idsec.md, docs/reviews/FABLE-REVIEW-2026-12-appendix-plat.md
 - existing_jira: related REOS-220 (first apply)
 - labels: fable-review-2026-12, security
-- jira_key: 
+- jira_key: REOS-240
 - description:
 
   **Goal.** An application compromise cannot delete or use keys it does not own; state and local secret files cannot be committed.
@@ -337,7 +337,7 @@ Source: [`FABLE-REVIEW-2026-12.md`](FABLE-REVIEW-2026-12.md), reviewed commit `0
 - finding_docs: docs/reviews/FABLE-REVIEW-2026-12.md (sections 3 to 6); docs/reviews/FABLE-REVIEW-2026-12-appendix-gaps.md, docs/reviews/FABLE-REVIEW-2026-12-appendix-link.md, docs/reviews/FABLE-REVIEW-2026-12-appendix-plat.md, docs/reviews/FABLE-REVIEW-2026-12.md section 6
 - existing_jira: related REOS-223 (In Review): do before its sign-off
 - labels: fable-review-2026-12, security
-- jira_key: 
+- jira_key: REOS-241
 - description:
 
   **Goal.** The image is built on every change and proven to start.
@@ -365,7 +365,7 @@ Source: [`FABLE-REVIEW-2026-12.md`](FABLE-REVIEW-2026-12.md), reviewed commit `0
 - finding_docs: docs/reviews/FABLE-REVIEW-2026-12.md (sections 3 to 6); docs/reviews/FABLE-REVIEW-2026-12-appendix-gaps.md, docs/reviews/FABLE-REVIEW-2026-12-appendix-idsec.md, docs/reviews/FABLE-REVIEW-2026-12-appendix-link.md, docs/reviews/FABLE-REVIEW-2026-12-appendix-plat.md
 - existing_jira: related REOS-220 (first apply, human and funded); this is the code side
 - labels: fable-review-2026-12, security
-- jira_key: 
+- jira_key: REOS-242
 - description:
 
   **Goal.** The task definition gives the app everything its start-up guards require, on Postgres, with shared persistent key material.
@@ -393,7 +393,7 @@ Source: [`FABLE-REVIEW-2026-12.md`](FABLE-REVIEW-2026-12.md), reviewed commit `0
 - finding_docs: docs/reviews/FABLE-REVIEW-2026-12.md (sections 3 to 6); docs/reviews/FABLE-REVIEW-2026-12-appendix-authz.md, docs/reviews/FABLE-REVIEW-2026-12-appendix-idsec.md
 - existing_jira: none
 - labels: fable-review-2026-12, security
-- jira_key: 
+- jira_key: REOS-243
 - description:
 
   **Goal.** The host runs with Tenancy:RequireTenantContext on, as the SaaS configuration sets it.
@@ -420,7 +420,7 @@ Source: [`FABLE-REVIEW-2026-12.md`](FABLE-REVIEW-2026-12.md), reviewed commit `0
 - finding_docs: docs/reviews/FABLE-REVIEW-2026-12.md (sections 3 to 6); docs/reviews/FABLE-REVIEW-2026-12-appendix-authz.md, docs/reviews/FABLE-REVIEW-2026-12-appendix-idsec.md
 - existing_jira: none
 - labels: fable-review-2026-12, security
-- jira_key: 
+- jira_key: REOS-244
 - description:
 
   **Goal.** Sign-out, SSO sign-in and tenant key shredding behave the same on two instances as on one, and the pending sign-in store cannot be exhausted.
@@ -448,7 +448,7 @@ Source: [`FABLE-REVIEW-2026-12.md`](FABLE-REVIEW-2026-12.md), reviewed commit `0
 - finding_docs: docs/reviews/FABLE-REVIEW-2026-12.md (sections 3 to 6); docs/reviews/FABLE-REVIEW-2026-12-appendix-authz.md, docs/reviews/FABLE-REVIEW-2026-12-appendix-idsec.md, docs/reviews/FABLE-REVIEW-2026-12-appendix-integ.md, docs/reviews/FABLE-REVIEW-2026-12-appendix-plat.md
 - existing_jira: none (REOS-67 fixed the same class for calendar feeds only)
 - labels: fable-review-2026-12, security
-- jira_key: 
+- jira_key: REOS-245
 - description:
 
   **Goal.** Bad credentials from an address do not block good ones, and security decisions do not depend on an unlisted proxy.
@@ -476,7 +476,7 @@ Source: [`FABLE-REVIEW-2026-12.md`](FABLE-REVIEW-2026-12.md), reviewed commit `0
 - finding_docs: docs/reviews/FABLE-REVIEW-2026-12.md (sections 3 to 6); docs/reviews/FABLE-REVIEW-2026-12-appendix-authz.md, docs/reviews/FABLE-REVIEW-2026-12-appendix-data.md, docs/reviews/FABLE-REVIEW-2026-12-appendix-gaps.md
 - existing_jira: none (Q-SEC-D6 accepted the gap for a single-tenant tool)
 - labels: fable-review-2026-12, security
-- jira_key: 
+- jira_key: REOS-246
 - description:
 
   **Goal.** One user or tenant cannot saturate the host; an orchestrator does not restart a host that can still serve.
@@ -504,7 +504,7 @@ Source: [`FABLE-REVIEW-2026-12.md`](FABLE-REVIEW-2026-12.md), reviewed commit `0
 - finding_docs: docs/reviews/FABLE-REVIEW-2026-12.md (sections 3 to 6); docs/reviews/FABLE-REVIEW-2026-12-appendix-idsec.md, docs/reviews/FABLE-REVIEW-2026-12-appendix-integ.md
 - existing_jira: none (Q-202p lists two of the six stores)
 - labels: fable-review-2026-12, security
-- jira_key: 
+- jira_key: REOS-247
 - description:
 
   **Goal.** Rotation, crypto-shredding and offboarding cover every tenant secret.
@@ -532,7 +532,7 @@ Source: [`FABLE-REVIEW-2026-12.md`](FABLE-REVIEW-2026-12.md), reviewed commit `0
 - finding_docs: docs/reviews/FABLE-REVIEW-2026-12.md (sections 3 to 6); docs/reviews/FABLE-REVIEW-2026-12-appendix-idsec.md
 - existing_jira: none
 - labels: fable-review-2026-12, security
-- jira_key: 
+- jira_key: REOS-248
 - description:
 
   **Goal.** One tenant cannot probe, squat or block another tenant's people or identity provider.
@@ -561,7 +561,7 @@ Source: [`FABLE-REVIEW-2026-12.md`](FABLE-REVIEW-2026-12.md), reviewed commit `0
 - finding_docs: docs/reviews/FABLE-REVIEW-2026-12.md (sections 3 to 6); docs/reviews/FABLE-REVIEW-2026-12-appendix-integ.md
 - existing_jira: none
 - labels: fable-review-2026-12, security
-- jira_key: 
+- jira_key: REOS-249
 - description:
 
   **Goal.** One tenant's slow receiver cannot stall others; receivers bound replay and refuse floods.
@@ -589,7 +589,7 @@ Source: [`FABLE-REVIEW-2026-12.md`](FABLE-REVIEW-2026-12.md), reviewed commit `0
 - finding_docs: docs/reviews/FABLE-REVIEW-2026-12.md (sections 3 to 6); docs/reviews/FABLE-REVIEW-2026-12-appendix-integ.md
 - existing_jira: none (REOS-173 is Done)
 - labels: fable-review-2026-12, security
-- jira_key: 
+- jira_key: REOS-250
 - description:
 
   **Goal.** An approval recorded from Slack is attributable to a verified member.
@@ -617,7 +617,7 @@ Source: [`FABLE-REVIEW-2026-12.md`](FABLE-REVIEW-2026-12.md), reviewed commit `0
 - finding_docs: docs/reviews/FABLE-REVIEW-2026-12.md (sections 3 to 6); docs/reviews/FABLE-REVIEW-2026-12-appendix-data.md, docs/reviews/FABLE-REVIEW-2026-12-appendix-integ.md
 - existing_jira: none
 - labels: fable-review-2026-12, security
-- jira_key: 
+- jira_key: REOS-251
 - description:
 
   **Goal.** Tenant-entered addresses never inherit an operator exemption; no outbound client follows redirects with a credential.
@@ -644,7 +644,7 @@ Source: [`FABLE-REVIEW-2026-12.md`](FABLE-REVIEW-2026-12.md), reviewed commit `0
 - finding_docs: docs/reviews/FABLE-REVIEW-2026-12.md (sections 3 to 6); docs/reviews/FABLE-REVIEW-2026-12-appendix-data.md, docs/reviews/FABLE-REVIEW-2026-12-appendix-gaps.md
 - existing_jira: none
 - labels: fable-review-2026-12, security
-- jira_key: 
+- jira_key: REOS-252
 - description:
 
   **Goal.** Allowance and rate limits hold whatever the client does; raw model text is visible only to those entitled.
@@ -672,7 +672,7 @@ Source: [`FABLE-REVIEW-2026-12.md`](FABLE-REVIEW-2026-12.md), reviewed commit `0
 - finding_docs: docs/reviews/FABLE-REVIEW-2026-12.md (sections 3 to 6); docs/reviews/FABLE-REVIEW-2026-12-appendix-data.md
 - existing_jira: none (REOS-190 is Done)
 - labels: fable-review-2026-12, security
-- jira_key: 
+- jira_key: REOS-253
 - description:
 
   **Goal.** A read token cannot bloat the audit chain, and stored free text reaches external assistants neutralised.
@@ -700,7 +700,7 @@ Source: [`FABLE-REVIEW-2026-12.md`](FABLE-REVIEW-2026-12.md), reviewed commit `0
 - finding_docs: docs/reviews/FABLE-REVIEW-2026-12.md (sections 3 to 6); docs/reviews/FABLE-REVIEW-2026-12-appendix-data.md
 - existing_jira: related REOS-226 (Done)
 - labels: fable-review-2026-12, security
-- jira_key: 
+- jira_key: REOS-254
 - description:
 
   **Goal.** Sealing keeps up under write load and is observable; a stored pattern cannot break freeze checks.
@@ -728,7 +728,7 @@ Source: [`FABLE-REVIEW-2026-12.md`](FABLE-REVIEW-2026-12.md), reviewed commit `0
 - finding_docs: docs/reviews/FABLE-REVIEW-2026-12.md (sections 3 to 6); docs/reviews/FABLE-REVIEW-2026-12-appendix-gaps.md, docs/reviews/FABLE-REVIEW-2026-12-appendix-plat.md
 - existing_jira: none
 - labels: fable-review-2026-12, security
-- jira_key: 
+- jira_key: REOS-255
 - description:
 
   **Goal.** Stored titles cannot inject markup; one render error does not blank the app; no known critical or high advisory in the lockfile.
@@ -756,7 +756,7 @@ Source: [`FABLE-REVIEW-2026-12.md`](FABLE-REVIEW-2026-12.md), reviewed commit `0
 - finding_docs: docs/reviews/FABLE-REVIEW-2026-12.md (sections 3 to 6); docs/reviews/FABLE-REVIEW-2026-12-appendix-gaps.md, docs/reviews/FABLE-REVIEW-2026-12-appendix-idsec.md, docs/reviews/FABLE-REVIEW-2026-12-appendix-plat.md
 - existing_jira: none (REOS-76 decided against Dependabot)
 - labels: fable-review-2026-12, security
-- jira_key: 
+- jira_key: REOS-256
 - description:
 
   **Goal.** Vulnerable dependencies, leaked secrets and unpinned inputs are caught by CI rather than by review.
@@ -784,7 +784,7 @@ Source: [`FABLE-REVIEW-2026-12.md`](FABLE-REVIEW-2026-12.md), reviewed commit `0
 - finding_docs: docs/reviews/FABLE-REVIEW-2026-12.md (sections 3 to 6); docs/reviews/FABLE-REVIEW-2026-12-appendix-plat.md
 - existing_jira: related REOS-220 (F13)
 - labels: fable-review-2026-12, security
-- jira_key: 
+- jira_key: REOS-257
 - description:
 
   **Goal.** The stack has an outbound path, records who did what, and runs containers with least privilege.
@@ -811,7 +811,7 @@ Source: [`FABLE-REVIEW-2026-12.md`](FABLE-REVIEW-2026-12.md), reviewed commit `0
 - finding_docs: docs/reviews/FABLE-REVIEW-2026-12.md (sections 3 to 6); docs/reviews/FABLE-REVIEW-2026-12-appendix-authz.md
 - existing_jira: none
 - labels: fable-review-2026-12, security
-- jira_key: 
+- jira_key: REOS-258
 - description:
 
   **Goal.** Close the small authorisation gaps in one pass.
@@ -838,7 +838,7 @@ Source: [`FABLE-REVIEW-2026-12.md`](FABLE-REVIEW-2026-12.md), reviewed commit `0
 - finding_docs: docs/reviews/FABLE-REVIEW-2026-12.md (sections 3 to 6); docs/reviews/FABLE-REVIEW-2026-12-appendix-idsec.md
 - existing_jira: none
 - labels: fable-review-2026-12, security
-- jira_key: 
+- jira_key: REOS-259
 - description:
 
   **Goal.** Machine credentials expire, suspension stops them, idempotency keys recover from a dropped connection, the secret access log is bounded.
@@ -864,7 +864,7 @@ Source: [`FABLE-REVIEW-2026-12.md`](FABLE-REVIEW-2026-12.md), reviewed commit `0
 - finding_docs: docs/reviews/FABLE-REVIEW-2026-12.md (sections 3 to 6); docs/reviews/FABLE-REVIEW-2026-12-appendix-data.md, docs/reviews/FABLE-REVIEW-2026-12-appendix-plat.md
 - existing_jira: none
 - labels: fable-review-2026-12, security
-- jira_key: 
+- jira_key: REOS-260
 - description:
 
   **Goal.** Every exporter neutralises formulas the same way; shared disk cannot be filled; backup files and the migration tool do not expose data or credentials.
@@ -891,7 +891,7 @@ Source: [`FABLE-REVIEW-2026-12.md`](FABLE-REVIEW-2026-12.md), reviewed commit `0
 - finding_docs: docs/reviews/FABLE-REVIEW-2026-12.md (sections 3 to 6); docs/reviews/FABLE-REVIEW-2026-12-appendix-data.md
 - existing_jira: none
 - labels: fable-review-2026-12, security
-- jira_key: 
+- jira_key: REOS-261
 - description:
 
   **Goal.** Decide whether draft text is stored in audit rows (seven-year retention) or only its hash.
@@ -917,7 +917,7 @@ Source: [`FABLE-REVIEW-2026-12.md`](FABLE-REVIEW-2026-12.md), reviewed commit `0
 - finding_docs: docs/reviews/FABLE-REVIEW-2026-12.md (sections 3 to 6); docs/reviews/FABLE-REVIEW-2026-12-appendix-gaps.md
 - existing_jira: none (REOS-230 ports the tests; this is the mechanism)
 - labels: fable-review-2026-12
-- jira_key: 
+- jira_key: REOS-262
 - description:
 
   **Goal.** An existing Postgres database can be upgraded when db/schema.sql changes.
@@ -944,7 +944,7 @@ Source: [`FABLE-REVIEW-2026-12.md`](FABLE-REVIEW-2026-12.md), reviewed commit `0
 - finding_docs: docs/reviews/FABLE-REVIEW-2026-12.md (sections 3 to 6); docs/reviews/FABLE-REVIEW-2026-12-appendix-gaps.md
 - existing_jira: none
 - labels: fable-review-2026-12
-- jira_key: 
+- jira_key: REOS-263
 - description:
 
   **Goal.** Two writes with the same If-Match cannot both succeed on Postgres.
@@ -971,7 +971,7 @@ Source: [`FABLE-REVIEW-2026-12.md`](FABLE-REVIEW-2026-12.md), reviewed commit `0
 - finding_docs: docs/reviews/FABLE-REVIEW-2026-12.md (sections 3 to 6); docs/reviews/FABLE-REVIEW-2026-12-appendix-gaps.md
 - existing_jira: CHECK FIRST: REOS-230 (In Progress) may already cover part; create only what it does not
 - labels: fable-review-2026-12
-- jira_key: 
+- jira_key: REOS-264
 - description:
 
   **Goal.** The SaaS edition can export and delete a tenant and can be backed up and restored.
@@ -998,7 +998,7 @@ Source: [`FABLE-REVIEW-2026-12.md`](FABLE-REVIEW-2026-12.md), reviewed commit `0
 - finding_docs: docs/reviews/FABLE-REVIEW-2026-12.md (sections 3 to 6); docs/reviews/FABLE-REVIEW-2026-12-appendix-gaps.md, docs/reviews/FABLE-REVIEW-2026-12-appendix-link.md
 - existing_jira: none
 - labels: fable-review-2026-12
-- jira_key: 
+- jira_key: REOS-265
 - description:
 
   **Goal.** A Postgres regression blocks a merge, and production matches what CI proves.
@@ -1026,7 +1026,7 @@ Source: [`FABLE-REVIEW-2026-12.md`](FABLE-REVIEW-2026-12.md), reviewed commit `0
 - finding_docs: docs/reviews/FABLE-REVIEW-2026-12.md (sections 3 to 6); docs/reviews/FABLE-REVIEW-2026-12-appendix-gaps.md, docs/reviews/FABLE-REVIEW-2026-12-appendix-plat.md
 - existing_jira: none (REOS-14 is the original backup story)
 - labels: fable-review-2026-12
-- jira_key: 
+- jira_key: REOS-266
 - description:
 
   **Goal.** A lost disk loses at most one interval, and a restore brings back keys, secrets and attachments with the database.
@@ -1053,7 +1053,7 @@ Source: [`FABLE-REVIEW-2026-12.md`](FABLE-REVIEW-2026-12.md), reviewed commit `0
 - finding_docs: docs/reviews/FABLE-REVIEW-2026-12.md (sections 3 to 6); docs/reviews/FABLE-REVIEW-2026-12-appendix-gaps.md
 - existing_jira: none (REOS-206 is Done)
 - labels: fable-review-2026-12
-- jira_key: 
+- jira_key: REOS-267
 - description:
 
   **Goal.** Metrics and traces leave the process and someone is told when the host is unhealthy and nobody is signed in.
@@ -1080,7 +1080,7 @@ Source: [`FABLE-REVIEW-2026-12.md`](FABLE-REVIEW-2026-12.md), reviewed commit `0
 - finding_docs: docs/reviews/FABLE-REVIEW-2026-12.md (sections 3 to 6); docs/reviews/FABLE-REVIEW-2026-12-appendix-gaps.md
 - existing_jira: none
 - labels: fable-review-2026-12
-- jira_key: 
+- jira_key: REOS-268
 - description:
 
   **Goal.** Governance Officers see that the log is chained and verified, and can re-check.
@@ -1107,7 +1107,7 @@ Source: [`FABLE-REVIEW-2026-12.md`](FABLE-REVIEW-2026-12.md), reviewed commit `0
 - finding_docs: docs/reviews/FABLE-REVIEW-2026-12.md (sections 3 to 6); docs/reviews/FABLE-REVIEW-2026-12-appendix-gaps.md, docs/reviews/FABLE-REVIEW-2026-12-appendix-link.md
 - existing_jira: none (REOS-168 and REOS-113 delivered the APIs)
 - labels: fable-review-2026-12
-- jira_key: 
+- jira_key: REOS-269
 - description:
 
   **Goal.** Two shipped features become usable without the API.
@@ -1134,7 +1134,7 @@ Source: [`FABLE-REVIEW-2026-12.md`](FABLE-REVIEW-2026-12.md), reviewed commit `0
 - finding_docs: docs/reviews/FABLE-REVIEW-2026-12.md (sections 3 to 6); docs/reviews/FABLE-REVIEW-2026-12-appendix-gaps.md
 - existing_jira: none
 - labels: fable-review-2026-12
-- jira_key: 
+- jira_key: REOS-270
 - description:
 
   **Goal.** Remaining API-only features get a screen; the AI nav entry stops saying nothing is built.
@@ -1161,7 +1161,7 @@ Source: [`FABLE-REVIEW-2026-12.md`](FABLE-REVIEW-2026-12.md), reviewed commit `0
 - finding_docs: docs/reviews/FABLE-REVIEW-2026-12.md (sections 3 to 6); docs/reviews/FABLE-REVIEW-2026-12-appendix-gaps.md
 - existing_jira: none
 - labels: fable-review-2026-12
-- jira_key: 
+- jira_key: REOS-271
 - description:
 
   **Goal.** Things that should happen on a schedule do; the holiday calendar never runs out silently.
@@ -1189,7 +1189,7 @@ Source: [`FABLE-REVIEW-2026-12.md`](FABLE-REVIEW-2026-12.md), reviewed commit `0
 - finding_docs: docs/reviews/FABLE-REVIEW-2026-12.md (sections 3 to 6); docs/reviews/FABLE-REVIEW-2026-12-appendix-gaps.md
 - existing_jira: none
 - labels: fable-review-2026-12
-- jira_key: 
+- jira_key: REOS-272
 - description:
 
   **Goal.** Page load and live updates stay fast as history and viewers grow.
@@ -1217,7 +1217,7 @@ Source: [`FABLE-REVIEW-2026-12.md`](FABLE-REVIEW-2026-12.md), reviewed commit `0
 - finding_docs: docs/reviews/FABLE-REVIEW-2026-12.md (sections 3 to 6); docs/reviews/FABLE-REVIEW-2026-12-appendix-gaps.md
 - existing_jira: none
 - labels: fable-review-2026-12
-- jira_key: 
+- jira_key: REOS-273
 - description:
 
   **Goal.** The few untested actions get contract tests and newer screens are exercised against the real server.
@@ -1244,7 +1244,7 @@ Source: [`FABLE-REVIEW-2026-12.md`](FABLE-REVIEW-2026-12.md), reviewed commit `0
 - finding_docs: docs/reviews/FABLE-REVIEW-2026-12.md (sections 3 to 6); docs/reviews/FABLE-REVIEW-2026-12-appendix-gaps.md, docs/reviews/FABLE-REVIEW-2026-12-appendix-link.md
 - existing_jira: none
 - labels: fable-review-2026-12
-- jira_key: 
+- jira_key: REOS-274
 - description:
 
   **Goal.** An operator can follow the runbook for the situations the SaaS will meet.
@@ -1271,7 +1271,7 @@ Source: [`FABLE-REVIEW-2026-12.md`](FABLE-REVIEW-2026-12.md), reviewed commit `0
 - finding_docs: docs/reviews/FABLE-REVIEW-2026-12.md (sections 3 to 6); docs/reviews/FABLE-REVIEW-2026-12-appendix-gaps.md
 - existing_jira: none
 - labels: fable-review-2026-12
-- jira_key: 
+- jira_key: REOS-275
 - description:
 
   **Goal.** Tables that grow with use are pruned by rule, and there is a stated answer for a person's erasure request.
@@ -1298,7 +1298,7 @@ Source: [`FABLE-REVIEW-2026-12.md`](FABLE-REVIEW-2026-12.md), reviewed commit `0
 - finding_docs: docs/reviews/FABLE-REVIEW-2026-12.md (sections 3 to 6); docs/reviews/FABLE-REVIEW-2026-12-appendix-gaps.md, docs/reviews/FABLE-REVIEW-2026-12.md section 6
 - existing_jira: CHECK FIRST: REOS-208 (Done) and REOS-210 (Done) cover parts in name; this records the evidence they lack
 - labels: fable-review-2026-12
-- jira_key: 
+- jira_key: REOS-276
 - description:
 
   **Goal.** Every integration meets a real counterpart once and the pilot outcome is on record.
@@ -1325,7 +1325,7 @@ Source: [`FABLE-REVIEW-2026-12.md`](FABLE-REVIEW-2026-12.md), reviewed commit `0
 - finding_docs: docs/reviews/FABLE-REVIEW-2026-12.md (sections 3 to 6); docs/reviews/FABLE-REVIEW-2026-12-appendix-authz.md, docs/reviews/FABLE-REVIEW-2026-12-appendix-gaps.md, docs/reviews/FABLE-REVIEW-2026-12-appendix-link.md
 - existing_jira: none (REOS-203 is Done on a sandbox provider)
 - labels: fable-review-2026-12
-- jira_key: 
+- jira_key: REOS-277
 - description:
 
   **Goal.** What the price list sells is what the API enforces.
@@ -1351,7 +1351,7 @@ Source: [`FABLE-REVIEW-2026-12.md`](FABLE-REVIEW-2026-12.md), reviewed commit `0
 - finding_docs: docs/reviews/FABLE-REVIEW-2026-12.md (sections 3 to 6); docs/reviews/FABLE-REVIEW-2026-12-appendix-link.md, docs/reviews/FABLE-REVIEW-2026-12.md section 6
 - existing_jira: none
 - labels: fable-review-2026-12, security
-- jira_key: 
+- jira_key: REOS-278
 - description:
 
   **Goal.** Documents agree with each other and with the code on the Postgres track, counts, decisions and sprint history.
@@ -1378,7 +1378,7 @@ Source: [`FABLE-REVIEW-2026-12.md`](FABLE-REVIEW-2026-12.md), reviewed commit `0
 - finding_docs: docs/reviews/FABLE-REVIEW-2026-12.md (sections 3 to 6); docs/reviews/FABLE-REVIEW-2026-12-appendix-gaps.md, docs/reviews/FABLE-REVIEW-2026-12-appendix-link.md
 - existing_jira: none
 - labels: fable-review-2026-12, security
-- jira_key: 
+- jira_key: REOS-279
 - description:
 
   **Goal.** A green local gate and a green CI mean the same thing.
@@ -1405,7 +1405,7 @@ Source: [`FABLE-REVIEW-2026-12.md`](FABLE-REVIEW-2026-12.md), reviewed commit `0
 - finding_docs: docs/reviews/FABLE-REVIEW-2026-12.md (sections 3 to 6); docs/reviews/FABLE-REVIEW-2026-12-appendix-link.md
 - existing_jira: none
 - labels: fable-review-2026-12, security
-- jira_key: 
+- jira_key: REOS-280
 - description:
 
   **Goal.** The few departures from the non-negotiable rules are removed or written down as exemptions.
@@ -1431,7 +1431,7 @@ Source: [`FABLE-REVIEW-2026-12.md`](FABLE-REVIEW-2026-12.md), reviewed commit `0
 - finding_docs: docs/reviews/FABLE-REVIEW-2026-12.md (sections 3 to 6); docs/reviews/FABLE-REVIEW-2026-12-appendix-link.md
 - existing_jira: none
 - labels: fable-review-2026-12, security
-- jira_key: 
+- jira_key: REOS-281
 - description:
 
   **Goal.** It is possible to tell which questions are open.
@@ -1458,7 +1458,7 @@ Source: [`FABLE-REVIEW-2026-12.md`](FABLE-REVIEW-2026-12.md), reviewed commit `0
 - finding_docs: docs/reviews/FABLE-REVIEW-2026-12.md (sections 3 to 6); docs/reviews/FABLE-REVIEW-2026-12.md section 6
 - existing_jira: none
 - labels: fable-review-2026-12, security
-- jira_key: 
+- jira_key: REOS-282
 - description:
 
   **Goal.** The board reflects reality.
@@ -1484,7 +1484,7 @@ Source: [`FABLE-REVIEW-2026-12.md`](FABLE-REVIEW-2026-12.md), reviewed commit `0
 - finding_docs: docs/reviews/FABLE-REVIEW-2026-12.md (sections 3 to 6); docs/reviews/FABLE-REVIEW-2026-12-appendix-gaps.md
 - existing_jira: none
 - labels: fable-review-2026-12
-- jira_key: 
+- jira_key: REOS-283
 - description:
 
   **Goal.** People in a live run reach the bridge and dashboards from the release.
@@ -1510,7 +1510,7 @@ Source: [`FABLE-REVIEW-2026-12.md`](FABLE-REVIEW-2026-12.md), reviewed commit `0
 - finding_docs: docs/reviews/FABLE-REVIEW-2026-12.md (sections 3 to 6); docs/reviews/FABLE-REVIEW-2026-12-appendix-gaps.md
 - existing_jira: none
 - labels: fable-review-2026-12
-- jira_key: 
+- jira_key: REOS-284
 - description:
 
   **Goal.** Each product in a release names the exact commit or image digest shipped.
@@ -1536,7 +1536,7 @@ Source: [`FABLE-REVIEW-2026-12.md`](FABLE-REVIEW-2026-12.md), reviewed commit `0
 - finding_docs: docs/reviews/FABLE-REVIEW-2026-12.md (sections 3 to 6); docs/reviews/FABLE-REVIEW-2026-12-appendix-gaps.md, docs/reviews/FABLE-REVIEW-2026-12-appendix-link.md
 - existing_jira: none
 - labels: fable-review-2026-12
-- jira_key: 
+- jira_key: REOS-285
 - description:
 
   **Goal.** Enterprise customers can stream sealed audit rows to their SIEM (the plan list already names the feature).
@@ -1562,7 +1562,7 @@ Source: [`FABLE-REVIEW-2026-12.md`](FABLE-REVIEW-2026-12.md), reviewed commit `0
 - finding_docs: docs/reviews/FABLE-REVIEW-2026-12.md (sections 3 to 6); docs/reviews/FABLE-REVIEW-2026-12-appendix-gaps.md
 - existing_jira: none (REOS-221 built provisioning with a region)
 - labels: fable-review-2026-12
-- jira_key: 
+- jira_key: REOS-286
 - description:
 
   **Goal.** A new customer can be created, invited and put on a plan without the API.
@@ -1588,7 +1588,7 @@ Source: [`FABLE-REVIEW-2026-12.md`](FABLE-REVIEW-2026-12.md), reviewed commit `0
 - finding_docs: docs/reviews/FABLE-REVIEW-2026-12.md (sections 3 to 6); docs/reviews/FABLE-REVIEW-2026-12.md section 6
 - existing_jira: none
 - labels: fable-review-2026-12
-- jira_key: 
+- jira_key: REOS-287
 - description:
 
   **Goal.** Approvers are prompted where they work and the message reflects the outcome.

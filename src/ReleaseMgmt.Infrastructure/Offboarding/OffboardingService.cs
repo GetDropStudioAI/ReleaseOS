@@ -3,6 +3,7 @@ using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
 using Microsoft.Data.Sqlite;
+using Npgsql;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Storage;
 using ReleaseMgmt.Domain.Common;
@@ -65,7 +66,7 @@ public sealed record MaintenanceReport(int DeletionsQueued, int ExportsQueued, i
 /// explicitly and only for holds), and the tenant's region is honoured (REOS-204): a tenant pinned to another region is refused here, and its export files live inside its own region.
 /// </summary>
 public sealed class OffboardingService(IDbContextFactory<ReleaseDbContext> dbf, TimeProvider time, OffboardingOptions options, JobQueueService queue, SyncAlertWriter alerts, ResidencyPolicy? residency = null,
-    AttachmentOptions? attachments = null, ExportOptions? exportOptions = null, BackupOptions? backups = null) : ServiceBase(dbf, time)
+    AttachmentOptions? attachments = null, ExportOptions? exportOptions = null, BackupOptions? backups = null, PgSchemaSource? pgSchema = null) : ServiceBase(dbf, time)
 {
     public const string OffEntity = "TenantOffboarding", StepEntity = "OffboardingStep", ExportEntity = "TenantExport", HoldEntity = "TenantLegalHold", CertEntity = "TenantDeletionCertificate";
     public const string ExportJob = "tenant.export", DeleteJob = "tenant.delete", MaintenanceJob = "offboarding.maintenance";
@@ -311,7 +312,6 @@ public sealed class OffboardingService(IDbContextFactory<ReleaseDbContext> dbf, 
     public async Task RunExportAsync(string exportId, CancellationToken ct)
     {
         using var _ = TenantScope.HostWide(); using var __ = WorkspaceScope.HostWide();
-        await RequireSqliteAsync("The tenant export", ct);
         TenantExports? e;
         string slug, name; string tenant;
         await using (var db = await OpenAsync(ct))
@@ -327,14 +327,16 @@ public sealed class OffboardingService(IDbContextFactory<ReleaseDbContext> dbf, 
         var tmp = Path.Combine(folder, $"{exportId}.zip.tmp"); var final = Path.Combine(folder, $"{exportId}.zip");
         try
         {
-            ArchiveResult result;
+            ArchiveResult result; string? pgConnection = null;
             await using (var ctx = await _dbf.CreateDbContextAsync(ct))
             {
+                if (ctx.Database.IsNpgsql()) pgConnection = ctx.Database.GetConnectionString();
                 var conn = ctx.Database.GetDbConnection(); await conn.OpenAsync(ct);
                 result = await TenantArchive.WriteAsync(conn, tenant, new(tenant, slug, name, e.Region), Now, tmp, p => Resolve(attachments?.Directory, p), p => Resolve(exportOptions?.Directory, p), ct);
             }
             File.Move(tmp, final, overwrite: true);
-            var check = await VerifyAsync(final, ct);
+            var check = pgConnection is null ? await VerifyAsync(final, ct)
+                : await VerifyOnPostgresAsync(final, pgConnection, (pgSchema ?? throw new InvalidOperationException("The clean-instance check on Postgres needs the generated schema (PgSchemaSource); none is registered")).Ddl, ct);
             if (!check.Matches)
             {
                 File.Delete(final);
@@ -370,6 +372,33 @@ public sealed class OffboardingService(IDbContextFactory<ReleaseDbContext> dbf, 
             await using (var c = mem.CreateCommand()) { c.CommandText = sql; await c.ExecuteNonQueryAsync(ct); }
         await using (var c = mem.CreateCommand()) { c.CommandText = "PRAGMA foreign_keys = ON"; await c.ExecuteNonQueryAsync(ct); }
         return await TenantArchive.ImportAsync(archivePath, mem, ct);
+    }
+
+    /// <summary>
+    /// REOS-230: the same clean-instance check on Postgres. A scratch schema is created in the database the host already uses, the generated schema (the one the host started with) is applied inside it, the archive
+    /// is imported and re-exported there, and the schema is dropped again whatever happened. No second database, no extra privilege beyond CREATE on the database, and the live tables are never touched (every
+    /// statement of the check runs with the scratch schema first on the search path and the live one not on it).
+    /// </summary>
+    public static async Task<ImportResult> VerifyOnPostgresAsync(string archivePath, string connectionString, string ddl, CancellationToken ct)
+    {
+        var scratch = "reos_verify_" + Guid.NewGuid().ToString("N");
+        var admin = new NpgsqlConnectionStringBuilder(connectionString) { Pooling = false };
+        var inScratch = new NpgsqlConnectionStringBuilder(connectionString) { Pooling = false, SearchPath = $"\"{scratch}\", public" };   // public: the citext type and the extension's functions
+        await using var adminConn = new NpgsqlConnection(admin.ConnectionString);
+        await adminConn.OpenAsync(ct);
+        await using (var c = new NpgsqlCommand($"CREATE SCHEMA \"{scratch}\"", adminConn)) await c.ExecuteNonQueryAsync(ct);
+        try
+        {
+            await using var conn = new NpgsqlConnection(inScratch.ConnectionString);
+            await conn.OpenAsync(ct);
+            await using (var c = new NpgsqlCommand(ddl, conn) { CommandTimeout = 300 }) await c.ExecuteNonQueryAsync(ct);
+            return await TenantArchive.ImportAsync(archivePath, conn, ct);
+        }
+        finally
+        {
+            try { await using var c = new NpgsqlCommand($"DROP SCHEMA IF EXISTS \"{scratch}\" CASCADE", adminConn) { CommandTimeout = 120 }; await c.ExecuteNonQueryAsync(CancellationToken.None); }
+            catch (Exception ex) { _ = ex; throw; }   // a scratch schema that cannot be dropped must be seen, not left behind silently
+        }
     }
 
     private static string? Resolve(string? root, string relative)

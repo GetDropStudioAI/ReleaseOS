@@ -1,4 +1,5 @@
 using System.Data.Common;
+using Npgsql;
 
 namespace ReleaseMgmt.Infrastructure.Offboarding;
 
@@ -53,7 +54,11 @@ public static class TenantDataMap
     public static async Task<IReadOnlyDictionary<string, TableRef>> ClassifyAsync(DbConnection c, DbTransaction? tx, CancellationToken ct)
     {
         var names = new List<string>();
-        await using (var cmd = Command(c, tx, "SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite!_%' ESCAPE '!' AND name NOT LIKE '!_!_EF%' ESCAPE '!' ORDER BY name"))
+        // SQLite: sqlite_master. Postgres (REOS-230): the tables of the current schema (the live one, or the scratch schema the clean-instance check builds), minus the schema marker
+        var catalog = IsPostgres(c)
+            ? "SELECT table_name FROM information_schema.tables WHERE table_schema = current_schema() AND table_type = 'BASE TABLE' AND table_name NOT LIKE '\\_\\_%' ORDER BY table_name COLLATE \"C\""
+            : "SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite!_%' ESCAPE '!' AND name NOT LIKE '!_!_EF%' ESCAPE '!' ORDER BY name";
+        await using (var cmd = Command(c, tx, catalog))
         await using (var r = await cmd.ExecuteReaderAsync(ct)) while (await r.ReadAsync(ct)) names.Add(r.GetString(0));
         var map = new Dictionary<string, TableRef>(StringComparer.Ordinal);
         var problems = new List<string>();
@@ -87,6 +92,14 @@ public static class TenantDataMap
     {
         var set = new HashSet<string>(tables, StringComparer.Ordinal);
         var deps = new Dictionary<string, HashSet<string>>(StringComparer.Ordinal);
+        if (IsPostgres(c))
+        {
+            foreach (var t in set) deps[t] = new HashSet<string>(StringComparer.Ordinal);
+            await using var cmd = Command(c, tx, "SELECT child.relname, parent.relname FROM pg_constraint k JOIN pg_class child ON child.oid = k.conrelid JOIN pg_class parent ON parent.oid = k.confrelid WHERE k.contype = 'f' AND child.relnamespace = current_schema()::regnamespace");
+            await using var r = await cmd.ExecuteReaderAsync(ct);
+            while (await r.ReadAsync(ct)) { var child = r.GetString(0); var parent = r.GetString(1); if (parent != child && set.Contains(child) && set.Contains(parent)) deps[child].Add(parent); }
+        }
+        else
         foreach (var t in set)
         {
             var d = new HashSet<string>(StringComparer.Ordinal);
@@ -108,6 +121,13 @@ public static class TenantDataMap
     public static async Task<List<string>> ColumnsAsync(DbConnection c, DbTransaction? tx, string table, CancellationToken ct)
     {
         var cols = new List<string>();
+        if (IsPostgres(c))
+        {
+            await using var pg = Command(c, tx, "SELECT column_name FROM information_schema.columns WHERE table_schema = current_schema() AND table_name = @n ORDER BY ordinal_position", ("@n", table));
+            await using var pr = await pg.ExecuteReaderAsync(ct);
+            while (await pr.ReadAsync(ct)) cols.Add(pr.GetString(0));
+            return cols;
+        }
         await using var cmd = Command(c, tx, $"PRAGMA table_info(\"{table}\")");
         await using var r = await cmd.ExecuteReaderAsync(ct);
         while (await r.ReadAsync(ct)) cols.Add(r.GetString(1));
@@ -115,6 +135,21 @@ public static class TenantDataMap
     }
 
     private static async Task<bool> HasColumnAsync(DbConnection c, DbTransaction? tx, string table, string column, CancellationToken ct) => (await ColumnsAsync(c, tx, table, ct)).Contains(column);
+
+    public static bool IsPostgres(DbConnection c) => c is NpgsqlConnection;
+
+    /// <summary>
+    /// The ORDER BY that makes a table's rows come out the same every time. SQLite: rowid, as always. Postgres has no rowid: the primary key, compared by bytes (COLLATE "C", so the order does not follow the database's
+    /// locale), or, for a table without one, the row's own text. The export and the re-export of the clean instance both use it, so the two agree whatever the provider.
+    /// </summary>
+    public static async Task<string> RowOrderAsync(DbConnection c, DbTransaction? tx, string table, CancellationToken ct)
+    {
+        if (!IsPostgres(c)) return "rowid";
+        var key = new List<string>();
+        await using (var cmd = Command(c, tx, "SELECT a.attname FROM pg_index i JOIN pg_attribute a ON a.attrelid = i.indrelid AND a.attnum = ANY(i.indkey) WHERE i.indisprimary AND i.indrelid = (quote_ident(current_schema()) || '.' || quote_ident(@n))::regclass ORDER BY array_position(i.indkey::int2[], a.attnum)", ("@n", table)))
+        await using (var r = await cmd.ExecuteReaderAsync(ct)) while (await r.ReadAsync(ct)) key.Add(r.GetString(0));
+        return key.Count > 0 ? string.Join(", ", key.Select(k => $"\"{k}\"::text COLLATE \"C\"")) : $"(\"{table}\"::text) COLLATE \"C\"";
+    }
 
     public static DbCommand Command(DbConnection c, DbTransaction? tx, string sql, params (string Name, object? Value)[] p)
     {
@@ -135,6 +170,20 @@ public static class RuleSuspension
     public static async Task<IReadOnlyList<(string Name, string Sql)>> SuspendAsync(DbConnection c, DbTransaction tx, CancellationToken ct)
     {
         var triggers = new List<(string, string)>();
+        if (TenantDataMap.IsPostgres(c))
+        {
+            // Postgres (REOS-230): the rules are user triggers; ALTER TABLE ... DISABLE TRIGGER USER is transactional too, and leaves the foreign keys (system triggers) enforcing. Used on the scratch schema of the
+            // clean-instance check only: it takes an ACCESS EXCLUSIVE lock on each table until the transaction ends.
+            var tables = new List<string>();
+            await using (var cmd = TenantDataMap.Command(c, tx, "SELECT table_name FROM information_schema.tables WHERE table_schema = current_schema() AND table_type = 'BASE TABLE' ORDER BY table_name COLLATE \"C\""))
+            await using (var r = await cmd.ExecuteReaderAsync(ct)) while (await r.ReadAsync(ct)) tables.Add(r.GetString(0));
+            foreach (var t in tables)
+            {
+                await using (var off = TenantDataMap.Command(c, tx, $"ALTER TABLE \"{t}\" DISABLE TRIGGER USER")) await off.ExecuteNonQueryAsync(ct);
+                triggers.Add((t, $"ALTER TABLE \"{t}\" ENABLE TRIGGER USER"));
+            }
+            return triggers;
+        }
         await using (var cmd = TenantDataMap.Command(c, tx, "SELECT name, sql FROM sqlite_master WHERE type='trigger' ORDER BY rowid"))
         await using (var r = await cmd.ExecuteReaderAsync(ct)) while (await r.ReadAsync(ct)) triggers.Add((r.GetString(0), r.GetString(1)));
         foreach (var (name, _) in triggers) await using (var drop = TenantDataMap.Command(c, tx, $"DROP TRIGGER \"{name}\"")) await drop.ExecuteNonQueryAsync(ct);

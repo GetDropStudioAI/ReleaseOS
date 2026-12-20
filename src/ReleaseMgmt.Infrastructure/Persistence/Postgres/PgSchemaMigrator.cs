@@ -7,6 +7,13 @@ using Npgsql;
 
 namespace ReleaseMgmt.Infrastructure.Persistence;
 
+/// <summary>The generated Postgres schema, generated once per process and handed to whoever needs it (the host's start, the tenant export's clean-instance check in a scratch schema; REOS-230).</summary>
+public sealed class PgSchemaSource(Func<string> load)
+{
+    private readonly Lazy<string> _ddl = new(load, LazyThreadSafetyMode.ExecutionAndPublication);
+    public string Ddl => _ddl.Value;
+}
+
 /// <summary>
 /// The Postgres counterpart of the two SQLite migrations (Schema, Triggers): applies the schema <c>tools/gen_pg_schema.py</c> derives from db/schema.sql (tables, indexes, 1 function + 1 trigger per rule,
 /// the seed rows), once, in one transaction, under an advisory lock so two hosts starting together do not race. A one-row marker table records the SHA-256 of what was applied. REOS-198 builds

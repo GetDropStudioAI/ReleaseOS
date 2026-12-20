@@ -51,7 +51,8 @@ public static class TenantArchive
     /// <summary>Writes the tenant's rows of one table to <paramref name="output"/> as JSON Lines (rows in rowid order). Returns the row count.</summary>
     public static async Task<long> WriteTableAsync(DbConnection c, DbTransaction? tx, IReadOnlyDictionary<string, TableRef> map, string table, string tenantId, Stream output, CancellationToken ct)
     {
-        await using var cmd = TenantDataMap.Command(c, tx, $"SELECT * FROM \"{table}\" WHERE {TenantDataMap.Predicate(map, table)} ORDER BY rowid", ("@t", tenantId));
+        var order = await TenantDataMap.RowOrderAsync(c, tx, table, ct);
+        await using var cmd = TenantDataMap.Command(c, tx, $"SELECT * FROM \"{table}\" WHERE {TenantDataMap.Predicate(map, table)} ORDER BY {order}", ("@t", tenantId));
         await using var r = await cmd.ExecuteReaderAsync(ct);
         long rows = 0;
         using var ms = new MemoryStream();
@@ -106,7 +107,7 @@ public static class TenantArchive
         var map = await TenantDataMap.ClassifyAsync(c, null, ct);
         var entries = new List<ArchiveFileEntry>();
         var skipped = new List<ArchiveNote>();
-        await using var snapshot = await c.BeginTransactionAsync(ct);
+        await using var snapshot = TenantDataMap.IsPostgres(c) ? await c.BeginTransactionAsync(System.Data.IsolationLevel.RepeatableRead, ct) : await c.BeginTransactionAsync(ct);   // Postgres: one snapshot for the whole export (READ COMMITTED would take one per statement)
         await using var fs = new FileStream(zipPath, FileMode.Create, FileAccess.ReadWrite, FileShare.None);
         ArchiveManifest? built; byte[]? builtBytes;
         using (var zip = new ZipArchive(fs, ZipArchiveMode.Create, leaveOpen: true))
@@ -128,13 +129,13 @@ public static class TenantArchive
             }
             // attached evidence files
             var attachments = new List<(string Id, string Train, string FileName, string Path, string Sha, long Size)>();
-            await using (var cmd = TenantDataMap.Command(c, snapshot, $"SELECT Id, ReleaseTrainId, FileName, StoragePath, Sha256, SizeBytes FROM Attachments WHERE {TenantDataMap.Predicate(map, "Attachments")} ORDER BY Id", ("@t", tenantId)))
+            await using (var cmd = TenantDataMap.Command(c, snapshot, $"SELECT \"Id\", \"ReleaseTrainId\", \"FileName\", \"StoragePath\", \"Sha256\", \"SizeBytes\" FROM \"Attachments\" WHERE {TenantDataMap.Predicate(map, "Attachments")} ORDER BY \"Id\"", ("@t", tenantId)))
             await using (var r = await cmd.ExecuteReaderAsync(ct)) while (await r.ReadAsync(ct)) attachments.Add((r.GetString(0), r.GetString(1), r.GetString(2), r.GetString(3), r.GetString(4), r.GetInt64(5)));
             foreach (var a in attachments)
                 entries.Add(await CopyFileAsync(zip, stamp, $"evidence/{a.Train}/{a.Id}-{SafeName(a.FileName)}", "evidence", attachmentPath(a.Path), $"attachment {a.Id} ({a.FileName})", a.Sha, ct, source: $"Attachments:{a.Id}"));
             // generated evidence packs and reports
             var packs = new List<(string Id, string FileName, string Path, string? Sha)>();
-            await using (var cmd = TenantDataMap.Command(c, snapshot, $"SELECT Id, FileName, StoragePath, Sha256 FROM ExportJobs WHERE Status='Done' AND StoragePath IS NOT NULL AND {TenantDataMap.Predicate(map, "ExportJobs")} ORDER BY Id", ("@t", tenantId)))
+            await using (var cmd = TenantDataMap.Command(c, snapshot, $"SELECT \"Id\", \"FileName\", \"StoragePath\", \"Sha256\" FROM \"ExportJobs\" WHERE \"Status\"='Done' AND \"StoragePath\" IS NOT NULL AND {TenantDataMap.Predicate(map, "ExportJobs")} ORDER BY \"Id\"", ("@t", tenantId)))
             await using (var r = await cmd.ExecuteReaderAsync(ct)) while (await r.ReadAsync(ct)) packs.Add((r.GetString(0), r.GetString(1), r.GetString(2), r.IsDBNull(3) ? null : r.GetString(3)));
             foreach (var p in packs)
                 entries.Add(await CopyFileAsync(zip, stamp, $"evidence-packs/{p.Id}-{SafeName(p.FileName)}", "evidence-pack", exportFilePath(p.Path), $"export {p.Id} ({p.FileName})", p.Sha, ct, source: $"ExportJobs:{p.Id}"));
@@ -208,7 +209,7 @@ public static class TenantArchive
         var (manifest, _, problems) = await ReadAndCheckAsync(zipPath, ct);
         if (problems.Count > 0) return new(false, 0, 0, manifest.DataSha256, "", problems);
         var map = await TenantDataMap.ClassifyAsync(target, null, ct);
-        await using (var cmd = TenantDataMap.Command(target, null, "SELECT COUNT(*) FROM Tenants WHERE Id = @id", ("@id", manifest.Tenant.Id)))
+        await using (var cmd = TenantDataMap.Command(target, null, "SELECT COUNT(*) FROM \"Tenants\" WHERE \"Id\" = @id", ("@id", manifest.Tenant.Id)))
             if (Convert.ToInt64(await cmd.ExecuteScalarAsync(ct)) != 0) throw new InvalidOperationException($"The target instance already holds tenant '{manifest.Tenant.Id}': an import goes into a clean instance");
         var dataFiles = manifest.Files.Where(f => f.Kind == "data").ToList();
         var tables = await TenantDataMap.ParentsFirstAsync(target, null, dataFiles.Select(f => f.Table!), ct);
@@ -216,7 +217,8 @@ public static class TenantArchive
         using var zip = ZipFile.OpenRead(zipPath);
         await using (var tx = await target.BeginTransactionAsync(ct))
         {
-            await using (var defer = TenantDataMap.Command(target, tx, "PRAGMA defer_foreign_keys = ON")) await defer.ExecuteNonQueryAsync(ct);
+            var pg = TenantDataMap.IsPostgres(target);
+            if (!pg) await using (var defer = TenantDataMap.Command(target, tx, "PRAGMA defer_foreign_keys = ON")) await defer.ExecuteNonQueryAsync(ct);   // Postgres: parents are loaded first and the keys are checked row by row
             var rules = await RuleSuspension.SuspendAsync(target, tx, ct);
             foreach (var t in tables)
             {
@@ -250,7 +252,7 @@ public static class TenantArchive
                 }
             }
             await RuleSuspension.RestoreAsync(target, tx, rules, ct);
-            await using (var fk = TenantDataMap.Command(target, tx, "PRAGMA foreign_key_check")) await using (var r = await fk.ExecuteReaderAsync(ct))
+            if (!pg) await using (var fk = TenantDataMap.Command(target, tx, "PRAGMA foreign_key_check")) await using (var r = await fk.ExecuteReaderAsync(ct))
                 if (await r.ReadAsync(ct)) throw new InvalidOperationException($"The import left a dangling reference in {r.GetString(0)}");
             await tx.CommitAsync(ct);
         }

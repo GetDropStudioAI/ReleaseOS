@@ -217,9 +217,9 @@ public class DeliveryOnQueueTests
     // ---- backups ----------------------------------------------------------------------------------------------------------------------
 
     private static string[] BackupFiles(ApiFactory f) => Directory.Exists(f.Services.GetRequiredService<BackupOptions>().Directory)
-        ? Directory.GetFiles(f.Services.GetRequiredService<BackupOptions>().Directory, "*" + BackupRunner.Extension) : [];
+        ? Directory.GetFiles(f.Services.GetRequiredService<BackupOptions>().Directory, "*" + (TestProvider.IsPostgres ? PgBackupRunner.Extension : BackupRunner.Extension)) : [];   // REOS-230: a pg_dump file on Postgres
 
-    [SqliteOnlyFact("by design: the built-in backup copies the SQLite database file; on Postgres it takes none and says so (BackupService, REOS-224), the database service backs the database up")]
+    [Fact]
     public async Task A_backup_job_takes_one_backup_and_one_nightly_per_slot_whichever_of_two_hosts_claims_it_and_the_loop_takes_none()
     {
         var (f, clock) = await Start(new() { ["Jobs:Queue:Backup"] = "true" });

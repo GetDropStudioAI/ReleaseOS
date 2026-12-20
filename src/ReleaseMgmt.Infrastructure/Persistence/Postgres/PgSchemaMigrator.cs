@@ -7,6 +7,13 @@ using Npgsql;
 
 namespace ReleaseMgmt.Infrastructure.Persistence;
 
+/// <summary>The generated Postgres schema, generated once per process and handed to whoever needs it (the host's start, the tenant export's clean-instance check in a scratch schema; REOS-230).</summary>
+public sealed class PgSchemaSource(Func<string> load)
+{
+    private readonly Lazy<string> _ddl = new(load, LazyThreadSafetyMode.ExecutionAndPublication);
+    public string Ddl => _ddl.Value;
+}
+
 /// <summary>
 /// The Postgres counterpart of the two SQLite migrations (Schema, Triggers): applies the schema <c>tools/gen_pg_schema.py</c> derives from db/schema.sql (tables, indexes, 1 function + 1 trigger per rule,
 /// the seed rows), once, in one transaction, under an advisory lock so two hosts starting together do not race. A one-row marker table records the SHA-256 of what was applied. REOS-198 builds
@@ -55,8 +62,30 @@ public static class PgSchemaMigrator
         datCollate is null || datCollate is "C" or "POSIX" || datCollate.StartsWith("C.", StringComparison.OrdinalIgnoreCase) ? null
         : $"This Postgres database sorts text by the locale '{datCollate}', not by bytes as SQLite does: lists ordered by a name, title or slug can appear in a different order than on SQLite. Create the database with LC_COLLATE 'C' (CREATE DATABASE ... LC_COLLATE 'C' LC_CTYPE 'C.UTF-8' TEMPLATE template0) to match";
 
+    public const string CollationAlertSource = "SyncEngine", CollationAlertKind = "Mismatch", CollationAlertKey = "postgres-collation";
+
+    /// <summary>The database's LC_COLLATE (REOS-230, Q-198c): the start raises a SyncAlert while <see cref="CollationWarning"/> is not null and resolves it once the database is byte ordered.</summary>
+    public static async Task<string?> ReadCollationAsync(string connectionString, CancellationToken ct = default)
+    {
+        await using var c = new NpgsqlConnection(new NpgsqlConnectionStringBuilder(connectionString) { Pooling = false }.ConnectionString);
+        await c.OpenAsync(ct);
+        return (string?)await ScalarAsync(c, "SELECT datcollate FROM pg_database WHERE datname = current_database()", ct);
+    }
+
+    /// <summary>Keeps the collation alert in step with the database: raised (once, updated in place) while the collation is not byte ordered, resolved when it is. Returns true while the alert is open.</summary>
+    public static async Task<bool> SyncCollationAlertAsync(string? datCollate, ReleaseMgmt.Infrastructure.Reminders.SyncAlertWriter alerts, CancellationToken ct = default)
+    {
+        if (CollationWarning(datCollate) is { } warning)
+        {
+            await alerts.RaiseAsync(CollationAlertSource, CollationAlertKind, CollationAlertKey, warning, ct: ct);
+            return true;
+        }
+        await alerts.ResolveAsync(CollationAlertSource, CollationAlertKind, CollationAlertKey, ct);
+        return false;
+    }
+
     /// <summary>Applies <paramref name="ddl"/> to an empty database. Returns true when it applied, false when the database already carries exactly this schema.</summary>
-    public static async Task<bool> ApplyAsync(string connectionString, string ddl, ILogger log, CancellationToken ct = default)
+    public static async Task<bool> ApplyAsync(string connectionString, string ddl, ILogger log, CancellationToken ct = default, PgUpgradeMode upgrade = PgUpgradeMode.Refuse)
     {
         var sha = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(ddl))).ToLowerInvariant();
         await using var c = new NpgsqlConnection(new NpgsqlConnectionStringBuilder(connectionString) { Pooling = false }.ConnectionString);
@@ -69,7 +98,17 @@ public static class PgSchemaMigrator
             {
                 var applied = (string?)await ScalarAsync(c, $"SELECT \"Sha256\" FROM \"{MarkerTable}\" WHERE \"Id\" = 1", ct);
                 if (applied == sha) return false;
-                throw new InvalidOperationException($"The Postgres database carries schema {applied?[..12]} but this build generates {sha[..12]}: forward-only, no upgrade path yet (REOS-198). Restore into a new database, or run the matching build.");
+                if (upgrade != PgUpgradeMode.Refuse)
+                {
+                    // REOS-230: the generated upgrade (PgSchemaUpgrader), one transaction: it commits whole or the database stays as it was
+                    await using var up = await c.BeginTransactionAsync(ct);
+                    var steps = await PgSchemaUpgrader.UpgradeAsync(c, up, ddl, upgrade, log, ct);
+                    await ExecAsync(c, $"UPDATE \"{MarkerTable}\" SET \"Sha256\" = '{sha}', \"AppliedAt\" = '{DateTime.UtcNow:yyyy-MM-dd'T'HH:mm:ss'Z'}' WHERE \"Id\" = 1", ct, up);
+                    await up.CommitAsync(ct);
+                    log.LogWarning("Postgres schema upgraded from {From} to {To} ({Mode}): {Steps}", applied?[..12], sha[..12], upgrade, steps.Count == 0 ? "no structural change" : string.Join("; ", steps.Take(40)) + (steps.Count > 40 ? $"; ... {steps.Count - 40} more" : ""));
+                    return true;
+                }
+                throw new InvalidOperationException($"The Postgres database carries schema {applied?[..12]} but this build generates {sha[..12]}: forward-only, set Db:Postgres:Upgrade to Expand (add only) or Maintenance (also drops) to upgrade it, restore into a new database, or run the matching build.");
             }
             if (await ScalarAsync(c, "SELECT to_regclass('\"Workspaces\"')::text", ct) is string)
                 throw new InvalidOperationException($"The Postgres database has release tables but no {MarkerTable} marker: it was not created by this app. Refusing to apply the schema over it.");

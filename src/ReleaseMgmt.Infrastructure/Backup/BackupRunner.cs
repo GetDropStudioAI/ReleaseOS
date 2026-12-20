@@ -59,11 +59,11 @@ public static class BackupRunner
 
     private static void Pragma(SqliteConnection c, string sql) { using var cmd = c.CreateCommand(); cmd.CommandText = sql; cmd.ExecuteNonQuery(); }
 
-    public static int Prune(string backupDir, DateTime utcNow)
+    public static int Prune(string backupDir, DateTime utcNow, string extension = Extension)
     {
         if (!Directory.Exists(backupDir)) return 0;
         var removed = 0;
-        foreach (var f in Directory.EnumerateFiles(backupDir, $"{Prefix}*{Extension}"))
+        foreach (var f in Directory.EnumerateFiles(backupDir, $"{Prefix}*{extension}"))
         {
             var keep = Path.GetFileName(f).StartsWith(NightlyPrefix, StringComparison.Ordinal) ? NightlyRetention : FrequentRetention;
             if (File.GetLastWriteTimeUtc(f) < utcNow - keep) { File.Delete(f); removed++; }

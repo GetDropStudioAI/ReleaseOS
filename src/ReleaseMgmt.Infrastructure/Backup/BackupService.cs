@@ -17,7 +17,6 @@ public sealed class BackupService(BackupOptions options, TimeProvider time, IAle
     : BackgroundService
 {
     public DateTime? LastSuccessUtc { get; private set; }
-    private bool _postgresAlerted;
 
     /// <summary>One backup, as the loop runs it: a failure is logged and raised as an alert, never thrown.</summary>
     public async Task RunOnceAsync(CancellationToken ct = default)
@@ -49,13 +48,14 @@ public sealed class BackupService(BackupOptions options, TimeProvider time, IAle
         var now = time.GetUtcNow().UtcDateTime;
         if (options.Provider == ReleaseMgmt.Infrastructure.Persistence.DbProvider.Postgres)
         {
-            // REOS-198: BackupRunner copies a SQLite file. A Postgres database is backed up by the database service (pg_dump, base backups with WAL archiving, or the managed provider's PITR); say so, loudly, once per start.
-            if (!_postgresAlerted)
-            {
-                _postgresAlerted = true;
-                log.LogWarning("Built-in backups are SQLite-only; this host runs on Postgres and takes none. Back the database up with the database service");
-                await alerts.RaiseAsync("Backup", "NotSupportedOnPostgres", "backup", "The built-in backup copies a SQLite file and takes none on Postgres: back the database up with pg_dump or the database service's own backups", ct);
-            }
+            // REOS-230: a pg_dump of the database, same names, cadence and retention as the SQLite copy (PgBackupRunner). Point-in-time recovery stays the database service's job; this is the portable dump.
+            var tools = new PgBackupRunner.Tools(config?["Backup:Postgres:PgDump"] ?? "pg_dump", config?["Backup:Postgres:PgRestore"] ?? "pg_restore");
+            var dump = PgBackupRunner.Backup(options.ConnectionString, options.Directory, now, tools);
+            var nightlyDone = System.IO.Directory.EnumerateFiles(options.Directory, $"{BackupRunner.NightlyPrefix}{now:yyyyMMdd}T*{PgBackupRunner.Extension}").Any();
+            if (!nightlyDone) PgBackupRunner.Backup(options.ConnectionString, options.Directory, now, tools, nightly: true);
+            BackupRunner.Prune(options.Directory, now, PgBackupRunner.Extension);
+            LastSuccessUtc = now;
+            log.LogInformation("Backup written to {File}", dump);
             return;
         }
         {

@@ -368,3 +368,7 @@ By value and risk, with the ticket ids of [`FABLE-REVIEW-2026-12-tickets.md`](FA
 - `FABLE-REVIEW-2026-12.md` (this file) and `FABLE-REVIEW-2026-12-tickets.md`
 - Appendices with the full evidence, scenario and fix per finding, the "checked and fine" coverage lists and the per-area unverified lists: `FABLE-REVIEW-2026-12-appendix-authz.md`, `-idsec.md`, `-integ.md`, `-data.md`, `-plat.md`, `-gaps.md`, `-link.md`
 - `FABLE-REVIEW-2026-12-appendix-endpoints.md`: the scripted inventory of 594 endpoints (route, verb, policy, role-matrix class, scoping, If-Match, source line, flags)
+
+## 10. Jira stories created (2026-12-20)
+
+The 56 proposed stories were created as **REOS-232 to REOS-287** (T-01 = REOS-232 ... T-56 = REOS-287, in order; the key of each is in the tickets file). All are To Do in the backlog, in no sprint, labelled `fable-review-2026-12`. Critical and High security stories are REOS-232 to REOS-242. Known label slip: REOS-278 to REOS-282 (documentation and hygiene) also carry the `security` label and should lose it. No existing issue was transitioned or edited.

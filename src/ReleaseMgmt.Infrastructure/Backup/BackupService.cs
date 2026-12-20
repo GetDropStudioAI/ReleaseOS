@@ -17,6 +17,7 @@ public sealed class BackupService(BackupOptions options, TimeProvider time, IAle
     : BackgroundService
 {
     public DateTime? LastSuccessUtc { get; private set; }
+    private DateTime? _lastAttemptUtc;
 
     /// <summary>One backup, as the loop runs it: a failure is logged and raised as an alert, never thrown.</summary>
     public async Task RunOnceAsync(CancellationToken ct = default)
@@ -74,8 +75,21 @@ public sealed class BackupService(BackupOptions options, TimeProvider time, IAle
         using var outerLoopHostWide = ReleaseMgmt.Domain.Common.TenantScope.HostWide();   // REOS-229: the outer loop works across tenants (host role on Postgres); per workspace it enters that workspace, and so its tenant
         if (config is not null && DeliveryQueue.On(config, DeliveryQueue.Backup)) return;   // REOS-201: the durable queue takes the backups (Jobs:Queue:Backup)
         using var timer = new PeriodicTimer(options.Interval, time);
-        await RunOnceAsync(stoppingToken);
-        while (await timer.WaitForNextTickAsync(stoppingToken)) await RunOnceAsync(stoppingToken);
+        await RunLoopOnceAsync(stoppingToken);
+        while (await timer.WaitForNextTickAsync(stoppingToken))
+        {
+            // A clock that jumps (a suspended host, a test's fake clock moved by days) makes the timer deliver one tick per missed interval, back to back, and every one would write the same
+            // second-stamped file again (REOS-229: 724 pg_dump runs in one test on Postgres). Backups are of the database as it is now, so missed ticks coalesce: a tick less than half an interval
+            // after the last attempt is skipped (half, not a full interval, so ordinary timer jitter never skips a real tick).
+            if (_lastAttemptUtc is { } last && time.GetUtcNow().UtcDateTime - last < options.Interval / 2) continue;
+            await RunLoopOnceAsync(stoppingToken);
+        }
+    }
+
+    private async Task RunLoopOnceAsync(CancellationToken ct)
+    {
+        _lastAttemptUtc = time.GetUtcNow().UtcDateTime;
+        await Task.Run(() => RunOnceAsync(ct), ct);   // the dump runs external processes and waits on them synchronously: keep that off the loop's (thread-pool) caller
     }
 }
 

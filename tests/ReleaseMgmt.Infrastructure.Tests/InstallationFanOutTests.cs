@@ -100,9 +100,9 @@ public sealed class InstallationFanOutTests(TriggerSuiteFixture fx) : IClassFixt
         await FanOutJob(e, "jira.writeback");
         Assert.True(await e.Runner.RunNextAsync());                                  // the fan-out job
         Assert.Empty(RanOf(e));                                                      // it ran no pass: every workspace has an installation
-        var payloads = new List<string>();
-        using (var c = TriggerSuiteFixture.Open(e.Path)) { using var cmd = c.CreateCommand(); cmd.CommandText = "SELECT Payload FROM Jobs WHERE Type='jira.writeback' AND Payload <> '{}' ORDER BY Payload"; using var r = cmd.ExecuteReader(); while (r.Read()) payloads.Add(r.GetString(0)); }
-        Assert.Equal(["{\"installation\":\"acme.atlassian.net\"}", "{\"installation\":\"beta.atlassian.net\"}"], payloads);   // two installations, not three workspaces
+        Assert.Equal(1, e.Count("SELECT COUNT(*) FROM Jobs WHERE Type='jira.writeback' AND Payload='{\"installation\":\"acme.atlassian.net\"}'"));   // two installations, not three workspaces
+        Assert.Equal(1, e.Count("SELECT COUNT(*) FROM Jobs WHERE Type='jira.writeback' AND Payload='{\"installation\":\"beta.atlassian.net\"}'"));
+        Assert.Equal(2, e.Count("SELECT COUNT(*) FROM Jobs WHERE Type='jira.writeback' AND Payload <> '{}'"));
         await e.Runner.RunOnceAsync();
         Assert.Equal(["jira:acme.atlassian.net:default", "jira:acme.atlassian.net:w3", "jira:beta.atlassian.net:w2"], RanOf(e).Order().ToList());   // each child ran only its own installation's workspaces
         // the next slot queues them again once the earlier jobs are done, but an installation whose job is still waiting is not doubled

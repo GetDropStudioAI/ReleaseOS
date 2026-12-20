@@ -76,7 +76,9 @@ public sealed class TenantScopeTests(TriggerSuiteFixture fx) : IClassFixture<Tri
         {
             await using var db = f.CreateDbContext();
             Assert.Empty(await db.Set<TrainMilestones>().ToListAsync());   // Acme's milestone, a default-tenant context
-            Assert.NotEmpty(await db.Set<TrainMilestones>().IgnoreQueryFilters().ToListAsync());
+            // SQLite: only the query filter hides it. Postgres: row-level security (REOS-229) hides it from the application role whatever the application asks for
+            var unfiltered = await db.Set<TrainMilestones>().IgnoreQueryFilters().ToListAsync();
+            if (TestDb.IsPostgres) Assert.Empty(unfiltered); else Assert.NotEmpty(unfiltered);
         }
         using (TenantScope.Enter("acme"))
         {

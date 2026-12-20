@@ -18,6 +18,7 @@ public sealed class ServiceNowWritebackWorker(ServiceNowWritebackService service
 
     protected override async Task ExecuteAsync(CancellationToken stop)
     {
+        using var outerLoopHostWide = ReleaseMgmt.Domain.Common.TenantScope.HostWide();   // REOS-229: the outer loop works across tenants (host role on Postgres); per workspace it enters that workspace, and so its tenant
         if (!ServiceNowWritebackConfig.HostEnabled(config)) { log.LogInformation("ServiceNow write-back is off for the host; the worker is not running"); return; }
         if (JobQueue.DeliveryQueue.On(config, JobQueue.DeliveryQueue.ServiceNow)) return;   // REOS-201: the durable queue runs the pass (Jobs:Queue:ServiceNow)
         var failing = false;

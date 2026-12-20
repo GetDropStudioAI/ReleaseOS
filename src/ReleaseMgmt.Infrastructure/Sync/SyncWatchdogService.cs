@@ -43,6 +43,7 @@ public sealed class SyncWatchdogService : BackgroundService
 
     protected override async Task ExecuteAsync(CancellationToken stop)
     {
+        using var outerLoopHostWide = ReleaseMgmt.Domain.Common.TenantScope.HostWide();   // REOS-229: the outer loop works across tenants (host role on Postgres); per workspace it enters that workspace, and so its tenant
         if (!_o.Enabled) return;
         if (OnQueue)   // REOS-201: the durable queue runs the checks (Jobs:Queue:SyncWatchdog); this host only mirrors their finish times for /healthz
         {

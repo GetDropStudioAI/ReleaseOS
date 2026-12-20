@@ -71,6 +71,7 @@ public sealed class BackupService(BackupOptions options, TimeProvider time, IAle
 
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
+        using var outerLoopHostWide = ReleaseMgmt.Domain.Common.TenantScope.HostWide();   // REOS-229: the outer loop works across tenants (host role on Postgres); per workspace it enters that workspace, and so its tenant
         if (config is not null && DeliveryQueue.On(config, DeliveryQueue.Backup)) return;   // REOS-201: the durable queue takes the backups (Jobs:Queue:Backup)
         using var timer = new PeriodicTimer(options.Interval, time);
         await RunOnceAsync(stoppingToken);

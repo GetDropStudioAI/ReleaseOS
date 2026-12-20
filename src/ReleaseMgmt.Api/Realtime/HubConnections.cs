@@ -76,6 +76,7 @@ public sealed class HubSessionMonitor(HubConnections connections, SessionLifetim
 
     protected override async Task ExecuteAsync(CancellationToken stop)
     {
+        using var outerLoopHostWide = ReleaseMgmt.Domain.Common.TenantScope.HostWide();   // REOS-229: the outer loop works across tenants (host role on Postgres); per workspace it enters that workspace, and so its tenant
         using var timer = new PeriodicTimer(Interval(config), time);
         try
         {
@@ -100,6 +101,7 @@ public sealed class HubSessionMonitor(HubConnections connections, SessionLifetim
         var ids = open.Select(e => e.UserId).OfType<string>().Distinct().ToList();
         HashSet<string> active;
         HashSet<(string, string)> members;   // REOS-105: a connection hears its workspace only while its user is still a member of it
+        using var hostWide = ReleaseMgmt.Domain.Common.TenantScope.HostWide();   // REOS-229: every connected person, whatever their tenant: the host role on Postgres
         await using (var db = await dbf.CreateDbContextAsync(ct))
         {
             active = [.. await db.Set<Users>().AsNoTracking().Where(u => ids.Contains(u.Id) && u.IsActive).Select(u => u.Id).ToListAsync(ct)];

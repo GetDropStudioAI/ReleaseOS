@@ -17,6 +17,7 @@ public sealed class AuditChainWorker(AuditChainService chain, SyncAlertWriter al
 {
     protected override async Task ExecuteAsync(CancellationToken stop)
     {
+        using var outerLoopHostWide = ReleaseMgmt.Domain.Common.TenantScope.HostWide();   // REOS-229: the outer loop works across tenants (host role on Postgres); per workspace it enters that workspace, and so its tenant
         if (!config.GetValue("Audit:Seal:Enabled", true)) return;
         if (ReleaseMgmt.Infrastructure.JobQueue.DeliveryQueue.On(config, ReleaseMgmt.Infrastructure.JobQueue.DeliveryQueue.AuditSeal)) return;   // REOS-201: the durable queue seals and verifies, one sealer at a time (Jobs:Queue:AuditSeal)
         var interval = TimeSpan.FromSeconds(Math.Clamp(config.GetValue("Audit:Seal:IntervalSeconds", 5), 1, 3600));
@@ -109,6 +110,7 @@ public sealed class TelemetryMaintenanceWorker(IDbContextFactory<ReleaseDbContex
 {
     protected override async Task ExecuteAsync(CancellationToken stop)
     {
+        using var outerLoopHostWide = ReleaseMgmt.Domain.Common.TenantScope.HostWide();   // REOS-229: the outer loop works across tenants (host role on Postgres); per workspace it enters that workspace, and so its tenant
         if (!config.GetValue("Telemetry:Maintenance:Enabled", true)) return;
         if (TelemetryJobs.OnQueue(config)) return;   // the durable queue runs the sweep and the retention (Jobs:Queue:Telemetry)
         var every = TimeSpan.FromMinutes(Math.Clamp(config.GetValue("Telemetry:MaintenanceMinutes", 60), 1, 24 * 60));

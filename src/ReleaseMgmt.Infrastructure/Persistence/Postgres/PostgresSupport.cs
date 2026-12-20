@@ -64,13 +64,6 @@ public sealed class PgGlobRewriter : IQueryExpressionInterceptor
     }
 }
 
-/// <summary>Hands out Postgres contexts as the <see cref="IDbContextFactory{TContext}"/> of <see cref="ReleaseDbContext"/> every service already takes.</summary>
-public sealed class PostgresContextFactory(DbContextOptions<PostgresReleaseDbContext> options) : IDbContextFactory<ReleaseDbContext>
-{
-    public ReleaseDbContext CreateDbContext() => new PostgresReleaseDbContext(options);
-    public Task<ReleaseDbContext> CreateDbContextAsync(CancellationToken cancellationToken = default) => Task.FromResult(CreateDbContext());
-}
-
 /// <summary>A feature that is still written for SQLite only (REOS-198 lists them): answered as 501 <c>NotSupportedOnProvider</c> by the API's exception handler, never a 500 and never silent.</summary>
 public sealed class ProviderNotSupportedException(string feature, string provider = "Postgres")
     : NotSupportedException($"{feature} is not available on {provider} yet (REOS-198 step 1 covers the app seam; this feature is still SQLite-only)")

@@ -41,6 +41,7 @@ public sealed class GitHubProtectionWorker(GitHubProtectionPass pass, SyncAlertW
 
     protected override async Task ExecuteAsync(CancellationToken stop)
     {
+        using var outerLoopHostWide = ReleaseMgmt.Domain.Common.TenantScope.HostWide();   // REOS-229: the outer loop works across tenants (host role on Postgres); per workspace it enters that workspace, and so its tenant
         if (config is not null && JobQueue.DeliveryQueue.On(config, JobQueue.DeliveryQueue.GitHub)) return;   // REOS-201: the durable queue runs the pass (Jobs:Queue:GitHub)
         var failing = false;
         try

@@ -344,7 +344,7 @@ public sealed class GitHubAppTests(TriggerSuiteFixture fx) : IClassFixture<Trigg
             Assert.Contains(Path.Combine("github-app", "default"), file);
             Assert.DoesNotContain("BEGIN", File.ReadAllText(file));
             Assert.Equal(pem, (await store.GetAsync())!.PrivateKeyPem);
-            using (ReleaseMgmt.Domain.Common.WorkspaceScope.Enter("w2")) Assert.Null(await store.GetAsync());   // another workspace has its own file, and cannot read this one
+            using (ReleaseMgmt.Domain.Common.TenantScope.Enter("default")) using (ReleaseMgmt.Domain.Common.WorkspaceScope.Enter("w2")) Assert.Null(await store.GetAsync());   // w2 has no row: on Postgres a workspace alone (no tenant to resolve) fails RE002 (REOS-229), so name the tenant too   // another workspace has its own file, and cannot read this one
             File.Copy(file, Path.Combine(Path.GetDirectoryName(file)!, "..", "..", "app.key"), true);
             Assert.True(await store.ClearAsync());
             Assert.False(await store.ExistsAsync());

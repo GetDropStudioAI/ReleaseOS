@@ -107,6 +107,7 @@ public sealed class ServerTimeBroadcaster(IHubContext<TrainsHub> hub, TimeProvid
 {
     protected override async Task ExecuteAsync(CancellationToken stop)
     {
+        using var outerLoopHostWide = ReleaseMgmt.Domain.Common.TenantScope.HostWide();   // REOS-229: the outer loop works across tenants (host role on Postgres); per workspace it enters that workspace, and so its tenant
         var seconds = Math.Max(1, config.GetValue("Realtime:ServerTimeSeconds", 10));
         using var timer = new PeriodicTimer(TimeSpan.FromSeconds(seconds), time);
         try

@@ -23,11 +23,13 @@ public sealed class AppSeamTests(PgFixture fx) : IClassFixture<PgFixture>
         Assert.Equal("Data Source=data/releasemgmt.db", d.ConnectionString);
         Assert.Equal("Data Source=x.db", DbSettings.From(Cfg(("Db:Path", "x.db"))).ConnectionString);
 
-        var pg = DbSettings.From(Cfg(("Db:Provider", "postgres"), ("Db:Postgres:ConnectionString", "postgresql://u:p%40ss@db.example:6543/reos")));
+        var pg = DbSettings.From(Cfg(("Db:Provider", "postgres"), ("Db:Postgres:ConnectionString", "postgresql://u:p%40ss@db.example:6543/reos"), ("Db:Postgres:HostConnectionString", "postgresql://h:hp@db.example:6543/reos")));
         Assert.True(pg.IsPostgres);
         var b = new NpgsqlConnectionStringBuilder(pg.ConnectionString);
         Assert.Equal(("db.example", 6543, "reos", "u", "p@ss"), (b.Host, b.Port, b.Database, b.Username, b.Password));
-        Assert.Equal("Host=h;Database=d", DbSettings.From(Cfg(("Db:Provider", "Postgres"), ("Db:Postgres:ConnectionString", "Host=h;Database=d"))).ConnectionString);
+        Assert.Equal("Host=h;Database=d", DbSettings.From(Cfg(("Db:Provider", "Postgres"), ("Db:Postgres:ConnectionString", "Host=h;Database=d"), ("Db:Postgres:HostConnectionString", "Host=h;Database=d;Username=host"))).ConnectionString);
+        // REOS-229: the host role is a separate connection string; a Postgres host without one stops at start
+        Assert.Contains("Db:Postgres:HostConnectionString", Assert.Throws<InvalidOperationException>(() => DbSettings.From(Cfg(("Db:Provider", "Postgres"), ("Db:Postgres:ConnectionString", "Host=h;Database=d")))).Message);
 
         var missing = Assert.Throws<InvalidOperationException>(() => DbSettings.From(Cfg(("Db:Provider", "Postgres"))));
         Assert.Contains("Db:Postgres:ConnectionString", missing.Message);

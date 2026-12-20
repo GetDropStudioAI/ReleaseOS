@@ -206,7 +206,7 @@ builder.Services.AddSingleton<GateAgeMap>();   // REOS-215: business days overdu
 builder.Services.AddSingleton<AnalyticsService>();   // REOS-46 analytics M1-M24 (read-only, own connection)
 builder.Services.AddSingleton<CabMinutesBuilder>();   // REOS-181 the CAB minutes PDF (behind RequireModule("cab"))
 builder.Services.AddSingleton<PortfolioReportBuilder>();   // REOS-121 the portfolio PDF
-if (dbSettings.IsPostgres) builder.Services.AddSingleton<IAnalyticsConnectionFactory>(new PostgresAnalyticsConnectionFactory(dbSettings.ConnectionString));   // REOS-198: db/analytics.pg.sql, generated from db/analytics.sql and proven equal on every metric
+if (dbSettings.IsPostgres) builder.Services.AddSingleton<IAnalyticsConnectionFactory>(new PostgresAnalyticsConnectionFactory(dbSettings.ConnectionString, new PgTenantResolver(dbSettings.HostConnectionString ?? dbSettings.ConnectionString), dbSettings.HostConnectionString));   // REOS-198: db/analytics.pg.sql, generated from db/analytics.sql and proven equal on every metric
 else builder.Services.AddSingleton<IAnalyticsConnectionFactory>(new SqliteAnalyticsConnectionFactory(connectionString));
 builder.Services.AddSingleton<ReleaseMgmt.Api.Sync.SyncHealthService>();   // REOS-42 sync health, connector-wide banner state, webhook allowlist
 builder.Services.AddCommunications();   // REOS-43/44 comm library, T-minus schedule, token hydration
@@ -297,9 +297,10 @@ if (keyRing.Warning is { } keyRingWarning) app.Logger.LogWarning("{Warning}", ke
 else app.Logger.LogInformation("Data Protection key ring protection: {Protector}", keyRing.Protector);
 await using (var scope = app.Services.CreateAsyncScope())
 {
+    using var startupHostWide = ReleaseMgmt.Domain.Common.TenantScope.HostWide();   // REOS-229: start-up (schema, seed, upgrades) works across tenants: the host role on Postgres
     await using var db = await scope.ServiceProvider.GetRequiredService<IDbContextFactory<ReleaseDbContext>>().CreateDbContextAsync();
     if (dbSettings.IsPostgres)
-        await PgSchemaMigrator.ApplyAsync(connectionString, scope.ServiceProvider.GetRequiredService<PgSchemaSource>().Ddl, app.Logger, upgrade: Enum.TryParse<PgUpgradeMode>(config["Db:Postgres:Upgrade"], ignoreCase: true, out var pgUpgrade) ? pgUpgrade : PgUpgradeMode.Refuse);   // REOS-230: Db:Postgres:Upgrade = Expand | Maintenance upgrades an older schema (default: refuse, as before)   // REOS-198: the generated Postgres schema, once, under an advisory lock (the SQLite migrations are SQLite DDL)
+        await PgSchemaMigrator.ApplyAsync(dbSettings.HostConnectionString ?? connectionString, scope.ServiceProvider.GetRequiredService<PgSchemaSource>().Ddl, app.Logger, default, dbSettings.HostConnectionString is null ? null : dbSettings.ApplicationRole, Enum.TryParse<PgUpgradeMode>(config["Db:Postgres:Upgrade"], ignoreCase: true, out var pgUpgrade) ? pgUpgrade : PgUpgradeMode.Refuse);   // REOS-229: as the host role (owns the tables), which then grants the application role its rights   // REOS-230: Db:Postgres:Upgrade = Expand | Maintenance upgrades an older schema (default: refuse)   // REOS-198: the generated Postgres schema, once, under an advisory lock
     else
     {
         var upgradeState = await UpgradeGuard.EnsureNoManualUpgradePendingAsync(db);   // Q-SEC-B8m: an older database needs its db/upgrades script first

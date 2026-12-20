@@ -95,6 +95,7 @@ public sealed class SessionValidator(IDbContextFactory<ReleaseDbContext> dbf, Ti
         var now = time.GetUtcNow().UtcDateTime;
         if (!(_seen.TryGetValue(uid, out var s) && now - s.At < Ttl))
         {
+            using var _hostWide = ReleaseMgmt.Domain.Common.TenantScope.HostWide();   // REOS-229: before a tenant is known (sign-in, session): the host role on Postgres
             await using var db = await dbf.CreateDbContextAsync(ctx.HttpContext.RequestAborted);
             var active = await db.Set<Users>().AsNoTracking().AnyAsync(u => u.Id == uid && u.IsActive, ctx.HttpContext.RequestAborted);
             _seen[uid] = s = (active, now);

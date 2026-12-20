@@ -17,6 +17,7 @@ public sealed class ScheduledReportWorker(ScheduledReportPass pass, EmailOptions
 {
     protected override async Task ExecuteAsync(CancellationToken stop)
     {
+        using var outerLoopHostWide = ReleaseMgmt.Domain.Common.TenantScope.HostWide();   // REOS-229: the outer loop works across tenants (host role on Postgres); per workspace it enters that workspace, and so its tenant
         if (!email.Enabled || !options.WorkerEnabled) return;
         if (SchedulerQueueKeys.On(config, SchedulerQueueKeys.ScheduledReports)) return;   // REOS-201: the durable queue runs the pass (Jobs:Queue:ScheduledReports); this loop is not started
         try

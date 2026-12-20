@@ -13,6 +13,7 @@ public sealed class ObservabilityWorker(ObservabilityEvaluator evaluator, Observ
 
     protected override async Task ExecuteAsync(CancellationToken stop)
     {
+        using var outerLoopHostWide = ReleaseMgmt.Domain.Common.TenantScope.HostWide();   // REOS-229: the outer loop works across tenants (host role on Postgres); per workspace it enters that workspace, and so its tenant
         if (!o.Enabled) { log.LogWarning("Observability:Enabled is false: per-tenant alert rules are not evaluated (counters are still collected)"); return; }
         using var timer = new PeriodicTimer(TimeSpan.FromSeconds(o.EvaluateSeconds), time);
         try

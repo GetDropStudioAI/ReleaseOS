@@ -3,6 +3,8 @@ name: .NET tests on Postgres
 # REOS-226: the Infrastructure and Api xUnit suites against Postgres (REOS_TEST_PROVIDER=Postgres, REOS_PG_DSN), the same tests ci.yml runs on SQLite.
 # NOT a required check yet (docs/QUESTIONS.md, REOS-226): a failure here is a provider difference to fix, never a test to skip. fail-fast is off so every part reports.
 # Tests that only make sense on SQLite carry [SqliteOnlyFact]/[SqliteOnlyTheory]; the runner reports them as Skipped with the reason, and docs/reviews/REOS-226.md lists every one.
+# REOS-229: the suites run as the application role (NOBYPASSRLS: the tenant row-level-security policies apply, as in production) and use the host role (BYPASSRLS, owns the databases) the way the host does;
+# REOS_PG_DSN is only the administrator that creates and drops the per-test databases. The roles are made by tools/pg_roles.sql (throw-away service container, throw-away passwords).
 # The Postgres server is started by a step (docker run), not by `services:`, because the Api harness opens one database per test class and needs max_connections=3000, which a service container cannot be given (no command).
 on:
   pull_request:
@@ -34,6 +36,8 @@ jobs:
     env:
       REOS_TEST_PROVIDER: Postgres
       REOS_PG_DSN: postgresql://postgres:postgres@localhost:5432/reos_test
+      REOS_PG_HOST_DSN: postgresql://reos_host:ci-host-pw@localhost:5432/reos_test
+      REOS_PG_APP_DSN: postgresql://reos_app:ci-app-pw@localhost:5432/reos_test
       Pdf__QuestPdfLicense: Evaluation   # test runs only: accepted in Development, refused in production (OI-2)
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262   # v4
@@ -63,6 +67,10 @@ jobs:
           for i in $(seq 1 30); do docker exec pg pg_isready -U postgres && break; sleep 2; done
           docker exec pg psql -U postgres -c "CREATE DATABASE reos_test"
           docker exec pg psql -U postgres -Atc "SHOW max_connections"
+      - name: "Create the application role (NOBYPASSRLS) and the host role (BYPASSRLS), tools/pg_roles.sql"
+        run: |
+          docker exec -i pg psql -U postgres -v ON_ERROR_STOP=1 -v app_password=ci-app-pw -v host_password=ci-host-pw -v dbname=reos_test < tools/pg_roles.sql
+          docker exec pg psql -U postgres -Atc "SELECT rolname, rolsuper, rolbypassrls FROM pg_roles WHERE rolname IN ('reos_app','reos_host') ORDER BY 1"
       - name: Build web
         working-directory: src/ReleaseMgmt.Web
         run: |

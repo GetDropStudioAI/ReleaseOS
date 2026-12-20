@@ -341,13 +341,15 @@ public class ObservabilityTests
     // ----- tenant on every log line, none of the customer's content -----
 
     [Fact]
-    public void Every_log_event_carries_a_tenant_id_and_the_ambient_tenant_is_the_one_printed()
+    public async Task Every_log_event_carries_a_tenant_id_and_the_ambient_tenant_is_the_one_printed()
     {
         using var e = Host();
         var log = e.F.Services.GetRequiredService<ILoggerFactory>().CreateLogger("probe");
         using (TenantScope.Enter(Acme)) log.LogWarning("probe inside a tenant");
         using (TenantScope.HostWide()) log.LogWarning("probe host-wide");
-        log.LogWarning("probe outside");
+        // "outside any tenant": a clean flow (on Postgres the test method itself is host-wide, PostgresTestThread.cs, which this probe must not inherit)
+        Task outside; using (ExecutionContext.SuppressFlow()) outside = Task.Run(() => log.LogWarning("probe outside"));
+        await outside;
         var text = e.LogText();
         Assert.Contains("[WRN] probe inside a tenant [tenant=tn-obs-a]", text);
         Assert.Contains("[WRN] probe host-wide [tenant=host]", text);

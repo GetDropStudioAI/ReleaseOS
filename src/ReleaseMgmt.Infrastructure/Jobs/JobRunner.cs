@@ -118,6 +118,7 @@ public sealed class JobWorker(JobRunner runner, JobQueueService queue, JobOption
 {
     protected override async Task ExecuteAsync(CancellationToken stop)
     {
+        using var outerLoopHostWide = ReleaseMgmt.Domain.Common.TenantScope.HostWide();   // REOS-229: the outer loop works across tenants (host role on Postgres); per workspace it enters that workspace, and so its tenant
         if (!options.WorkerEnabled) return;
         var running = new List<Task>();
         using var drain = new CancellationTokenSource();

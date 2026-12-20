@@ -194,7 +194,7 @@ public sealed class ScimService(IDbContextFactory<ReleaseDbContext> dbf, TimePro
             var now = Now;
 
             if (await db.Set<ScimUsers>().AnyAsync(s => s.UserName == userName || (externalId != null && s.ExternalId == externalId), ct)) return Bad<JsonObject>("uniqueness", "That person has already been provisioned");
-            if (await db.Set<Users>().IgnoreQueryFilters().AnyAsync(u => u.Email == email && u.TenantId != Tenant, ct)) return Bad<JsonObject>("uniqueness", "That email address is already in use");   // the same answer whoever holds it
+            if (await CrossTenantLookup.EmailTakenAsync(_dbf, email, exceptTenant: Tenant, ct: ct)) return Bad<JsonObject>("uniqueness", "That email address is already in use");   // the same answer whoever holds it
             var user = await db.Set<Users>().SingleOrDefaultAsync(u => u.Email == email, ct);
             string action;
             if (user is null)
@@ -285,7 +285,7 @@ public sealed class ScimService(IDbContextFactory<ReleaseDbContext> dbf, TimePro
             if (st.ExternalId is { Length: > 255 }) return Bad<JsonObject>("invalidValue", "externalId is at most 255 characters");
             if (!string.Equals(st.UserName, su.UserName, StringComparison.OrdinalIgnoreCase) && await db.Set<ScimUsers>().AnyAsync(s => s.UserName == st.UserName && s.UserId != id, ct)) return Bad<JsonObject>("uniqueness", "That userName is already in use");
             if (st.ExternalId is not null && st.ExternalId != su.ExternalId && await db.Set<ScimUsers>().AnyAsync(s => s.ExternalId == st.ExternalId && s.UserId != id, ct)) return Bad<JsonObject>("uniqueness", "That externalId is already in use");
-            if (!string.Equals(email, u.Email, StringComparison.OrdinalIgnoreCase) && await db.Set<Users>().IgnoreQueryFilters().AnyAsync(x => x.Email == email && x.Id != id, ct)) return Bad<JsonObject>("uniqueness", "That email address is already in use");
+            if (!string.Equals(email, u.Email, StringComparison.OrdinalIgnoreCase) && await CrossTenantLookup.EmailTakenAsync(_dbf, email, exceptUserId: id, ct: ct)) return Bad<JsonObject>("uniqueness", "That email address is already in use");
             var ws = await WorkspaceAsync(db, ct);
             if (ws is null) return Bad<JsonObject>("invalidValue", "The organisation has no workspace for provisioned people");
             var now = Now;

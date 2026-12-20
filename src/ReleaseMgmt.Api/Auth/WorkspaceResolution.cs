@@ -55,6 +55,7 @@ public sealed class WorkspaceResolution(RequestDelegate next, IDbContextFactory<
         string tenant;
         bool suspended;
         List<(string Id, string Slug, string Role)> mine;
+        using (TenantScope.HostWide())   // REOS-229: the account lookup comes before the tenant is known: the host role on Postgres
         await using (var db = await dbf.CreateDbContextAsync(http.RequestAborted))
         {
             tenant = await db.Set<Users>().IgnoreQueryFilters().AsNoTracking().Where(x => x.Id == uid).Select(x => x.TenantId).FirstOrDefaultAsync(http.RequestAborted) ?? NoTenant;

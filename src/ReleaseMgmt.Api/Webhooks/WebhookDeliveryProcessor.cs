@@ -24,8 +24,12 @@ public sealed class WebhookDeliveryProcessor(IDbContextFactory<ReleaseDbContext>
     private sealed record Due(string Id, string WorkspaceId, string SubscriptionId, string Name, string Host, string ProtectedUrl, int SecretVersion, string EventType, string Payload, int AttemptCount);
 
     /// <summary>Sends up to <c>Batch</c> deliveries whose time has come, oldest first. Returns how many were attempted.</summary>
-    public async Task<int> ProcessDueAsync(CancellationToken ct = default)
+    public Task<int> ProcessDueAsync(CancellationToken ct = default) => ProcessDueAsync(null, ct);
+
+    /// <summary>REOS-228: as above, but only the deliveries of subscriptions whose receiver host is <paramref name="host"/> (any case); null is every host.</summary>
+    public async Task<int> ProcessDueAsync(string? host, CancellationToken ct)
     {
+        host = host?.Trim().ToLowerInvariant();
         List<Due> due;
         using (WorkspaceScope.HostWide())
         {
@@ -33,7 +37,7 @@ public sealed class WebhookDeliveryProcessor(IDbContextFactory<ReleaseDbContext>
             var now = Now;
             due = await (from d in db.Set<WebhookDeliveries>().AsNoTracking()
                          join s in db.Set<WebhookSubscriptions>().AsNoTracking() on d.SubscriptionId equals s.Id
-                         where d.Status == "Pending" && d.NextAttemptAt <= now && s.Status == "Active"   // a paused subscription holds its queue until it is resumed
+                         where d.Status == "Pending" && d.NextAttemptAt <= now && s.Status == "Active" && (host == null || s.Host.ToLower() == host)   // a paused subscription holds its queue until it is resumed
                          orderby d.NextAttemptAt, d.CreatedAt, d.Id
                          select new Due(d.Id, d.WorkspaceId, s.Id, s.Name, s.Host, s.ProtectedUrl, s.SecretVersion, d.EventType, d.PayloadJson, d.AttemptCount)).Take(options.Batch).ToListAsync(ct);
         }

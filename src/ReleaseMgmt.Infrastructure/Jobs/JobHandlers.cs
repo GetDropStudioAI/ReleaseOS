@@ -76,4 +76,5 @@ public static class IntegrationInstallationKeys
         new PayloadInstallationKey("github.protection", "github"),
         new PayloadInstallationKey("webhook.out.send", "webhook"),
     ];
+
 }

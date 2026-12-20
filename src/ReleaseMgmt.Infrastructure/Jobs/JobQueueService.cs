@@ -98,6 +98,27 @@ public sealed class JobQueueService(IDbContextFactory<ReleaseDbContext> dbf, Tim
         return (View(job), true);
     }
 
+    /// <summary>
+    /// REOS-228: queues the pass of ONE installation (payload <c>{"installation":"&lt;id&gt;"}</c>, default tenant, host-wide work) for the fan-out job <paramref name="fanOutJobId"/>. Not queued again while a job for that installation is
+    /// still waiting, running or retrying (a slow installation skips a slot instead of piling up), and a retried fan-out never queues the same installation twice (key <c>inst:&lt;id&gt;@&lt;fan-out job&gt;</c>; it does not start with the
+    /// schedule's name, so it never counts as the schedule's own overrun). Returns whether a job was queued.
+    /// </summary>
+    public Task<bool> EnqueueInstallationAsync(string type, string installation, string fanOutJobId, CancellationToken ct = default) => HostWide(async () =>
+    {
+        var payload = new Dictionary<string, string> { [PayloadInstallationKey.Property] = installation };
+        var json = JsonSerializer.Serialize(payload);
+        var key = $"inst:{installation}@{fanOutJobId}";
+        var r = await RunAsync(async db =>
+        {
+            if (await db.Set<Jobs>().AnyAsync(j => j.TenantId == TenantIds.Default && j.Type == type && (j.IdempotencyKey == key || (j.Payload == json && (j.Status == "Queued" || j.Status == "Retrying" || j.Status == "Running"))), ct))
+                return ServiceResult<bool>.Ok(false);
+            Add(db, Now, type, payload, TenantIds.Default, key, null, options.DefaultMaxAttempts);
+            await db.SaveChangesAsync(ct);
+            return ServiceResult<bool>.Ok(true);
+        }, ct);
+        return r.IsOk ? r.Value : throw new InvalidOperationException("Could not queue the installation's job: " + Describe(r));
+    });
+
     // ---- schedules -------------------------------------------------------------------------------------------------------------------------
 
     /// <summary>Makes sure the schedule exists with this interval and payload (a changed interval or payload is written; its next slot is kept). Called at start by whatever owns the work.</summary>

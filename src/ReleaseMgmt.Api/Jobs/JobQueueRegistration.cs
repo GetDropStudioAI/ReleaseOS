@@ -17,6 +17,7 @@ public static class JobQueueRegistration
         services.TryAddSingleton(JobWorkerIdentity.ForThisProcess());
         services.TryAddSingleton<SyncAlertWriter>();
         services.TryAddSingleton<JobQueueService>();
+        services.TryAddSingleton<InstallationFanOut>();   // REOS-228: per-installation fan-out of the four integration passes
         services.TryAddSingleton<JobsMaintenanceHandler>();
         services.AddSingleton<IJobHandler>(sp => sp.GetRequiredService<JobsMaintenanceHandler>());
         services.AddSingleton<IJobScheduleSource>(sp => sp.GetRequiredService<JobsMaintenanceHandler>());

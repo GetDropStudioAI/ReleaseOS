@@ -3201,3 +3201,7 @@ Built to, say if wrong: on Postgres `AuditChainService` locks `AuditEvents` (SHA
 ## Q-198c · REOS-198 · Row order of text keys on Postgres follows the database collation
 
 Found by CI on 4666a09 (schema-oracle-postgres, the service image defaults to en_US.utf8): the four executive "by team and type" metrics matched SQLite row for row except that Postgres sorted "Channels" before "(no team)". SQLite orders text by bytes. **Built to:** the parity harness now demands a binary-collation database and says why when it is not (`tests/reference/test_analytics_parity.py`), and the oracle workflow's Postgres service is initialised with `--locale=C`. The generated `db/analytics.pg.sql` is unchanged, so on a production database with a locale collation, ordering of text keys in the analytics tables follows that locale; the figures are equal. Say if the Postgres deployment must produce SQLite's byte order whatever its collation (then the generator adds `COLLATE "C"` to each text ORDER BY key, which needs a column-type map).
+
+## Q-s15 · Sprint 14 closed, Sprint 15 started (2026-12-20)
+
+**Built to:** Sprint 14 (551) closed with REOS-198, 221, 224, 225, 226, 227 Done. REOS-220, 222, 223 and 228 carried to Sprint 15 (552, "AMO Sprint 15", 2026-12-20 to 2027-01-03, the same 14-day length, goal reworded to what is left). No future sprint existed, so 552 was created. Say if wrong.

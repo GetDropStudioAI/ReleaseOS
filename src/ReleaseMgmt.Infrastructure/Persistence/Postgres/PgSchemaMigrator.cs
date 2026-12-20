@@ -27,7 +27,7 @@ public static class PgSchemaMigrator
         var script = FindUpward("tools/gen_pg_schema.py")
             ?? throw new InvalidOperationException("The Postgres schema is generated from db/schema.sql by tools/gen_pg_schema.py, which was not found above the application directory; set Db:Postgres:SchemaFile to a pre-generated file");
         var python = config["Db:Postgres:Python"] ?? (OperatingSystem.IsWindows() ? "python" : "python3");
-        var psi = new ProcessStartInfo(python) { RedirectStandardOutput = true, RedirectStandardError = true, ArgumentList = { script } };
+        var psi = new ProcessStartInfo(python) { RedirectStandardOutput = true, RedirectStandardError = true, ArgumentList = { script, "--with-rls" } };
         using var p = Process.Start(psi) ?? throw new InvalidOperationException($"Could not start {python} to generate the Postgres schema");
         var stderr = p.StandardError.ReadToEndAsync();
         var sql = p.StandardOutput.ReadToEnd();
@@ -56,7 +56,9 @@ public static class PgSchemaMigrator
         : $"This Postgres database sorts text by the locale '{datCollate}', not by bytes as SQLite does: lists ordered by a name, title or slug can appear in a different order than on SQLite. Create the database with LC_COLLATE 'C' (CREATE DATABASE ... LC_COLLATE 'C' LC_CTYPE 'C.UTF-8' TEMPLATE template0) to match";
 
     /// <summary>Applies <paramref name="ddl"/> to an empty database. Returns true when it applied, false when the database already carries exactly this schema.</summary>
-    public static async Task<bool> ApplyAsync(string connectionString, string ddl, ILogger log, CancellationToken ct = default)
+    /// <param name="applicationRole">REOS-229: the role the application connects as (no BYPASSRLS). When given, it is granted table and sequence rights in the schema after the DDL (every start, idempotent; the marker table is
+    /// kept from it). <paramref name="connectionString"/> must be the host role, which owns the tables. A role that does not exist stops the start with the reason.</param>
+    public static async Task<bool> ApplyAsync(string connectionString, string ddl, ILogger log, CancellationToken ct = default, string? applicationRole = null)
     {
         var sha = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(ddl))).ToLowerInvariant();
         await using var c = new NpgsqlConnection(new NpgsqlConnectionStringBuilder(connectionString) { Pooling = false }.ConnectionString);
@@ -68,7 +70,7 @@ public static class PgSchemaMigrator
             if (await ScalarAsync(c, $"SELECT to_regclass('\"{MarkerTable}\"')::text", ct) is string)
             {
                 var applied = (string?)await ScalarAsync(c, $"SELECT \"Sha256\" FROM \"{MarkerTable}\" WHERE \"Id\" = 1", ct);
-                if (applied == sha) return false;
+                if (applied == sha) { await GrantAsync(c, applicationRole, ct); return false; }
                 throw new InvalidOperationException($"The Postgres database carries schema {applied?[..12]} but this build generates {sha[..12]}: forward-only, no upgrade path yet (REOS-198). Restore into a new database, or run the matching build.");
             }
             if (await ScalarAsync(c, "SELECT to_regclass('\"Workspaces\"')::text", ct) is string)
@@ -84,11 +86,26 @@ public static class PgSchemaMigrator
                 await ins.ExecuteNonQueryAsync(ct);
             }
             await tx.CommitAsync(ct);
+            await GrantAsync(c, applicationRole, ct);
             log.LogInformation("Postgres schema applied ({Sha})", sha[..12]);
             return true;
         }
         finally { await ExecAsync(c, $"SELECT pg_advisory_unlock({LockKey})", CancellationToken.None); }
     }
+
+    /// <summary>The application role reads and writes the tables (the policies decide which rows) and uses the identity sequences; it owns nothing, cannot change the schema and cannot see the schema marker.</summary>
+    private static async Task GrantAsync(NpgsqlConnection c, string? role, CancellationToken ct)
+    {
+        if (string.IsNullOrWhiteSpace(role)) return;
+        if (await ScalarAsync(c, $"SELECT 1 FROM pg_roles WHERE rolname = {Literal(role)}", ct) is null)
+            throw new InvalidOperationException($"The application role '{role}' (Db:Postgres:ApplicationRole) does not exist on this Postgres server: create the roles first (tools/pg_roles.sql, docs/TENANCY.md)");
+        var schema = (string)(await ScalarAsync(c, "SELECT current_schema()", ct))!;
+        var s = Ident(schema); var r = Ident(role);
+        await ExecAsync(c, $"GRANT USAGE ON SCHEMA {s} TO {r}; GRANT SELECT, INSERT, UPDATE, DELETE ON ALL TABLES IN SCHEMA {s} TO {r}; GRANT USAGE, SELECT ON ALL SEQUENCES IN SCHEMA {s} TO {r}; REVOKE ALL ON {s}.\"{MarkerTable}\" FROM {r}", ct);
+    }
+
+    private static string Ident(string name) => "\"" + name.Replace("\"", "\"\"") + "\"";
+    private static string Literal(string value) => "'" + value.Replace("'", "''") + "'";
 
     private static async Task ExecAsync(NpgsqlConnection c, string sql, CancellationToken ct, NpgsqlTransaction? tx = null)
     {

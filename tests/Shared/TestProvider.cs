@@ -15,13 +15,23 @@ public static class TestProvider
 
     public static bool IsPostgres { get; } = Resolve();
 
+    /// <summary>REOS-229: the suites run as the <b>application role</b> (<c>REOS_PG_APP_DSN</c>: NOBYPASSRLS, tenant row-level security applies) and use the <b>host role</b> (<c>REOS_PG_HOST_DSN</c>: BYPASSRLS, owns the tables) the way the host does.
+    /// <c>REOS_PG_DSN</c> stays the administrator that creates and drops the per-test databases (tools/pg_roles.sql makes the two roles). Each DSN's database name is replaced per test.</summary>
+    public const string AppDsnVariable = "REOS_PG_APP_DSN";
+    public const string HostDsnVariable = "REOS_PG_HOST_DSN";
+
     public static string? Dsn => Environment.GetEnvironmentVariable(DsnVariable);
+    public static string? AppDsn => Environment.GetEnvironmentVariable(AppDsnVariable);
+    public static string? HostDsn => Environment.GetEnvironmentVariable(HostDsnVariable);
 
     private static bool Resolve()
     {
         if (!string.Equals(Environment.GetEnvironmentVariable(ProviderVariable), "Postgres", StringComparison.OrdinalIgnoreCase)) return false;
         if (string.IsNullOrWhiteSpace(Dsn))
             throw new InvalidOperationException($"{ProviderVariable}=Postgres needs {DsnVariable} (for example postgresql://postgres@localhost:5432/reos_test). Refusing to fall back to SQLite silently.");
+        foreach (var v in new[] { AppDsnVariable, HostDsnVariable })
+            if (string.IsNullOrWhiteSpace(Environment.GetEnvironmentVariable(v)))
+                throw new InvalidOperationException($"{ProviderVariable}=Postgres needs {v} (the application / host role of tools/pg_roles.sql, for example postgresql://reos_app:pw@localhost:5432/reos_test). The suites run as the application role (REOS-229); refusing to fall back to the administrator silently.");
         return true;
     }
 

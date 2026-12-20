@@ -26,12 +26,18 @@ public static class TestDb
     public static bool IsPostgres => TestProvider.IsPostgres;
 
     private static readonly Lazy<string> AdminCs = new(() => DbSettings.NormalizePostgres(TestProvider.Dsn!));
+    private static readonly Lazy<string> AppCs = new(() => DbSettings.NormalizePostgres(TestProvider.AppDsn!));
+    private static readonly Lazy<string> HostCs = new(() => DbSettings.NormalizePostgres(TestProvider.HostDsn!));
     private static readonly ConcurrentDictionary<string, byte> Created = new();
     private static int _n;
     private static int _hooked;
 
     // ---- Postgres plumbing ------------------------------------------------------------------------
     private static NpgsqlConnectionStringBuilder Pg(string db, bool pooling) => new(AdminCs.Value) { Database = db, Pooling = pooling, MaxPoolSize = 6, MinPoolSize = 0, ConnectionIdleLifetime = 3, ConnectionPruningInterval = 1, Timeout = 30 };
+
+    private static NpgsqlConnectionStringBuilder PgRole(string cs, string db, bool pooling) => new(cs) { Database = db, Pooling = pooling, MaxPoolSize = 6, MinPoolSize = 0, ConnectionIdleLifetime = 3, ConnectionPruningInterval = 1, Timeout = 30 };
+    private static string AppRoleName => new NpgsqlConnectionStringBuilder(AppCs.Value).Username!;
+    private static string HostRoleName => new NpgsqlConnectionStringBuilder(HostCs.Value).Username!;
 
     private static void Admin(string sql)
     {
@@ -52,7 +58,7 @@ public static class TestDb
 
     private static void DropPg(string db)
     {
-        try { NpgsqlConnection.ClearPool(new NpgsqlConnection(Pg(db, true).ConnectionString)); Admin($"DROP DATABASE IF EXISTS \"{db}\" WITH (FORCE)"); }
+        try { NpgsqlConnection.ClearPool(new NpgsqlConnection(Pg(db, true).ConnectionString)); NpgsqlConnection.ClearPool(new NpgsqlConnection(PgRole(AppCs.Value, db, true).ConnectionString)); NpgsqlConnection.ClearPool(new NpgsqlConnection(PgRole(HostCs.Value, db, true).ConnectionString)); Admin($"DROP DATABASE IF EXISTS \"{db}\" WITH (FORCE)"); }
         catch (NpgsqlException) { /* best effort: nothing else holds this database */ }
         Created.TryRemove(db, out _);
     }
@@ -69,8 +75,8 @@ public static class TestDb
             return path;
         }
         var name = NewName("tpl");
-        Admin($"CREATE DATABASE \"{name}\"");
-        PgSchemaMigrator.ApplyAsync(Pg(name, false).ConnectionString, RawSql.PostgresSchema, NullLogger.Instance).GetAwaiter().GetResult();
+        Admin($"CREATE DATABASE \"{name}\" OWNER \"{HostRoleName}\"");   // REOS-229: the host role owns it and applies the schema; the application role is granted its rights
+        PgSchemaMigrator.ApplyAsync(PgRole(HostCs.Value, name, false).ConnectionString, RawSql.PostgresSchema, NullLogger.Instance, default, AppRoleName).GetAwaiter().GetResult();
         return name;
     }
 
@@ -83,9 +89,9 @@ public static class TestDb
             File.Copy(template, path);
             return path;
         }
-        NpgsqlConnection.ClearPool(new NpgsqlConnection(Pg(template, true).ConnectionString));
+        foreach (var cs in new[] { AdminCs.Value, AppCs.Value, HostCs.Value }) NpgsqlConnection.ClearPool(new NpgsqlConnection(PgRole(cs, template, true).ConnectionString));
         var name = NewName("c");
-        Admin($"CREATE DATABASE \"{name}\" TEMPLATE \"{template}\"");
+        Admin($"CREATE DATABASE \"{name}\" TEMPLATE \"{template}\" OWNER \"{HostRoleName}\"");
         return name;
     }
 
@@ -100,19 +106,23 @@ public static class TestDb
     // ---- EF ---------------------------------------------------------------------------------------
     public static ReleaseDbContext Context(string handle)
     {
-        if (IsPostgres)
-            return new PostgresReleaseDbContext(new DbContextOptionsBuilder<PostgresReleaseDbContext>().UseNpgsql(Pg(handle, true).ConnectionString).AddInterceptors(PgGlobRewriter.Instance).Options);
+        if (IsPostgres) return Factories.GetOrAdd(handle, h => PostgresContextFactory.Create(Settings(h), unscopedAsHost: true)).CreateDbContext();   // the host's own routing: application role, or the host role for host-wide work
         return new ReleaseDbContext(new DbContextOptionsBuilder<ReleaseDbContext>()
             .UseSqlite($"Data Source={handle};Pooling=False").AddInterceptors(new SqliteConnectionInterceptor()).Options);
     }
 
     /// <summary>The analytics connection the host would register for a handle (Program.cs): the SQLite read-only file, or the Postgres read-only session (REOS-198).</summary>
     public static ReleaseMgmt.Infrastructure.Analytics.IAnalyticsConnectionFactory AnalyticsFactory(string handle) => IsPostgres
-        ? new ReleaseMgmt.Infrastructure.Analytics.PostgresAnalyticsConnectionFactory(Settings(handle).ConnectionString)
+        ? new ReleaseMgmt.Infrastructure.Analytics.PostgresAnalyticsConnectionFactory(Settings(handle).HostConnectionString!)   // REOS-229: the harness reads unscoped (host role); the host registers the application role with the flow's tenant
         : new ReleaseMgmt.Infrastructure.Analytics.SqliteAnalyticsConnectionFactory(handle);
 
     /// <summary>The host's own provider settings for a handle, for tests that register the database the way the host does (<c>AddReleaseMgmtDb</c>).</summary>
-    public static DbSettings Settings(string handle) => IsPostgres ? new DbSettings(DbProvider.Postgres, Pg(handle, true).ConnectionString) : new DbSettings(DbProvider.Sqlite, $"Data Source={handle};Pooling=False");
+    private static readonly ConcurrentDictionary<string, PostgresContextFactory> Factories = new();
+
+    public static DbSettings Settings(string handle) => IsPostgres ? new DbSettings(DbProvider.Postgres, PgRole(AppCs.Value, handle, true).ConnectionString, PgRole(HostCs.Value, handle, true).ConnectionString, AppRoleName) : new DbSettings(DbProvider.Sqlite, $"Data Source={handle};Pooling=False");
+
+    /// <summary>REOS-229: an open raw connection as the <b>application role</b> (no tenant set): what a query that forgot its tenant looks like.</summary>
+    public static NpgsqlConnection AppConnection(string handle) { var c = new NpgsqlConnection(PgRole(AppCs.Value, handle, false).ConnectionString); c.Open(); return c; }
 
     public static IDbContextFactory<ReleaseDbContext> Factory(string handle) => new HandleFactory(handle);
 
@@ -127,7 +137,7 @@ public static class TestDb
     {
         if (IsPostgres)
         {
-            var c = new NpgsqlConnection(Pg(handle, false).ConnectionString);
+            var c = new NpgsqlConnection(Pg(handle, false).ConnectionString);   // the administrator: test setup and assertions read and write every tenant (REOS-229; a test of the application role connects with AppConnection)
             c.Open();
             return c;
         }

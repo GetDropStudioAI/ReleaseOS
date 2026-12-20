@@ -9,7 +9,8 @@ namespace ReleaseMgmt.Infrastructure.Residency;
 public static class TenantRegionReader
 {
     public static Task<List<(string, string)>> ReadAsync(DbSettings settings, CancellationToken ct = default) =>
-        settings.IsPostgres ? ReadPostgresAsync(settings.ConnectionString, ct) : ReadSqliteAsync(settings.ConnectionString, ct);
+        settings.IsPostgres ? ReadPostgresAsync(settings.HostConnectionString ?? settings.ConnectionString, ct)   // REOS-229: every tenant of the database, so the host role
+        : ReadSqliteAsync(settings.ConnectionString, ct);
 
     public static async Task<List<(string, string)>> ReadPostgresAsync(string connectionString, CancellationToken ct = default)
     {

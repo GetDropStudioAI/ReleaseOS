@@ -760,6 +760,7 @@ def main():
     ap.add_argument("--report", action="store_true")
     ap.add_argument("--check", action="store_true")
     ap.add_argument("--rls", action="store_true")
+    ap.add_argument("--with-rls", action="store_true", help="the schema followed by the row-level-security policies (what the app applies, REOS-229)")
     ap.add_argument("--rls-report", action="store_true")
     ap.add_argument("--check-rls", action="store_true")
     ap.add_argument("--embed", metavar="FILE", help="rewrite the policy table between the RLS markers of FILE (docs/TENANCY.md)")
@@ -805,6 +806,12 @@ def main():
         print(report(gen))
         return 0
     sql = gen.sql()
+    if a.with_rls:
+        try:
+            sql = sql.rstrip("\n") + "\n\n-- row-level security (REOS-199, REOS-229)\n" + rls_sql()
+        except ValueError as e:
+            print(f"gen_pg_schema: row-level security: {e}", file=sys.stderr)
+            return 1
     if a.out:
         open(a.out, "w", encoding="utf-8").write(sql)
     else:

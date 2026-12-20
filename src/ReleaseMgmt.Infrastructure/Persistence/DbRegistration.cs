@@ -15,8 +15,7 @@ public static class DbRegistration
         services.AddSingleton(settings);
         if (settings.IsPostgres)
         {
-            var options = new DbContextOptionsBuilder<PostgresReleaseDbContext>().UseNpgsql(settings.ConnectionString).AddInterceptors(PgGlobRewriter.Instance).Options;
-            return services.AddSingleton<IDbContextFactory<ReleaseDbContext>>(new PostgresContextFactory(options));
+            return services.AddSingleton<IDbContextFactory<ReleaseDbContext>>(PostgresContextFactory.Create(settings));   // REOS-229: application role + host role, tenant set per connection and transaction
         }
         return services
             .AddSingleton<SqliteConnectionInterceptor>()

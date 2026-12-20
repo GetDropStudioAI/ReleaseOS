@@ -17,6 +17,11 @@ public static class PgTestDb
         && !string.IsNullOrWhiteSpace(Environment.GetEnvironmentVariable("REOS_PG_DSN"));
 
     private static readonly string AdminCs = Enabled ? DbSettings.NormalizePostgres(Environment.GetEnvironmentVariable("REOS_PG_DSN")!) : "";
+    private static string AppCs => DbSettings.NormalizePostgres(Environment.GetEnvironmentVariable(ReleaseMgmt.Tests.Shared.TestProvider.AppDsnVariable) ?? throw new InvalidOperationException("REOS_PG_APP_DSN is not set (REOS-229)"));
+    private static string HostCs => DbSettings.NormalizePostgres(Environment.GetEnvironmentVariable(ReleaseMgmt.Tests.Shared.TestProvider.HostDsnVariable) ?? throw new InvalidOperationException("REOS_PG_HOST_DSN is not set (REOS-229)"));
+    public static string AppRole => new NpgsqlConnectionStringBuilder(AppCs).Username!;
+    private static string HostRole => new NpgsqlConnectionStringBuilder(HostCs).Username!;
+    private static NpgsqlConnectionStringBuilder ForRole(string cs, string db) => new(cs) { Database = db, Pooling = true, MaxPoolSize = 12, MinPoolSize = 0, ConnectionIdleLifetime = 5, ConnectionPruningInterval = 2, Timeout = 30 };
     private static readonly Lazy<string> Template = new(CreateTemplate);
     private static int _n;
 
@@ -33,9 +38,9 @@ public static class PgTestDb
     private static string CreateTemplate()
     {
         var name = "reos_api_tpl_" + Guid.NewGuid().ToString("N")[..8];
-        Exec($"CREATE DATABASE \"{name}\"");
-        PgSchemaMigrator.ApplyAsync(new NpgsqlConnectionStringBuilder(For(name).ConnectionString) { Pooling = false }.ConnectionString,
-            PgSchemaMigrator.LoadSchema(new ConfigurationBuilder().Build()), NullLogger.Instance).GetAwaiter().GetResult();
+        Exec($"CREATE DATABASE \"{name}\" OWNER \"{HostRole}\"");   // REOS-229: owned by the host role, which applies the schema and grants the application role
+        PgSchemaMigrator.ApplyAsync(new NpgsqlConnectionStringBuilder(ForRole(HostCs, name).ConnectionString) { Pooling = false }.ConnectionString,
+            PgSchemaMigrator.LoadSchema(new ConfigurationBuilder().Build()), NullLogger.Instance, default, AppRole).GetAwaiter().GetResult();
         AppDomain.CurrentDomain.ProcessExit += (_, _) => { try { Exec($"DROP DATABASE IF EXISTS \"{name}\" WITH (FORCE)"); } catch (Exception) { /* best effort: a leftover template is dropped by the next run's cleanup */ } };
         return name;
     }
@@ -44,18 +49,22 @@ public static class PgTestDb
     public static string Create()
     {
         var name = $"reos_api_{Environment.ProcessId}_{Interlocked.Increment(ref _n)}";
-        Exec($"CREATE DATABASE \"{name}\" TEMPLATE \"{Template.Value}\"");
+        Exec($"CREATE DATABASE \"{name}\" TEMPLATE \"{Template.Value}\" OWNER \"{HostRole}\"");
         return name;
     }
 
-    public static string ConnectionString(string db) => For(db).ConnectionString;
+    /// <summary>The application role's connection string (<c>Db:Postgres:ConnectionString</c>).</summary>
+    public static string ConnectionString(string db) => ForRole(AppCs, db).ConnectionString;
+
+    /// <summary>The host role's connection string (<c>Db:Postgres:HostConnectionString</c>).</summary>
+    public static string HostConnectionString(string db) => ForRole(HostCs, db).ConnectionString;
 
     /// <summary>An unpooled connection string, for the raw SQL helpers of the tests (nothing keeps the database busy after they close).</summary>
     public static string RawConnectionString(string db) => new NpgsqlConnectionStringBuilder(For(db).ConnectionString) { Pooling = false }.ConnectionString;
 
     public static void Drop(string db)
     {
-        NpgsqlConnection.ClearPool(new NpgsqlConnection(For(db).ConnectionString));
+        foreach (var cs in new[] { AdminCs, AppCs, HostCs }) NpgsqlConnection.ClearPool(new NpgsqlConnection(ForRole(cs, db).ConnectionString));
         try { Exec($"DROP DATABASE IF EXISTS \"{db}\" WITH (FORCE)"); } catch (NpgsqlException) { /* best effort: the next run drops stale reos_api_* databases */ }
     }
 }

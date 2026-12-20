@@ -130,7 +130,7 @@ public class ProviderPortabilityTests : IDisposable
         if (!TestDb.IsPostgres) return;   // the warning belongs to the Postgres start (PgSchemaMigrator.ApplyAsync); SQLite has nothing to read
         var db = NewDb();
         var log = new CapturingLogger();
-        Assert.False(await PgSchemaMigrator.ApplyAsync(TestDb.Settings(db).ConnectionString, RawSql.PostgresSchema, log));   // already carries this schema: false, and the collation was read first
+        Assert.False(await PgSchemaMigrator.ApplyAsync(TestDb.Settings(db).HostConnectionString!, RawSql.PostgresSchema, log));   // already carries this schema: false, and the collation was read first
         var datcollate = (string)(await Scalar(db, "SELECT datcollate FROM pg_database WHERE datname = current_database()"))!;
         Assert.Equal(PgSchemaMigrator.CollationWarning(datcollate) is not null, log.Warnings.Count > 0);
     }

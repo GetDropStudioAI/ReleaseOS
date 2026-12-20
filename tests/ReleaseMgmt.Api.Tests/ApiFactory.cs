@@ -118,7 +118,7 @@ public sealed class ApiFactory(string environment = "Development", bool demoData
         builder.UseWebRoot(web);
         // UseSetting, not ConfigureAppConfiguration: Program reads these while building, before late config sources apply.
         builder.UseSetting("Db:Path", DbPath);
-        if (_pgDb is not null) { builder.UseSetting("Db:Provider", "Postgres"); builder.UseSetting("Db:Postgres:ConnectionString", PgTestDb.ConnectionString(_pgDb)); }
+        if (_pgDb is not null) { builder.UseSetting("Db:Provider", "Postgres"); builder.UseSetting("Db:Postgres:ConnectionString", PgTestDb.ConnectionString(_pgDb)); builder.UseSetting("Db:Postgres:HostConnectionString", PgTestDb.HostConnectionString(_pgDb)); builder.UseSetting("Db:Postgres:ApplicationRole", PgTestDb.AppRole); }
         builder.UseSetting("Seed:Demo", demoData ? "true" : "false");
         if (passwordResetUrl is not null) builder.UseSetting("Auth:PasswordResetUrl", passwordResetUrl);
         builder.UseSetting("Api:RequireIfMatch", requireIfMatch ? "true" : "false");   // existing contract tests predate Q-004; the 428 tests opt in

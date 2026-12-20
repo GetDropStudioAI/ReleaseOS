@@ -501,7 +501,7 @@ public class AuthnSecurityTests
         var value = minted[(minted.IndexOf('=') + 1)..];
 
         using var prodRoot = new ApiFactory("Production");
-        using var prod = With(prodRoot, devCopy.PgDb is null ? [("Db:Path", devCopy.DbPath)] : [("Db:Path", devCopy.DbPath), ("Db:Postgres:ConnectionString", PgTestDb.ConnectionString(devCopy.PgDb))]);   // same database, and so the same keys/ directory beside it
+        using var prod = With(prodRoot, devCopy.PgDb is null ? [("Db:Path", devCopy.DbPath)] : [("Db:Path", devCopy.DbPath), ("Db:Postgres:ConnectionString", PgTestDb.ConnectionString(devCopy.PgDb)), ("Db:Postgres:HostConnectionString", PgTestDb.HostConnectionString(devCopy.PgDb)), ("Db:Postgres:ApplicationRole", PgTestDb.AppRole)]);   // same database, and so the same keys/ directory beside it
         var client = prod.CreateClient(new WebApplicationFactoryClientOptions { HandleCookies = false });
         foreach (var name in new[] { "releasemgmt.auth", "__Host-releasemgmt.auth" })   // whatever the production cookie is called: the attacker sets the header by hand
             Assert.Equal(HttpStatusCode.Unauthorized, (await client.SendAsync(WithCookie(HttpMethod.Get, "/api/v1/me", $"{name}={value}"))).StatusCode);

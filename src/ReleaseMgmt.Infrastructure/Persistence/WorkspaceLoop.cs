@@ -14,6 +14,7 @@ public static class WorkspaceLoop
     public static async Task<List<string>> ActiveAsync(IDbContextFactory<ReleaseDbContext> dbf, CancellationToken ct)
     {
         if (WorkspaceScope.Current is { } current) return [current];
+        using var _ = TenantScope.Current is null ? WorkspaceScope.HostWide() : null;   // REOS-229: the outer loop lists every tenant's workspaces: host role on Postgres; per workspace it then enters that workspace's tenant
         await using var db = await dbf.CreateDbContextAsync(ct);
         return await db.Set<Workspaces>().AsNoTracking().Where(w => w.ArchivedAt == null).OrderBy(w => w.Id).Select(w => w.Id).ToListAsync(ct);
     }

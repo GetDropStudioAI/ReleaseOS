@@ -1,6 +1,8 @@
 using System.Data.Common;
 using Microsoft.Data.Sqlite;
 using Npgsql;
+using ReleaseMgmt.Domain.Common;
+using ReleaseMgmt.Infrastructure.Persistence;
 
 namespace ReleaseMgmt.Infrastructure.Analytics;
 
@@ -49,7 +51,7 @@ public sealed class SqliteAnalyticsConnectionFactory(string connectionStringOrPa
 /// The Postgres host's analytics connection (REOS-198). Read-only the way the SQLite one is: <c>default_transaction_read_only = on</c> for the session, so a statement that wrote would be refused
 /// by the server whatever the SQL says. The connection string is the app's own (<c>Db:Postgres:ConnectionString</c>); pooling stays on, as every Npgsql use does.
 /// </summary>
-public sealed class PostgresAnalyticsConnectionFactory(string connectionString) : IAnalyticsConnectionFactory
+public sealed class PostgresAnalyticsConnectionFactory(string connectionString, PgTenantResolver? resolver = null) : IAnalyticsConnectionFactory
 {
     public AnalyticsDialect Dialect => AnalyticsDialect.Postgres;
 
@@ -62,6 +64,13 @@ public sealed class PostgresAnalyticsConnectionFactory(string connectionString) 
             await using var cmd = c.CreateCommand();
             cmd.CommandText = "SET default_transaction_read_only = on";
             await cmd.ExecuteNonQueryAsync(ct);
+            // REOS-229: this connection is the application role's, so the tenant row-level security applies to it too: the tenant of the flow (the person's, or the one of the workspace entered). None: the first query fails RE002.
+            var tenant = TenantScope.Current ?? (resolver is not null && WorkspaceScope.Current is { } ws ? await resolver.TenantOfWorkspaceAsync(ws, ct) : null);
+            if (tenant is not null)
+            {
+                await using var set = PgTenantResolver.SetTenant(c, tenant, false, null);
+                await set.ExecuteNonQueryAsync(ct);
+            }
             return c;
         }
         catch { await c.DisposeAsync(); throw; }

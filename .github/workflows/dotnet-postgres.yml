@@ -52,7 +52,7 @@ jobs:
         run: sudo sysctl -w fs.inotify.max_user_instances=8192
       - name: "Start Postgres 16 with max_connections=3000 and create the test database"
         run: |
-          sudo apt-get update -q && sudo apt-get install -y -q postgresql-client-16   # pg_dump and pg_restore for the built-in Postgres backup tests (REOS-230)
+          sudo apt-get update -q && sudo apt-get install -y -q postgresql-client   # pg_dump and pg_restore for the built-in Postgres backup tests (REOS-230); the image ships the newest client, and pg_dump of a newer major reads an older server
           docker run -d --name pg -e POSTGRES_PASSWORD=postgres -e POSTGRES_INITDB_ARGS="--locale=C --encoding=UTF8" -p 5432:5432 postgres:16 -c max_connections=3000   # byte-ordered text, as the supported deployment (Q-198c, docs/POSTGRES.md)
           for i in $(seq 1 30); do docker exec pg pg_isready -U postgres && break; sleep 2; done
           docker exec pg psql -U postgres -c "CREATE DATABASE reos_test"

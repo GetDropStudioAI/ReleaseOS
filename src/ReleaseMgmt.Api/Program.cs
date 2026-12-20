@@ -230,7 +230,7 @@ ReleaseMgmt.Api.Offboarding.ProvisioningRegistration.AddProvisioning(builder.Ser
 builder.Services.AddProxyHeaders(config);   // SEC-E5: X-Forwarded-For/Proto from trusted proxies only
 builder.Services.AddExceptionHandler<DbRuleExceptionHandler>();
 builder.Services.AddProblemDetails();
-builder.Services.AddSingleton(new BackupOptions(connectionString, config["Backup:Directory"] ?? "data/backups", BackupOptions.DefaultInterval, dbSettings.Provider));
+builder.Services.AddSingleton(new BackupOptions(dbSettings.IsPostgres ? dbSettings.HostConnectionString ?? connectionString : connectionString, config["Backup:Directory"] ?? "data/backups", BackupOptions.DefaultInterval, dbSettings.Provider));
 builder.Services.AddSingleton(new PgSchemaSource(() => PgSchemaMigrator.LoadSchema(config)));   // REOS-230: the generated Postgres schema, once per process (the start-up apply and the tenant export's clean-instance check)
 builder.Services.AddSingleton<BackupService>();
 builder.Services.AddHostedService(sp => sp.GetRequiredService<BackupService>());

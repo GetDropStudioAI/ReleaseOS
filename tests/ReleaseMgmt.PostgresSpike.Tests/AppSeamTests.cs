@@ -71,7 +71,7 @@ public sealed class AppSeamTests(PgFixture fx) : IClassFixture<PgFixture>
 
             // forward-only, fail fast: another schema is refused with the reason, and the database is left as it was
             var ex = await Assert.ThrowsAsync<InvalidOperationException>(() => PgSchemaMigrator.ApplyAsync(cs, ddl + "\n-- a later build", NullLogger.Instance));
-            Assert.Contains("no upgrade path", ex.Message);
+            Assert.Contains("forward-only", ex.Message);   // REOS-230: the refusal now also names Db:Postgres:Upgrade
         }
         finally { await PgFixture.ExecAsync(admin, $"DROP DATABASE IF EXISTS \"{name}\" WITH (FORCE)"); }
     }

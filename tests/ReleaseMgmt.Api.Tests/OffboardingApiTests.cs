@@ -107,7 +107,7 @@ public class OffboardingApiTests
         Assert.Equal(HttpStatusCode.NotFound, (await Send(op, HttpMethod.Post, "/api/v1/operator/tenants/nobody/legal-holds", new { scope = "All", reference = "x", reason = "y" })).StatusCode);
     }
 
-    [SqliteOnlyFact("by design: the tenant export reads the SQLite database and answers 501 NotSupportedOnProvider on Postgres (Q-224d)")]
+    [Fact]
     public async Task Open_export_check_download_confirm_and_record_a_deletion_request_end_to_end_with_the_data_still_there_until_it_is_due()
     {
         await using var f = Host();

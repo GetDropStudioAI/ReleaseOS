@@ -757,6 +757,7 @@ def rls_report(schema_text=None):
 def main():
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     ap.add_argument("--out")
+    ap.add_argument("--schema", metavar="FILE", help="generate from this SQLite schema file instead of db/schema.sql (REOS-230: the upgrade test generates the first release's schema)")
     ap.add_argument("--report", action="store_true")
     ap.add_argument("--check", action="store_true")
     ap.add_argument("--rls", action="store_true")
@@ -791,7 +792,7 @@ def main():
             return 1
         return 0
     try:
-        gen = generate()
+        gen = generate(open(a.schema, encoding="utf-8").read() if a.schema else None)
     except Exception as e:                                # a parse failure IS the drift signal
         print(f"gen_pg_schema: cannot produce the Postgres schema from db/schema.sql: {e}", file=sys.stderr)
         return 1

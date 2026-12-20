@@ -49,3 +49,17 @@ public sealed class SqliteOnlyTraitDiscoverer : ITraitDiscoverer
 {
     public IEnumerable<KeyValuePair<string, string>> GetTraits(IAttributeInfo traitAttribute) => [new("Category", "SqliteOnly")];
 }
+
+/// <summary>Marks a test that only makes sense on Postgres (REOS-230: the Postgres upgrade path has no SQLite twin; its SQLite counterpart is a separate test of the same property). On SQLite it is reported as Skipped with the reason. Filter with <c>--filter "Category=PostgresOnly"</c>.</summary>
+[TraitDiscoverer("ReleaseMgmt.Tests.Shared.PostgresOnlyTraitDiscoverer", "ReleaseMgmt." + AssemblyMarker.Name)]
+[AttributeUsage(AttributeTargets.Method, AllowMultiple = false)]
+public sealed class PostgresOnlyFactAttribute : FactAttribute, ITraitAttribute
+{
+    public PostgresOnlyFactAttribute(string reason) { Reason = reason; if (!TestProvider.IsPostgres) Skip = $"PostgresOnly: {reason} (skipped on SQLite)"; }
+    public string Reason { get; }
+}
+
+public sealed class PostgresOnlyTraitDiscoverer : ITraitDiscoverer
+{
+    public IEnumerable<KeyValuePair<string, string>> GetTraits(IAttributeInfo traitAttribute) => [new("Category", "PostgresOnly")];
+}

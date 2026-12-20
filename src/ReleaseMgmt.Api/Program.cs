@@ -299,7 +299,7 @@ await using (var scope = app.Services.CreateAsyncScope())
 {
     await using var db = await scope.ServiceProvider.GetRequiredService<IDbContextFactory<ReleaseDbContext>>().CreateDbContextAsync();
     if (dbSettings.IsPostgres)
-        await PgSchemaMigrator.ApplyAsync(connectionString, scope.ServiceProvider.GetRequiredService<PgSchemaSource>().Ddl, app.Logger);   // REOS-198: the generated Postgres schema, once, under an advisory lock (the SQLite migrations are SQLite DDL)
+        await PgSchemaMigrator.ApplyAsync(connectionString, scope.ServiceProvider.GetRequiredService<PgSchemaSource>().Ddl, app.Logger, upgrade: Enum.TryParse<PgUpgradeMode>(config["Db:Postgres:Upgrade"], ignoreCase: true, out var pgUpgrade) ? pgUpgrade : PgUpgradeMode.Refuse);   // REOS-230: Db:Postgres:Upgrade = Expand | Maintenance upgrades an older schema (default: refuse, as before)   // REOS-198: the generated Postgres schema, once, under an advisory lock (the SQLite migrations are SQLite DDL)
     else
     {
         var upgradeState = await UpgradeGuard.EnsureNoManualUpgradePendingAsync(db);   // Q-SEC-B8m: an older database needs its db/upgrades script first
@@ -312,6 +312,14 @@ await using (var scope = app.Services.CreateAsyncScope())
         await ReleaseMgmt.Infrastructure.Comms.WebhookUrlProtectionUpgrade.RunAsync(connectionString, scope.ServiceProvider.GetRequiredService<ReleaseMgmt.Infrastructure.Comms.IWebhookUrlVault>(),
             app.Services.GetRequiredService<TimeProvider>().GetUtcNow().UtcDateTime, app.Logger);
     }
+    // REOS-230 (Q-198c): text ordering on Postgres follows the database's collation; the supported deployment is byte ordered (LC_COLLATE C, docs/POSTGRES.md). The start logs it (PgSchemaMigrator) and, while it is
+    // not, keeps one SyncAlert open (the dashboard and SignalR show it), so a deployment on en_US.UTF-8 is never quietly different from SQLite. Resolved at the first start after the database is recreated with C.
+    if (dbSettings.IsPostgres)
+        using (ReleaseMgmt.Domain.Common.TenantScope.HostWide())
+        using (ReleaseMgmt.Domain.Common.WorkspaceScope.HostWide())
+        {
+            await PgSchemaMigrator.SyncCollationAlertAsync(await PgSchemaMigrator.ReadCollationAsync(connectionString), scope.ServiceProvider.GetRequiredService<ReleaseMgmt.Infrastructure.Reminders.SyncAlertWriter>());
+        }
     // REOS-202: credential files written before per-tenant envelopes are upgraded; idempotent, never loses a credential, failures become SyncAlerts (the app still starts).
     using (ReleaseMgmt.Domain.Common.TenantScope.HostWide())
     {

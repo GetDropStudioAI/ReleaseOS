@@ -135,10 +135,26 @@ public class ProviderPortabilityTests : IDisposable
         Assert.Equal(PgSchemaMigrator.CollationWarning(datcollate) is not null, log.Warnings.Count > 0);
     }
 
+    [Fact]
+    public async Task A_database_that_is_not_byte_ordered_keeps_one_open_alert_until_it_is_recreated_with_C()
+    {
+        var db = NewDb();
+        var alerts = new ReleaseMgmt.Infrastructure.Reminders.SyncAlertWriter(new TestFactory(db), new Microsoft.Extensions.Time.Testing.FakeTimeProvider(), Microsoft.Extensions.Logging.Abstractions.NullLogger<ReleaseMgmt.Infrastructure.Reminders.SyncAlertWriter>.Instance);
+        using var _ = ReleaseMgmt.Domain.Common.TenantScope.HostWide(); using var __ = ReleaseMgmt.Domain.Common.WorkspaceScope.HostWide();
+        long Open() => Convert.ToInt64(Scalar(db, "SELECT count(*) FROM SyncAlerts WHERE SourceSystem='SyncEngine' AND Kind='Mismatch' AND ResolvedAt IS NULL").GetAwaiter().GetResult());
+        Assert.False(await PgSchemaMigrator.SyncCollationAlertAsync("C", alerts)); Assert.Equal(0, Open());
+        Assert.True(await PgSchemaMigrator.SyncCollationAlertAsync("en_US.UTF-8", alerts)); Assert.Equal(1, Open());
+        Assert.True(await PgSchemaMigrator.SyncCollationAlertAsync("en_US.UTF-8", alerts)); Assert.Equal(1, Open());   // a second start updates it, it does not pile up
+        Assert.Contains("en_US.UTF-8", await Scalar(db, "SELECT ErrorMessage FROM SyncAlerts WHERE SourceSystem='SyncEngine' AND Kind='Mismatch'") as string);
+        Assert.False(await PgSchemaMigrator.SyncCollationAlertAsync("C.UTF-8", alerts)); Assert.Equal(0, Open());      // recreated byte ordered: resolved
+    }
+
+    private sealed class TestFactory(string db) : Microsoft.EntityFrameworkCore.IDbContextFactory<ReleaseDbContext> { public ReleaseDbContext CreateDbContext() => TestDb.Context(db); }
+
     private static async Task<object?> Scalar(string db, string sql)
     {
         await using var c = (System.Data.Common.DbConnection)TestDb.Open(db);
-        await using var cmd = c.CreateCommand(); cmd.CommandText = sql;
+        await using var cmd = c.CreateCommand(); cmd.CommandText = ReleaseMgmt.Tests.Shared.RawSql.Sql(sql);
         return await cmd.ExecuteScalarAsync();
     }
 

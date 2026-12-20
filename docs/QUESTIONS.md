@@ -3205,3 +3205,26 @@ Found by CI on 4666a09 (schema-oracle-postgres, the service image defaults to en
 ## Q-s15 · Sprint 14 closed, Sprint 15 started (2026-12-20)
 
 **Built to:** Sprint 14 (551) closed with REOS-198, 221, 224, 225, 226, 227 Done. REOS-220, 222, 223 and 228 carried to Sprint 15 (552, "AMO Sprint 15", 2026-12-20 to 2027-01-03, the same 14-day length, goal reworded to what is left). No future sprint existed, so 552 was created. Say if wrong.
+
+
+<!-- >>> REOS-230 >>> -->
+## Q-230 · REOS-230 · The last SqliteOnly tests on Postgres
+
+### Q-230a: Postgres upgrade path
+Built to, say if wrong: there was none (REOS-198: "forward-only, a decision for the owner"). The SQLite scripts in `db/upgrades` are hand-written SQLite DDL and cannot be run on Postgres, and hand-writing a second set per schema change would drift. So the upgrade is generated: `PgSchemaUpgrader` applies the schema this build generates to a scratch schema inside the upgrade's own transaction, compares the catalogs (columns with type, default, nullability; constraints by definition with parentheses and spaces ignored; indexes by definition) and applies the difference, then drops and re-creates every rule in file order. **Opt-in** by `Db:Postgres:Upgrade` = `Expand` | `Maintenance` (default unset = refuse, as before). Refused with a list, nothing changed: a drop or reshape in Expand, a column type change in either, a NOT NULL column without a default on a table with rows (that is a data step an operator writes, like db/upgrades 002). The test starts from the real first-release schema (`db/upgrades/baseline/schema-20260929.sql` run through `tools/gen_pg_schema.py --schema`, a new option) and proves it equals a fresh database column for column, constraint for constraint, index for index, rule for rule, rows kept, a second run does nothing. Not covered: data conversions that SQLite does at start (the webhook URL encryption of 002 is refused as a NOT NULL step on a table with rows), and the in-app start path (`Program`) is covered only by the migrator call it makes.
+
+### Q-230b: Postgres backup is a pg_dump job, not "handled by the platform"
+Built to, say if wrong: the built-in backup runs `pg_dump --format=custom` (+ `pg_restore --list` as its integrity check) with the same names, cadence, retention and alert as SQLite (`PgBackupRunner`), on the loop and on the queue (`backup.run`). The earlier behaviour (one `Backup/NotSupportedOnPostgres` alert, no backup) is gone. Not point-in-time: a dump is logical; deployments that need PITR still use the service's WAL archiving, said in RUNBOOK section 23. Needs `pg_dump` and `pg_restore` on the host PATH (CI installs `postgresql-client-16`); a missing binary is a failed backup with its reason.
+
+### Q-224d (closed for the export): the tenant export works on Postgres
+Built to, say if wrong: `TenantDataMap`, `TenantArchive` and `RuleSuspension` read the catalog of whichever provider the connection is (`information_schema`/`pg_constraint` on Postgres), rows come out in primary-key byte order (`COLLATE "C"`; SQLite keeps rowid) in both the export and the re-export, the export reads inside one `REPEATABLE READ` transaction, and the clean-instance check builds a scratch schema in the same database instead of an in-memory SQLite. The archive format is unchanged (an archive from either provider imports on either). **Still SQLite-only: tenant deletion and the audit purge** (they suspend every rule on the live database, which on Postgres means an ACCESS EXCLUSIVE lock on all tables for the transaction; not designed here). Five `OffboardingTests` stay `SqliteOnly` for that reason (Q-230e).
+
+### Q-198c (closed): collation is documented and checked, not forced
+Built to, say if wrong (the cheaper option): RUNBOOK_OPERATIONS section 23 requires `LC_COLLATE 'C'`; the start logs the warning it already logged and now also keeps one open SyncAlert while the collation is not byte ordered (`PgSchemaMigrator.SyncCollationAlertAsync`). SyncAlerts has a CHECK list of sources and kinds and this story changes no schema, so the alert is `SyncEngine`/`Mismatch`, key `postgres-collation`. Not refused at start (an operator decision), not forced per column (`COLLATE "C"` on every text ORDER BY key needs a column-type map in the generator; not small). `dotnet-postgres.yml` now creates its Postgres with `--locale=C` so the hosts under test do not raise the alert.
+
+### Q-230d: what stays `SqliteOnly` after this story
+`UpgradePathTests` (the SQLite scripts; its Postgres twin is new), `BackupTests` x4 (`BackupRunner` copies a SQLite file; three Postgres twins are new), the `DbRulesTests` x2 (SQLite exception mapping), `SchemaContractTests` x3 (the EF-migrated SQLite database against schema.sql; Postgres has `tests/reference/test_parity.py`), the analytics-fixture classes of REOS-226 (Q-226a) and the five deletion/purge tests (Q-230e). Each carries its reason in the attribute; `Category=PostgresOnly` lists the new Postgres-only tests.
+
+### Q-230e: not done
+Tenant deletion and the audit purge on Postgres (see Q-224d above); a Postgres upgrade that converts data (only structure); the full Api suite on Postgres was run in slices (see the PR) because one process takes hours.
+<!-- <<< REOS-230 <<< -->

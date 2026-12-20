@@ -60,7 +60,10 @@ run("a trigger moved from BEFORE to AFTER", to_after, expect=r"trigger trg_Audit
 
 
 def reword(c):
-    c.execute("SELECT p.proname, p.prosrc FROM pg_proc p JOIN pg_trigger tg ON tg.tgfoid = p.oid WHERE tg.tgname = 't999_trg_Audit_NoUpdate'")
+    # scoped to the schema under test: other schemas of the same database (earlier runs, the analytics schemas) hold a trigger of the same name, and an unscoped fetchone() picked one
+    # of them at random (CI failed twice on a9c6268 and passed on a re-run of the same commit)
+    c.execute("SELECT p.proname, p.prosrc FROM pg_proc p JOIN pg_trigger tg ON tg.tgfoid = p.oid JOIN pg_class r ON r.oid = tg.tgrelid "
+              "WHERE tg.tgname = 't999_trg_Audit_NoUpdate' AND r.relnamespace = current_schema()::regnamespace AND p.pronamespace = current_schema()::regnamespace")
     name, src = c.fetchone()
     c.execute(f'CREATE OR REPLACE FUNCTION "{name}"() RETURNS trigger LANGUAGE plpgsql AS $f${src.replace("append-only", "append only")}$f$')
 

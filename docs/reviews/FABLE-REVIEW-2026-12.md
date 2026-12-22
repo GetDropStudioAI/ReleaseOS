@@ -371,4 +371,13 @@ By value and risk, with the ticket ids of [`FABLE-REVIEW-2026-12-tickets.md`](FA
 
 ## 10. Jira stories created (2026-12-20)
 
-The 56 proposed stories were created as **REOS-232 to REOS-287** (T-01 = REOS-232 ... T-56 = REOS-287, in order; the key of each is in the tickets file). All are To Do in the backlog, in no sprint, labelled `fable-review-2026-12`. Critical and High security stories are REOS-232 to REOS-242. Known label slip: REOS-278 to REOS-282 (documentation and hygiene) also carry the `security` label and should lose it. No existing issue was transitioned or edited.
+The 56 proposed stories were created as **REOS-232 to REOS-287** (T-01 = REOS-232 ... T-56 = REOS-287, in order; the key of each is in the tickets file). All were created To Do in the backlog, labelled `fable-review-2026-12`. Critical and High security stories are REOS-232 to REOS-242. Known label slip: REOS-278 to REOS-282 (documentation and hygiene) also carry the `security` label and should lose it. No existing issue was transitioned or edited.
+
+**Scheduled 2026-12-20 (owner instruction):** the 56 stories were moved from the backlog into four new future sprints on the AMO board, 14 days each, following Sprint 15. None is started.
+
+| Sprint | Dates | Stories |
+|---|---|---|
+| AMO Sprint 16 | 2027-01-03 to 01-17 | REOS-232, 233, 234, 235, 236, 237, 240, 241, 243, 244, 245, 255, 268, 278, 279 |
+| AMO Sprint 17 | 2027-01-17 to 01-31 | REOS-238, 239, 242, 246, 247, 249, 250, 251, 252, 253, 254, 263, 265, 276 |
+| AMO Sprint 18 | 2027-01-31 to 02-14 | REOS-248, 256, 257, 258, 259, 262, 264, 266, 267, 269, 271, 272, 273, 274 |
+| AMO Sprint 19 | 2027-02-14 to 02-28 | REOS-260, 261, 270, 275, 277, 280, 281, 282, 283, 284, 285, 286, 287 |

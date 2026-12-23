@@ -3271,3 +3271,13 @@ Tenant deletion and the audit purge on Postgres (see Q-224d above); a Postgres u
 ## Q-229b · REOS-229 follow-up · The Postgres Api lane after the backup-loop fix: accept about 35 minutes (2026-12-20)
 
 The follow-up machine found the slowdown (a test with a fake clock made the built-in backup loop catch up on every missed tick: 724 `pg_dump` runs in one test, fixed by coalescing missed ticks, `BackupService`) and asked whether to add a harness switch to skip the start-up backup in the other test hosts, which would take the `api-1` chunk from 34.5 minutes to about 25. **Built to:** accept 34.5 minutes and add no switch. The lane was 54 to 100 minutes before the fix, a test-only knob would be one more setting to keep in step, and every test host taking a start-up backup is also what the product does. Say if the switch is wanted.
+
+## Q-237a · REOS-237 · the shape of a real `deployment_protection_rule` delivery
+
+**Built to the following; say if any is wrong.** The ticket's one human step (capture one real delivery) was not done: no GitHub Enterprise App was available to this session.
+
+- **Built to:** GitHub's documented `deployment_protection_rule` payload: `deployment.sha` is the 40-hex commit being deployed and `deployment.ref` is the bare ref the workflow ran on (branch name, tag name or SHA, no `refs/` prefix; the code also accepts `refs/tags/`). The parser (`DeploymentRequestParser`) is unchanged: it lower-cases the SHA and treats anything that is not 40 hex as missing.
+- **Built to:** the SHA is the authority; the ref only finds candidate manifests and words the rejection. No SHA means Rejected (fail closed), never name-only matching. A ref that is itself a SHA gives no tag to match.
+- **Built to:** only a release's **newest** manifest (by `BuiltAt`) for the repository is the certified commit.
+- **Built to:** a held deployment keeps the release it was placed on, and its approval comment names the SHA it was placed with.
+- **If wrong:** if a real delivery omits `deployment.sha` or carries a short SHA, every deployment is now rejected with "carries no commit SHA"; tell us the field and it is a one-line parser change.

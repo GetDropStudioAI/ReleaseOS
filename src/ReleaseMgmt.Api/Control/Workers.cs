@@ -13,7 +13,7 @@ namespace ReleaseMgmt.Api.Control;
 /// and once at start for the rows from before the chain; and verifies every chain each <c>Audit:Verify:IntervalMinutes</c> (default 60), raising <c>Audit/IntegrityFailed</c> when one does not verify.
 /// <c>Audit:Seal:Enabled</c> false stops it (tests that compare whole databases). A failed pass is logged and raised as a host-wide alert, then retried: never silent (rule 8).
 /// </summary>
-public sealed class AuditChainWorker(AuditChainService chain, SyncAlertWriter alerts, IConfiguration config, TimeProvider time, ILogger<AuditChainWorker> log) : BackgroundService
+public sealed class AuditChainWorker(AuditChainService chain, AuditAnchorService anchors, SyncAlertWriter alerts, IConfiguration config, TimeProvider time, ILogger<AuditChainWorker> log) : BackgroundService
 {
     protected override async Task ExecuteAsync(CancellationToken stop)
     {
@@ -32,6 +32,7 @@ public sealed class AuditChainWorker(AuditChainService chain, SyncAlertWriter al
                 try
                 {
                     await chain.SealPendingAsync(stop);
+                    await anchors.AnchorIfDueAsync(stop);   // REOS-238: signed head anchors outside the database; a failure raises its own alert
                     if (time.GetUtcNow() >= nextVerify) { await chain.VerifyAllAsync(stop); nextVerify = time.GetUtcNow() + verifyEvery; }
                     if (failing) { using (WorkspaceScope.HostWide()) await alerts.ResolveAsync("Audit", "IntegrityFailed", "worker", stop); failing = false; }
                 }
@@ -182,12 +183,12 @@ public sealed class TelemetryJobSchedules(IConfiguration config) : IJobScheduleS
 public sealed class AuditSealJobHandler : IJobHandler, IJobScheduleSource
 {
     public const string SealType = "audit.seal", VerifyType = "audit.verify";
-    private readonly AuditChainService _chain; private readonly SyncAlertWriter _alerts; private readonly IConfiguration _config; private readonly ILogger<AuditSealJobHandler> _log;
+    private readonly AuditChainService _chain; private readonly AuditAnchorService? _anchors; private readonly SyncAlertWriter _alerts; private readonly IConfiguration _config; private readonly ILogger<AuditSealJobHandler> _log;
     private readonly SemaphoreSlim _oneHere = new(1, 1);   // belt and braces on this host; across hosts the type ceiling and the sealer's write lock are the guard
 
-    public AuditSealJobHandler(AuditChainService chain, SyncAlertWriter alerts, JobOptions jobs, IConfiguration config, ILogger<AuditSealJobHandler> log)
+    public AuditSealJobHandler(AuditChainService chain, SyncAlertWriter alerts, JobOptions jobs, IConfiguration config, ILogger<AuditSealJobHandler> log, AuditAnchorService? anchors = null)
     {
-        _chain = chain; _alerts = alerts; _config = config; _log = log;
+        _chain = chain; _anchors = anchors; _alerts = alerts; _config = config; _log = log;
         if (DeliveryQueue.On(config, DeliveryQueue.AuditSeal) && jobs.LimitFor(SealType) != 1)
             throw new InvalidOperationException($"Jobs:Concurrency:{SealType} must be 1 (or unset) while Jobs:Queue:AuditSeal is on: the audit chain has one writer (it is {jobs.LimitFor(SealType)})");
     }
@@ -202,6 +203,7 @@ public sealed class AuditSealJobHandler : IJobHandler, IJobScheduleSource
         try
         {
             await _chain.SealPendingAsync(ct);
+            if (_anchors is not null) await _anchors.AnchorIfDueAsync(ct);   // REOS-238: the one sealer also anchors, on the anchor interval
             using (WorkspaceScope.HostWide()) await _alerts.ResolveAsync("Audit", "IntegrityFailed", "worker", ct);
         }
         catch (Exception ex) when (ex is not OperationCanceledException and not JobRetryException)

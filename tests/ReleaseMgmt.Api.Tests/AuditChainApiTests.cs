@@ -1,4 +1,7 @@
 using System.Diagnostics;
+using System.Net;
+using Microsoft.Extensions.DependencyInjection;
+using ReleaseMgmt.Infrastructure.Services;
 using System.Net.Http.Json;
 using System.Text.Json;
 using ReleaseMgmt.Domain.Common;
@@ -22,6 +25,44 @@ public class AuditChainApiTests
             await Task.Delay(100);
         }
         throw new TimeoutException("the sealer did not catch up");
+    }
+
+    [Fact]
+    public async Task Anchors_are_served_to_the_audit_screen_a_forged_line_turns_the_integrity_status_to_failed_and_exports_name_the_head()
+    {
+        using var f = Sealing();
+        var rte = await As(f, Roles.RTE, "rte@x.com");
+        Assert.True((await rte.PostAsJsonAsync("/api/v1/services", new { serviceKey = "payments-api", name = "Payments API" })).IsSuccessStatusCode);
+        var sealedNow = await UntilSealed(rte);
+        var anchors = f.Services.GetRequiredService<AuditAnchorService>();
+        Assert.Null((await anchors.AnchorAsync()).Failure);
+
+        var a = await Json(await rte.GetAsync("/api/v1/audit/anchors"));
+        var check = a.GetProperty("check");
+        Assert.Equal("Verified", check.GetProperty("status").GetString());
+        Assert.True(check.GetProperty("keyed").GetBoolean());
+        Assert.True(check.GetProperty("count").GetInt64() >= 1);
+        Assert.Equal(JsonValueKind.Number, a.GetProperty("recent")[0].GetProperty("headId").ValueKind);
+        var integrity = await Json(await rte.GetAsync("/api/v1/audit/integrity?recheck=true"));
+        Assert.Equal("Verified", integrity.GetProperty("anchor").GetProperty("status").GetString());
+
+        // the CSV export names the head it was cut at (the same one the anchors and the integrity endpoint report)
+        var csv = await rte.GetAsync("/api/v1/audit.csv");
+        Assert.Equal(sealedNow.GetProperty("headHash").GetString(), csv.Headers.GetValues("X-Audit-Chain-Head-Hash").Single());
+        Assert.Equal(sealedNow.GetProperty("headId").GetInt64().ToString(), csv.Headers.GetValues("X-Audit-Chain-Head-Id").Single());
+
+        // a line forged without the key (right shape, right link, wrong signature) is refused and the audit screen's status fails
+        var file = anchors.Options.PrimaryFile;
+        var good = ReleaseMgmt.Infrastructure.Services.AuditAnchors.Read(file).Anchors;
+        var last = good.Last(x => x.Chain == "default");
+        var forged = last with { Seq = last.Seq + 1, PrevMac = last.Mac, Mac = new string('a', 64) };
+        File.AppendAllText(file, ReleaseMgmt.Infrastructure.Services.AuditAnchors.Line(forged) + "\n");
+        var bad = await Json(await rte.GetAsync("/api/v1/audit/integrity?recheck=true"));
+        Assert.Equal("Failed", bad.GetProperty("status").GetString());
+        Assert.Equal("Failed", bad.GetProperty("anchor").GetProperty("status").GetString());
+        Assert.Contains("valid signature", bad.GetProperty("anchor").GetProperty("detail").GetString());
+        Assert.Equal("Failed", (await Json(await rte.GetAsync("/api/v1/audit/anchors"))).GetProperty("check").GetProperty("status").GetString());
+        Assert.Equal(HttpStatusCode.Forbidden, (await (await As(f, Roles.Viewer, "viewer@x.com")).GetAsync("/api/v1/audit/anchors")).StatusCode);   // AuditRead only
     }
 
     [Fact]

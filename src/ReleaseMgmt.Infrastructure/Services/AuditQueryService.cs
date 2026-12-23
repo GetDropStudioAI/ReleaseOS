@@ -22,7 +22,7 @@ public sealed record AuditPage(IReadOnlyList<AuditRow> Items, string? NextCursor
 /// verify, and why) or Unverified; <see cref="SealedRows"/> are chained, <see cref="PendingRows"/> are written and waiting to be sealed; <see cref="VerifiedAt"/> is the last full check.
 /// </summary>
 public sealed record AuditIntegrity(bool AppendOnly, IReadOnlyList<string> MissingTriggers, bool HashChained, long RetainedEvents, DateTime? OldestAt, DateTime? NewestAt, DateTime CheckedAt,
-    string Status = "Unverified", long SealedRows = 0, long PendingRows = 0, ChainBreak? FirstBad = null, DateTime? VerifiedAt = null, long? HeadId = null, string? HeadHash = null);
+    string Status = "Unverified", long SealedRows = 0, long PendingRows = 0, ChainBreak? FirstBad = null, DateTime? VerifiedAt = null, long? HeadId = null, string? HeadHash = null, AnchorCheck? Anchor = null);
 
 /// <summary>
 /// Read-only view of AuditEvents (REOS-38, Q-038a..c). Deliberately has no write path: the table is append-only by trigger and reading it is not itself audited.
@@ -122,7 +122,7 @@ public sealed class AuditQueryService(IDbContextFactory<ReleaseDbContext> dbf, M
         var newest = count == 0 ? (DateTime?)null : await events.MaxAsync(a => a.OccurredAt, ct);
         if (chain is null) return new AuditIntegrity(missing.Count == 0, missing, HashChained: false, count, oldest, newest, time.GetUtcNow().UtcDateTime);
         var c = await chain.IntegrityAsync(recheck, TimeSpan.FromMinutes(Math.Max(1, config?.GetValue("Audit:Verify:MaxAgeMinutes", 70) ?? 70)), ct);
-        return new AuditIntegrity(missing.Count == 0, missing, HashChained: true, count, oldest, newest, time.GetUtcNow().UtcDateTime, c.Status, c.SealedRows, c.PendingRows, c.FirstBad, c.VerifiedAt, c.HeadId, c.HeadHash);
+        return new AuditIntegrity(missing.Count == 0, missing, HashChained: true, count, oldest, newest, time.GetUtcNow().UtcDateTime, c.Status, c.SealedRows, c.PendingRows, c.FirstBad, c.VerifiedAt, c.HeadId, c.HeadHash, c.Anchor);
     }
 
     public async Task<long> CountAsync(AuditFilter f, CancellationToken ct = default)

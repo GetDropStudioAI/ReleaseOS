@@ -41,6 +41,7 @@ public sealed class OffboardingTests(TriggerSuiteFixture fx) : IClassFixture<Tri
         public required FakeTimeProvider Time { get; init; }
         public required IDbContextFactory<ReleaseDbContext> Db { get; init; }
         public required OffboardingService Svc { get; init; }
+        public AuditAnchorService Anchors { get; set; } = null!;   // REOS-238: the purge retires the purged chains' anchors
         public required JobRunner Runner { get; init; }
         public required JobQueueService Queue { get; init; }
         public required SyncAlertWriter Alerts { get; init; }
@@ -80,18 +81,20 @@ public sealed class OffboardingTests(TriggerSuiteFixture fx) : IClassFixture<Tri
         var alerts = new SyncAlertWriter(db, time, NullLogger<SyncAlertWriter>.Instance);
         var attDir = System.IO.Path.Combine(dir, "attachments"); Directory.CreateDirectory(System.IO.Path.Combine(attDir, "ev"));
         var backupDir = System.IO.Path.Combine(dir, "backups"); Directory.CreateDirectory(backupDir);
+        var anchors = new AuditAnchorService(db, time, new AuditAnchorOptions(true, System.IO.Path.Combine(dir, "audit-anchors"), null, TimeSpan.FromMinutes(15), 0),
+            new AuditAnchorKeys(new Microsoft.AspNetCore.DataProtection.EphemeralDataProtectionProvider(), System.IO.Path.Combine(dir, "anchor-keys"), time), alerts);
         var holder = new ServiceCollection(); var sp = holder.BuildServiceProvider();
         var queue = new JobQueueService(db, time, jobOptions, alerts, sp, NullLogger<JobQueueService>.Instance);
-        var svc = new OffboardingService(db, time, options, queue, alerts, residency, new AttachmentOptions(attDir, 1_000_000), null, new BackupOptions($"Data Source={path}", backupDir, BackupOptions.DefaultInterval), new PgSchemaSource(() => RawSql.PostgresSchema));
+        var svc = new OffboardingService(db, time, options, queue, alerts, residency, new AttachmentOptions(attDir, 1_000_000), null, new BackupOptions($"Data Source={path}", backupDir, BackupOptions.DefaultInterval), new PgSchemaSource(() => RawSql.PostgresSchema), anchors);
         var handlers = new IJobHandler[] { new TenantExportHandler(svc), new TenantDeleteHandler(svc), new OffboardingMaintenanceHandler(svc) };
         var runner = new JobRunner(queue, handlers, handlers.OfType<IJobScheduleSource>(), jobOptions, new JobWorkerIdentity("w1"), time, NullLogger<JobRunner>.Instance);
         // the lazy handler lookup of the queue service reads the provider: give it the handlers
         var services = new ServiceCollection(); foreach (var h in handlers) services.AddSingleton(h);
         queue = new JobQueueService(db, time, jobOptions, alerts, services.BuildServiceProvider(), NullLogger<JobQueueService>.Instance);
-        svc = new OffboardingService(db, time, options, queue, alerts, residency, new AttachmentOptions(attDir, 1_000_000), null, new BackupOptions($"Data Source={path}", backupDir, BackupOptions.DefaultInterval), new PgSchemaSource(() => RawSql.PostgresSchema));
+        svc = new OffboardingService(db, time, options, queue, alerts, residency, new AttachmentOptions(attDir, 1_000_000), null, new BackupOptions($"Data Source={path}", backupDir, BackupOptions.DefaultInterval), new PgSchemaSource(() => RawSql.PostgresSchema), anchors);
         handlers = [new TenantExportHandler(svc), new TenantDeleteHandler(svc), new OffboardingMaintenanceHandler(svc)];
         runner = new JobRunner(queue, handlers, handlers.OfType<IJobScheduleSource>(), jobOptions, new JobWorkerIdentity("w1"), time, NullLogger<JobRunner>.Instance);
-        var rig = new Rig { Path = path, Dir = dir, Time = time, Db = db, Svc = svc, Runner = runner, Queue = queue, Alerts = alerts, AttachmentFile = System.IO.Path.Combine(attDir, "ev", "a1"), BackupDir = backupDir };
+        var rig = new Rig { Path = path, Dir = dir, Time = time, Db = db, Svc = svc, Runner = runner, Queue = queue, Alerts = alerts, AttachmentFile = System.IO.Path.Combine(attDir, "ev", "a1"), BackupDir = backupDir, Anchors = anchors };
         var bytes = "evidence: signed release note"u8.ToArray(); File.WriteAllBytes(rig.AttachmentFile, bytes);
         var sha = Convert.ToHexStringLower(SHA256.HashData(bytes));
         rig.Sql($@"
@@ -404,7 +407,12 @@ public sealed class OffboardingTests(TriggerSuiteFixture fx) : IClassFixture<Tri
         Assert.Equal(0, (await r.Svc.RunMaintenanceAsync(default)).AuditPurged);                           // seven years, but under a hold: kept
         Assert.Equal(audit, r.Count("SELECT count(*) FROM AuditEvents WHERE TenantId='acme'"));
         Assert.True((await r.As("default", s => s.ReleaseHoldAsync("acme", hold.Value!.Id, null, Op, null))).IsOk);
+        // REOS-238: the tenant's chain was anchored before its purge; the purge retires it, so a chain that is meant to be gone does not read as a removed one
+        await new AuditChainService(r.Db, r.Time, new ConfigurationBuilder().Build(), r.Alerts).SealPendingAsync();
+        await r.Anchors.AnchorAsync();
+        Assert.Contains(AuditAnchors.Read(r.Anchors.Options.PrimaryFile).Anchors, a => a.Chain == "wa" && a.Kind == "Head");
         Assert.Equal(1, (await r.Svc.RunMaintenanceAsync(default)).AuditPurged);
+        Assert.Equal("Retired", AuditAnchors.Read(r.Anchors.Options.PrimaryFile).Anchors.Last(a => a.Chain == "wa").Kind);
         Assert.Equal(0, r.Count("SELECT count(*) FROM AuditEvents WHERE TenantId='acme'")); Assert.Equal(0, r.Count("SELECT count(*) FROM AuditChainHeads WHERE ChainId='wa'"));
         Assert.NotNull(r.Text("SELECT AuditPurgedAt FROM TenantOffboardings WHERE Id=?", id));
         Assert.Equal(1, r.Count("SELECT count(*) FROM AuditEvents WHERE EntityType='TenantOffboarding' AND Action='AuditPurge' AND TenantId='default'"));   // the purge itself is audited, under the operator

@@ -16,10 +16,10 @@ namespace ReleaseMgmt.Infrastructure.Services;
 public sealed record ChainBreak(long Id, string Reason);
 
 /// <summary>What one chain looks like. Status: Verified, or Failed with <see cref="FirstBad"/>. <see cref="PendingRows"/> are rows written but not yet sealed (never a failure on their own).</summary>
-public sealed record ChainVerification(string ChainId, string Status, long SealedRows, long PendingRows, ChainBreak? FirstBad, long? HeadId, string? HeadHash);
+public sealed record ChainVerification(string ChainId, string Status, long SealedRows, long PendingRows, ChainBreak? FirstBad, long? HeadId, string? HeadHash, AnchorCheck? Anchor = null);
 
 /// <summary>The integrity of the current workspace's audit chain as the audit screen's banner and signature line read it.</summary>
-public sealed record ChainIntegrity(string Status, long SealedRows, long PendingRows, ChainBreak? FirstBad, DateTime? VerifiedAt, long? HeadId, string? HeadHash);
+public sealed record ChainIntegrity(string Status, long SealedRows, long PendingRows, ChainBreak? FirstBad, DateTime? VerifiedAt, long? HeadId, string? HeadHash, AnchorCheck? Anchor = null);
 
 /// <summary>
 /// The hash chain of the audit log (REOS-114). Rows written by services, by triggers or by anything else are sealed in Id order, per chain (a workspace, or the host-wide rows), by
@@ -29,7 +29,7 @@ public sealed record ChainIntegrity(string Status, long SealedRows, long Pending
 /// <c>Audit/IntegrityFailed</c> alert (SyncAlerts and the live push) that resolves itself when the chain verifies again. The algorithm is <see cref="AuditChain"/>; tools/verify_audit_chain.py
 /// repeats it from the database file alone.
 /// </summary>
-public sealed class AuditChainService(IDbContextFactory<ReleaseDbContext> dbf, TimeProvider time, IConfiguration config, SyncAlertWriter? alerts = null)
+public sealed class AuditChainService(IDbContextFactory<ReleaseDbContext> dbf, TimeProvider time, IConfiguration config, SyncAlertWriter? alerts = null, AuditAnchorService? anchors = null)
 {
     private readonly SemaphoreSlim _sealGate = new(1, 1);
     private int Batch => Math.Clamp(config.GetValue("Audit:Seal:BatchSize", 1000), 10, 20_000);
@@ -216,7 +216,7 @@ public sealed class AuditChainService(IDbContextFactory<ReleaseDbContext> dbf, T
     }
 
     /// <summary>Verifies every chain in a database file, read-only and outside any host: for the <c>verify-audit</c> command and for a copy of a database.</summary>
-    public static async Task<List<ChainVerification>> VerifyFileAsync(string path, CancellationToken ct = default)
+    public static async Task<List<ChainVerification>> VerifyFileAsync(string path, CancellationToken ct = default, string? anchorsFile = null, Func<string, byte[]?>? keyFor = null)
     {
         await using var c = new SqliteConnection($"Data Source={path};Mode=ReadOnly;Pooling=False");
         await c.OpenAsync(ct);
@@ -227,9 +227,28 @@ public sealed class AuditChainService(IDbContextFactory<ReleaseDbContext> dbf, T
             await using var r = await cmd.ExecuteReaderAsync(ct);
             while (await r.ReadAsync(ct)) chains.Add(r.GetString(0));
         }
+        List<(string, List<AuditAnchor>, string?)> sources = [];
+        if (anchorsFile is not null)
+        {
+            var (anchored, problem) = AuditAnchors.Read(anchorsFile);
+            sources.Add((anchorsFile, anchored, problem));
+            chains = chains.Concat(anchored.Select(a => a.Chain)).Distinct().Order(StringComparer.Ordinal).ToList();
+        }
         var results = new List<ChainVerification>();
-        foreach (var chain in chains) results.Add(await VerifyChainAsync(c, chain, ct));
+        foreach (var chain in chains)
+        {
+            var v = await VerifyChainAsync(c, chain, ct);
+            if (anchorsFile is not null) v = WithAnchor(v, await AuditAnchors.CheckAsync(c, chain, sources, keyFor, ct));
+            results.Add(v);
+        }
         return results;
+    }
+
+    /// <summary>The chain's own result with what the anchors found: a chain that is consistent in itself but not the one that was published is Failed.</summary>
+    private static ChainVerification WithAnchor(ChainVerification v, AnchorCheck a)
+    {
+        v = v with { Anchor = a };
+        return a.Status == "Failed" && v.Status == "Verified" ? v with { Status = "Failed", FirstBad = new(a.BadId ?? v.HeadId ?? 0, "Anchor check: " + a.Detail) } : v;
     }
 
     /// <summary>Verifies one chain of this database, stores the result on its head (when there is one) and raises or resolves the alert.</summary>
@@ -242,6 +261,7 @@ public sealed class AuditChainService(IDbContextFactory<ReleaseDbContext> dbf, T
             await db.Database.OpenConnectionAsync(ct);
             var c = db.Database.GetDbConnection();
             result = await VerifyChainAsync(c, chainId, ct);
+            if (anchors is not null) result = WithAnchor(result, await anchors.CheckChainAsync(c, chainId, ct));
             if (result.HeadId is not null)
                 await Exec(c, "UPDATE \"AuditChainHeads\" SET \"VerifiedAt\" = @t, \"VerifiedRows\" = @n, \"VerifiedStatus\" = @s, \"FirstBadId\" = @b, \"FirstBadReason\" = @why WHERE \"ChainId\" = @c", ct,
                     ("@t", Iso(Now)), ("@n", result.SealedRows), ("@s", result.Status), ("@b", result.FirstBad?.Id), ("@why", result.FirstBad?.Reason), ("@c", chainId));
@@ -268,9 +288,19 @@ public sealed class AuditChainService(IDbContextFactory<ReleaseDbContext> dbf, T
         {
             chains = await db.Database.SqlQueryRaw<string>("SELECT DISTINCT COALESCE(\"WorkspaceId\", '*') AS \"Value\" FROM \"AuditEvents\" UNION SELECT \"ChainId\" AS \"Value\" FROM \"AuditChainHeads\"").ToListAsync(ct);
         }
+        if (anchors is not null) chains = chains.Concat(anchors.AnchoredChains()).Distinct().ToList();   // a chain removed together with its head row is still named by its anchors
         var results = new List<ChainVerification>();
         foreach (var chain in chains.Order(StringComparer.Ordinal)) results.Add(await VerifyAsync(chain, ct));
         return results;
+    }
+
+    /// <summary>The current workspace's sealed head (id and hash) for printing in exports, or null when nothing is sealed yet.</summary>
+    public async Task<(long Id, string Hash)?> HeadAsync(CancellationToken ct = default)
+    {
+        var chain = AuditChain.ChainOf(WorkspaceScope.Current);
+        await using var db = await dbf.CreateDbContextAsync(ct);
+        var h = await db.Set<AuditChainHeads>().AsNoTracking().SingleOrDefaultAsync(x => x.ChainId == chain, ct);
+        return h is null ? null : (h.LastId, h.LastHash);
     }
 
     // ---- the endpoint's view --------------------------------------------------------------------------------------------------------
@@ -284,12 +314,17 @@ public sealed class AuditChainService(IDbContextFactory<ReleaseDbContext> dbf, T
             var head = await db.Set<AuditChainHeads>().AsNoTracking().SingleOrDefaultAsync(h => h.ChainId == chain, ct);
             var ws = WorkspaceScope.Current;
             var pendingNow = await db.Set<AuditEvents>().AsNoTracking().LongCountAsync(a => a.Hash == null && a.WorkspaceId == ws, ct);   // this chain's rows only
+            AnchorCheck? anchor = null;
+            if (anchors is not null) { await db.Database.OpenConnectionAsync(ct); anchor = await anchors.CheckChainAsync(db.Database.GetDbConnection(), chain, ct); }
             var fresh = head?.VerifiedAt is { } at && (maxAge is null || Now - at <= maxAge) && !recheck;
             if (head is not null && fresh)
-                return new(head.VerifiedStatus ?? "Unverified", head.VerifiedRows ?? head.SealedCount, pendingNow, head.VerifiedStatus == "Failed" && head.FirstBadId is { } id ? new(id, head.FirstBadReason ?? "") : null, head.VerifiedAt, head.LastId, head.LastHash);
+            {
+                var stored = new ChainIntegrity(head.VerifiedStatus ?? "Unverified", head.VerifiedRows ?? head.SealedCount, pendingNow, head.VerifiedStatus == "Failed" && head.FirstBadId is { } id ? new(id, head.FirstBadReason ?? "") : null, head.VerifiedAt, head.LastId, head.LastHash, anchor);
+                return anchor?.Status == "Failed" && stored.Status != "Failed" ? stored with { Status = "Failed", FirstBad = new(anchor.BadId ?? head.LastId, "Anchor check: " + anchor.Detail) } : stored;
+            }
             if (head is null && pendingNow == 0 && !recheck && !await db.Set<AuditEvents>().AnyAsync(ct)) return new("Verified", 0, 0, null, Now, null, null);   // nothing to chain yet
         }
         var v = await VerifyAsync(chain, ct);
-        return new(v.Status, v.SealedRows, v.PendingRows, v.FirstBad, Now, v.HeadId, v.HeadHash);
+        return new(v.Status, v.SealedRows, v.PendingRows, v.FirstBad, Now, v.HeadId, v.HeadHash, v.Anchor);
     }
 }

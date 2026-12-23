@@ -56,6 +56,7 @@ dotnet test
 python3 tests/reference/test_schema.py          # 1855 cases, must stay green
 python3 tests/tools/test_workflows.py           # after editing .github/workflows: an invalid workflow never runs, so CI cannot report it
 python3 tools/infra_audit.py [--validate] && python3 tests/tools/test_infra.py   # REOS-204: offline lint + residency rules over infra/; --validate also runs real terraform fmt/validate on a temp copy when a binary and the plugin registry are reachable (nothing is ever planned or applied)
+python3 tools/gen_pg_analytics.py --check       # db/analytics.pg.sql (Postgres form of db/analytics.sql) is current; without --check it regenerates it
 python3 tests/reference/seed_and_query.py       # seeds history through the triggers, runs all 24 metrics and the executive cases
 python3 tests/reference/test_parity.py          # Postgres track (REOS-198; needs psycopg2 + REOS_PG_DSN): SQLite/Postgres rule parity, a proving case per trigger
 psql "$ADMIN_DSN" -v app_password=... -v host_password=... -f tools/pg_roles.sql   # REOS-229, once per Postgres server: the application role (NOBYPASSRLS) and the host role (BYPASSRLS); the suites below run as the application role

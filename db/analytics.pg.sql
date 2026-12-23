@@ -17,7 +17,7 @@ SELECT t."Title", b."PlannedReleaseDate", substr(CAST(t."ActualEndAt" AS text), 
        CAST(trunc(CAST((CAST(CAST(EXTRACT(EPOCH FROM CAST(substr(CAST(t."ActualEndAt" AS text), 1, 10) AS timestamp)) * 1000 AS bigint) + 210866760000000 AS double precision) / CAST(86400000 AS double precision)) - (CAST(CAST(EXTRACT(EPOCH FROM CAST(b."PlannedReleaseDate" AS timestamp)) * 1000 AS bigint) + 210866760000000 AS double precision) / CAST(86400000 AS double precision)) AS double precision)) AS bigint) AS slip_days
 FROM "ReleaseTrains" t JOIN "Baselines" b ON b."ReleaseTrainId" = t."Id"
 WHERE t."WorkspaceId" IN (SELECT value FROM app_json_each(@ws)) AND (@type IS NULL OR t."ReleaseTypeId" = @type) AND t."CurrentStatus" = 'Complete' AND substr(CAST(t."ActualEndAt" AS text), 1, 10) BETWEEN @from AND @to
-ORDER BY t."ActualEndAt", t."Title";
+ORDER BY t."ActualEndAt" COLLATE "C", t."Title" COLLATE "C";
 
 -- M3  Gate cycle time — first entry to InProgress until first Certified/Waived, per gate name, median and p90 (hours)
 -- name: gate_cycle_time
@@ -41,7 +41,7 @@ WITH spans0 AS (
 SELECT "GateName", max(n) AS samples,
        CAST(round(CAST(max(CASE WHEN rn = (n + 1) / 2 THEN hours END) AS numeric),  1) AS double precision)              AS median_h,
        CAST(round(CAST(max(CASE WHEN rn = greatest(1, CAST(trunc(CAST(0.9 * n + 0.999 AS double precision)) AS bigint)) THEN hours END) AS numeric),  1) AS double precision) AS p90_h
-FROM ranked GROUP BY "GateName" ORDER BY median_h DESC, "GateName";
+FROM ranked GROUP BY "GateName" ORDER BY median_h DESC, "GateName" COLLATE "C";
 
 -- M4  Gate first-pass rate — certified without ever entering Failed or being waived
 -- name: gate_first_pass
@@ -50,7 +50,7 @@ SELECT g."GateName", count(*) AS gates,
        sum(CASE WHEN (g."Status" = 'Waived') THEN 1 WHEN NOT (g."Status" = 'Waived') THEN 0 END) AS waived
 FROM "StageGates" g JOIN "ReleaseTrains" t ON t."Id" = g."ReleaseTrainId"
 WHERE t."WorkspaceId" IN (SELECT value FROM app_json_each(@ws)) AND (@type IS NULL OR t."ReleaseTypeId" = @type) AND t."CurrentStatus" = 'Complete' AND substr(CAST(t."ActualEndAt" AS text), 1, 10) BETWEEN @from AND @to
-GROUP BY g."GateName" ORDER BY g."GateName";
+GROUP BY g."GateName" ORDER BY g."GateName" COLLATE "C";
 
 -- M5  Late certification — gates certified after their DueOn date
 -- name: gate_late
@@ -58,7 +58,7 @@ SELECT g."GateName", count(*) AS gates, sum(CASE WHEN (substr(CAST(g."CertifiedA
        CAST(round(CAST(avg(greatest(0, (CAST(CAST(EXTRACT(EPOCH FROM CAST(substr(CAST(g."CertifiedAt" AS text), 1, 10) AS timestamp)) * 1000 AS bigint) + 210866760000000 AS double precision) / CAST(86400000 AS double precision)) - (CAST(CAST(EXTRACT(EPOCH FROM CAST(g."DueOn" AS timestamp)) * 1000 AS bigint) + 210866760000000 AS double precision) / CAST(86400000 AS double precision)))) AS numeric),  1) AS double precision) AS avg_days_late
 FROM "StageGates" g JOIN "ReleaseTrains" t ON t."Id" = g."ReleaseTrainId"
 WHERE t."WorkspaceId" IN (SELECT value FROM app_json_each(@ws)) AND (@type IS NULL OR t."ReleaseTypeId" = @type) AND g."CertifiedAt" IS NOT NULL AND substr(CAST(g."CertifiedAt" AS text), 1, 10) BETWEEN @from AND @to
-GROUP BY g."GateName" ORDER BY g."GateName";
+GROUP BY g."GateName" ORDER BY g."GateName" COLLATE "C";
 
 -- M6  Scope churn — products added or removed after the baseline, per train
 -- name: scope_churn
@@ -73,7 +73,7 @@ SELECT t."Title",
        (SELECT count(*) FROM now_ n WHERE n."ReleaseTrainId" = t."Id" AND n.name NOT IN (SELECT name FROM base WHERE base."ReleaseTrainId" = t."Id")) AS added,
        (SELECT count(*) FROM base WHERE base."ReleaseTrainId" = t."Id" AND base.name NOT IN (SELECT name FROM now_ n WHERE n."ReleaseTrainId" = t."Id")) AS removed
 FROM "ReleaseTrains" t WHERE t."WorkspaceId" IN (SELECT value FROM app_json_each(@ws)) AND (@type IS NULL OR t."ReleaseTypeId" = @type) AND EXISTS (SELECT 1 FROM "Baselines" b WHERE b."ReleaseTrainId" = t."Id")
-ORDER BY t."Title";
+ORDER BY t."Title" COLLATE "C";
 
 -- M7  Runbook variance — per step: start lateness and duration overrun vs plan (minutes), live runs only
 -- name: runbook_variance
@@ -85,7 +85,7 @@ JOIN "RunbookRuns" r ON r."Id" = e."RunId" AND r."Mode" = 'Live'
 JOIN "RunbookSteps" s ON s."Id" = e."StepId"
 JOIN "ReleaseTrains" t ON t."Id" = s."ReleaseTrainId"
 WHERE t."WorkspaceId" IN (SELECT value FROM app_json_each(@ws)) AND (@type IS NULL OR t."ReleaseTypeId" = @type) AND e."Status" = 'Done' AND substr(CAST(e."ActualStartAt" AS text), 1, 10) BETWEEN @from AND @to
-ORDER BY t."Title", s."PlannedStartAt", s."StepCode";
+ORDER BY t."Title" COLLATE "C", s."PlannedStartAt", s."StepCode" COLLATE "C";
 
 -- M8  Runbook variance summary per train — planned window vs actual, and worst step
 -- name: runbook_summary
@@ -96,9 +96,9 @@ WITH v AS (
   JOIN "RunbookSteps" s ON s."Id" = e."StepId" WHERE e."Status" = 'Done'
 )
 SELECT t."Title", count(*) AS steps, round(sum(overrun)) AS total_overrun_min,
-       (SELECT "StepCode" FROM v v2 WHERE v2."ReleaseTrainId" = t."Id" ORDER BY overrun DESC, "StepCode" LIMIT 1) AS worst_step,
+       (SELECT "StepCode" FROM v v2 WHERE v2."ReleaseTrainId" = t."Id" ORDER BY overrun DESC, "StepCode" COLLATE "C" LIMIT 1) AS worst_step,
        round(max(overrun)) AS worst_overrun_min
-FROM v JOIN "ReleaseTrains" t ON t."Id" = v."ReleaseTrainId" WHERE t."WorkspaceId" IN (SELECT value FROM app_json_each(@ws)) AND (@type IS NULL OR t."ReleaseTypeId" = @type) GROUP BY t."Id" ORDER BY t."Title";
+FROM v JOIN "ReleaseTrains" t ON t."Id" = v."ReleaseTrainId" WHERE t."WorkspaceId" IN (SELECT value FROM app_json_each(@ws)) AND (@type IS NULL OR t."ReleaseTypeId" = @type) GROUP BY t."Id" ORDER BY t."Title" COLLATE "C";
 
 -- M9  Blocker aging — open blockers by age bucket and severity (as of now)
 -- name: blocker_aging
@@ -130,7 +130,7 @@ FROM "ReleaseTrains" WHERE "WorkspaceId" IN (SELECT value FROM app_json_each(@ws
 SELECT f."Name", count(o."Id") AS overrides,
        CAST(round(CAST(avg(((CAST(CAST(EXTRACT(EPOCH FROM CAST(o."ExpiresAt" AS timestamp)) * 1000 AS bigint) + 210866760000000 AS double precision) / CAST(86400000 AS double precision)) - (CAST(CAST(EXTRACT(EPOCH FROM CAST(o."ApprovedAt" AS timestamp)) * 1000 AS bigint) + 210866760000000 AS double precision) / CAST(86400000 AS double precision))) * 24) AS numeric),  1) AS double precision) AS avg_ttl_h
 FROM "FreezeWindows" f LEFT JOIN "FreezeOverrides" o ON o."FreezeWindowId" = f."Id"
-WHERE f."WorkspaceId" IN (SELECT value FROM app_json_each(@ws)) AND substr(CAST(f."StartsAt" AS text), 1, 10) BETWEEN @from AND @to GROUP BY f."Id" ORDER BY f."StartsAt", f."Name";
+WHERE f."WorkspaceId" IN (SELECT value FROM app_json_each(@ws)) AND substr(CAST(f."StartsAt" AS text), 1, 10) BETWEEN @from AND @to GROUP BY f."Id" ORDER BY f."StartsAt" COLLATE "C", f."Name" COLLATE "C";
 
 -- M12 Communication timeliness — scheduled comms sent by their due time
 -- name: comms_timeliness
@@ -153,7 +153,7 @@ SELECT l."SourceSystem", count(*) AS links,
        sum(CASE WHEN (l."SyncState" IN ('NotFound','AuthFailed')) THEN 1 WHEN NOT (l."SyncState" IN ('NotFound','AuthFailed')) THEN 0 END) AS broken,
        round(max(((CAST(CAST(EXTRACT(EPOCH FROM CAST(@now AS timestamp)) * 1000 AS bigint) + 210866760000000 AS double precision) / CAST(86400000 AS double precision)) - (CAST(CAST(EXTRACT(EPOCH FROM CAST(l."LastSyncedAt" AS timestamp)) * 1000 AS bigint) + 210866760000000 AS double precision) / CAST(86400000 AS double precision))) * 1440)) AS stalest_min,
        (SELECT count(*) FROM "SyncAlerts" a WHERE a."WorkspaceId" IN (SELECT value FROM app_json_each(@ws)) AND a."SourceSystem" = l."SourceSystem" AND a."IsResolved" = 0) AS open_alerts
-FROM "ExternalLinks" l WHERE l."ReleaseTrainId" IN (SELECT "Id" FROM "ReleaseTrains" WHERE "WorkspaceId" IN (SELECT value FROM app_json_each(@ws)) AND (@type IS NULL OR "ReleaseTypeId" = @type)) GROUP BY l."SourceSystem" ORDER BY l."SourceSystem";
+FROM "ExternalLinks" l WHERE l."ReleaseTrainId" IN (SELECT "Id" FROM "ReleaseTrains" WHERE "WorkspaceId" IN (SELECT value FROM app_json_each(@ws)) AND (@type IS NULL OR "ReleaseTypeId" = @type)) GROUP BY l."SourceSystem" ORDER BY l."SourceSystem" COLLATE "C";
 
 -- M15 Throughput — trains completed per month and median lead time (created -> complete, days)
 -- name: throughput
@@ -208,7 +208,7 @@ SELECT workspace, team, release_type, version, segment, quarter, max(n) AS resto
        CAST(round(CAST(max(CASE WHEN rn = (n + 1) / 2 THEN minutes END) AS numeric),  1) AS double precision) AS median_min,
        CAST(round(CAST(max(minutes) AS numeric),  1) AS double precision) AS max_min
 FROM ranked GROUP BY workspace, team, release_type, version, segment, quarter
-ORDER BY quarter, workspace, team, release_type, version, segment;
+ORDER BY quarter COLLATE "C", workspace COLLATE "C", team COLLATE "C", release_type COLLATE "C", version COLLATE "C", segment COLLATE "C";
 
 -- M17 Predictability by period — M1 and M2 by group, CERT and production measured separately, with the change failure rate (release-level, not DORA)
 -- name: predictability
@@ -255,7 +255,7 @@ SELECT workspace, team, release_type, version, segment, quarter, track, count(*)
        sum(CASE WHEN (close_code <> 'Successful') THEN 1 WHEN NOT (close_code <> 'Successful') THEN 0 END) AS change_failed,
        CAST(round(CAST(100.0 * sum(CASE WHEN (close_code <> 'Successful') THEN 1 WHEN NOT (close_code <> 'Successful') THEN 0 END) / NULLIF(count(*), 0) AS numeric),  1) AS double precision) AS change_fail_pct
 FROM c GROUP BY workspace, team, release_type, version, segment, quarter, track
-ORDER BY quarter, workspace, team, release_type, version, segment, track;
+ORDER BY quarter COLLATE "C", workspace COLLATE "C", team COLLATE "C", release_type COLLATE "C", version COLLATE "C", segment COLLATE "C", track COLLATE "C";
 
 -- M18 Exceptions summary — waivers granted, freeze overrides granted, Go conditions left open past expiry, gates decertified, Compliance gates certified late, PIRs overdue
 -- name: exceptions_summary
@@ -306,7 +306,7 @@ WITH rel AS (
 )
 SELECT workspace, team, release_type, version, segment, quarter, exception, count(*) AS events, count(DISTINCT train_id) AS releases
 FROM x GROUP BY workspace, team, release_type, version, segment, quarter, exception, ord
-ORDER BY quarter, workspace, team, release_type, version, segment, ord;
+ORDER BY quarter COLLATE "C", workspace COLLATE "C", team COLLATE "C", release_type COLLATE "C", version COLLATE "C", segment COLLATE "C", ord;
 
 -- M19 Approval latency — waiver requested to approved; freeze override requested to granted; a gate's last task done to certified (hours, median and p90)
 -- name: approval_latency
@@ -357,7 +357,7 @@ SELECT workspace, team, release_type, version, segment, quarter, step, max(n) AS
        CAST(round(CAST(max(CASE WHEN rn = (n + 1) / 2 THEN hours END) AS numeric),  1) AS double precision) AS median_h,
        CAST(round(CAST(max(CASE WHEN rn = greatest(1, CAST(trunc(CAST(0.9 * n + 0.999 AS double precision)) AS bigint)) THEN hours END) AS numeric),  1) AS double precision) AS p90_h
 FROM ranked GROUP BY workspace, team, release_type, version, segment, quarter, step, ord
-ORDER BY quarter, workspace, team, release_type, version, segment, ord;
+ORDER BY quarter COLLATE "C", workspace COLLATE "C", team COLLATE "C", release_type COLLATE "C", version COLLATE "C", segment COLLATE "C", ord;
 
 -- M20 Slip reasons — target-date moves after the baseline, and the days they moved by, by the reason the records show
 -- name: slip_reasons
@@ -401,7 +401,7 @@ WITH rel AS (
 SELECT workspace, team, release_type, version, segment, quarter, reason, count(*) AS moves, count(DISTINCT train_id) AS releases,
        sum(CASE WHEN days > 0 THEN days ELSE 0 END) AS days_later, sum(CASE WHEN days < 0 THEN -days ELSE 0 END) AS days_earlier
 FROM x GROUP BY workspace, team, release_type, version, segment, quarter, reason
-ORDER BY quarter, workspace, team, release_type, version, segment, reason;
+ORDER BY quarter COLLATE "C", workspace COLLATE "C", team COLLATE "C", release_type COLLATE "C", version COLLATE "C", segment COLLATE "C", reason COLLATE "C";
 
 -- M21 Risk exposure — open releases by risk tier as of now: nearest target, past target, open blockers, High/VeryHigh without a rehearsed rollback
 -- name: risk_exposure
@@ -442,7 +442,7 @@ SELECT workspace, team, release_type, version, segment, quarter, risk_tier, coun
        sum(CASE WHEN (open_blockers > 0) THEN 1 WHEN NOT (open_blockers > 0) THEN 0 END) AS with_blockers, sum(open_blockers) AS open_blockers,
        sum(CASE WHEN (risk_tier IN ('High', 'VeryHigh') AND rehearsed_at IS NULL) THEN 1 WHEN NOT (risk_tier IN ('High', 'VeryHigh') AND rehearsed_at IS NULL) THEN 0 END) AS no_rehearsal
 FROM o GROUP BY workspace, team, release_type, version, segment, quarter, risk_tier
-ORDER BY quarter, workspace, team, release_type, version, segment, CASE risk_tier WHEN 'VeryHigh' THEN 1 WHEN 'High' THEN 2 WHEN 'Moderate' THEN 3 ELSE 4 END;
+ORDER BY quarter COLLATE "C", workspace COLLATE "C", team COLLATE "C", release_type COLLATE "C", version COLLATE "C", segment COLLATE "C", CASE risk_tier WHEN 'VeryHigh' THEN 1 WHEN 'High' THEN 2 WHEN 'Moderate' THEN 3 ELSE 4 END;
 
 -- M22 Throughput by group — releases completed and lead time (created to complete, days), median and p90
 -- name: throughput_by_group
@@ -482,7 +482,7 @@ SELECT workspace, team, release_type, version, segment, quarter, max(n) AS compl
        CAST(round(CAST(max(CASE WHEN rn = (n + 1) / 2 THEN lead_days END) AS numeric),  1) AS double precision) AS median_lead_days,
        CAST(round(CAST(max(CASE WHEN rn = greatest(1, CAST(trunc(CAST(0.9 * n + 0.999 AS double precision)) AS bigint)) THEN lead_days END) AS numeric),  1) AS double precision) AS p90_lead_days
 FROM ranked GROUP BY workspace, team, release_type, version, segment, quarter
-ORDER BY quarter, workspace, team, release_type, version, segment;
+ORDER BY quarter COLLATE "C", workspace COLLATE "C", team COLLATE "C", release_type COLLATE "C", version COLLATE "C", segment COLLATE "C";
 
 -- M23 Deployment success and availability — deployments linked to a release that finished in the period, and the confirmed threshold breaches on them
 -- name: deployment_success
@@ -521,7 +521,7 @@ WITH rel AS (
 SELECT workspace, team, release_type, version, segment, quarter, count(*) AS deployments, sum(CASE WHEN (state = 'Successful') THEN 1 WHEN NOT (state = 'Successful') THEN 0 END) AS successful, sum(CASE WHEN (state = 'Failed') THEN 1 WHEN NOT (state = 'Failed') THEN 0 END) AS failed, sum(CASE WHEN (state = 'RolledBack') THEN 1 WHEN NOT (state = 'RolledBack') THEN 0 END) AS rolled_back,
        CAST(round(CAST(100.0 * sum(CASE WHEN (state = 'Successful') THEN 1 WHEN NOT (state = 'Successful') THEN 0 END) / NULLIF(count(*), 0) AS numeric),  1) AS double precision) AS success_pct, sum(breaches) AS breaches, sum(availability_breaches) AS availability_breaches
 FROM d GROUP BY workspace, team, release_type, version, segment, quarter
-ORDER BY quarter, workspace, team, release_type, version, segment;
+ORDER BY quarter COLLATE "C", workspace COLLATE "C", team COLLATE "C", release_type COLLATE "C", version COLLATE "C", segment COLLATE "C";
 
 -- M24 PIR follow-through — reviews of releases that ended in the period: held by their due date, still overdue, and review actions done or overdue
 -- name: pir_follow_through
@@ -564,7 +564,7 @@ SELECT workspace, team, release_type, version, segment, quarter, count(*) AS rev
        sum(CASE WHEN (due IS NOT NULL AND status IN ('Required', 'Scheduled') AND due < @localday) THEN 1 WHEN NOT (due IS NOT NULL AND status IN ('Required', 'Scheduled') AND due < @localday) THEN 0 END) AS overdue,
        sum(actions) AS actions, sum(actions_done) AS actions_done, sum(actions_overdue) AS actions_overdue
 FROM p GROUP BY workspace, team, release_type, version, segment, quarter
-ORDER BY quarter, workspace, team, release_type, version, segment;
+ORDER BY quarter COLLATE "C", workspace COLLATE "C", team COLLATE "C", release_type COLLATE "C", version COLLATE "C", segment COLLATE "C";
 
 -- M25 Change lead time — a change request from raised to implemented, per change type, median and p90 (hours). CAB module (REOS-181): reads only workspaces where the module is on
 -- name: change_lead_time
@@ -665,7 +665,7 @@ SELECT dimension, value, max(n) AS samples,
        CASE WHEN max(n) >= 3 THEN CAST(round(CAST(max(CASE WHEN rn = (n + 1) / 2 THEN hours END) AS numeric),  1) AS double precision) END AS median_h,
        CASE WHEN max(n) >= 3 THEN CAST(round(CAST(max(CASE WHEN rn = greatest(1, CAST(trunc(CAST(0.9 * n + 0.999 AS double precision)) AS bigint)) THEN hours END) AS numeric),  1) AS double precision) END AS p90_h
 FROM ranked GROUP BY dimension, value
-ORDER BY CASE dimension WHEN 'all' THEN 0 WHEN 'gate' THEN 1 WHEN 'class' THEN 2 WHEN 'release_type' THEN 3 ELSE 4 END, value;
+ORDER BY CASE dimension WHEN 'all' THEN 0 WHEN 'gate' THEN 1 WHEN 'class' THEN 2 WHEN 'release_type' THEN 3 ELSE 4 END, value COLLATE "C";
 
 -- M30 Gate first-pass rate — of the gates first certified in the period, those never failed and never de-certified (REOS-215)
 -- name: gate_first_pass_rate
@@ -680,7 +680,7 @@ WITH certified AS (
 )
 SELECT "GateName", count(*) AS certified, sum(first_pass) AS first_pass, count(*) - sum(first_pass) AS not_first_pass,
        CASE WHEN count(*) >= 3 THEN CAST(round(CAST(100.0 * sum(first_pass) / NULLIF(count(*), 0) AS numeric),  1) AS double precision) END AS first_pass_pct
-FROM grp GROUP BY "GateName" ORDER BY "GateName" = 'All gates' DESC, "GateName";
+FROM grp GROUP BY "GateName" ORDER BY "GateName" = 'All gates' DESC, "GateName" COLLATE "C";
 
 -- M31 Gate waiver rate — waivers granted in the period per gate name, against the gates certified or waived in it (REOS-215)
 -- name: gate_waiver_rate
@@ -699,7 +699,7 @@ WITH decided AS (
   UNION ALL SELECT 'All gates', (SELECT count(*) FROM decided), (SELECT count(*) FROM granted), 0
 )
 SELECT "GateName", decided, waivers AS waivers_granted, CASE WHEN decided >= 3 THEN CAST(round(CAST(100.0 * waivers / NULLIF(decided, 0) AS numeric),  1) AS double precision) END AS waiver_pct
-FROM per WHERE ord = 0 OR waivers > 0 OR decided > 0 ORDER BY ord, "GateName";
+FROM per WHERE ord = 0 OR waivers > 0 OR decided > 0 ORDER BY ord, "GateName" COLLATE "C";
 
 -- M32 Gate waiver reasons — waivers granted in the period grouped by the reason as written (trimmed, case folded). Waivers carry no reason code in the schema, so identical wording is the grouping (REOS-215)
 -- name: gate_waiver_reasons
@@ -707,7 +707,7 @@ SELECT min(trim(w."Reason")) AS reason, count(*) AS waivers, count(DISTINCT w."S
 FROM "GateWaivers" w JOIN "StageGates" g ON g."Id" = w."StageGateId" JOIN "ReleaseTrains" t ON t."Id" = g."ReleaseTrainId"
 WHERE t."WorkspaceId" IN (SELECT value FROM app_json_each(@ws)) AND (@type IS NULL OR t."ReleaseTypeId" = @type)
   AND w."ApprovedAt" IS NOT NULL AND substr(CAST(w."ApprovedAt" AS text), 1, 10) BETWEEN @from AND @to
-GROUP BY lower(trim(w."Reason")) ORDER BY waivers DESC, lower(trim(w."Reason"));
+GROUP BY lower(trim(w."Reason")) ORDER BY waivers DESC, lower(trim(w."Reason")) COLLATE "C";
 
 -- M33 Open gate waivers — requested and not yet decided, as of now, oldest request first, with their age in days (ignores the period; releases not archived) (REOS-215)
 -- name: gate_open_waivers
@@ -716,7 +716,7 @@ SELECT g."Id" AS "GateId", g."ReleaseTrainId" AS "TrainId", t."Title", t."Releas
 FROM "GateWaivers" w JOIN "StageGates" g ON g."Id" = w."StageGateId" JOIN "ReleaseTrains" t ON t."Id" = g."ReleaseTrainId"
 WHERE t."WorkspaceId" IN (SELECT value FROM app_json_each(@ws)) AND (@type IS NULL OR t."ReleaseTypeId" = @type)
   AND t."ArchivedAt" IS NULL AND w."ApprovedAt" IS NULL AND w."DeclinedAt" IS NULL AND g."Status" NOT IN ('Certified', 'Waived')
-ORDER BY w."RequestedAt", w."Id";
+ORDER BY w."RequestedAt" COLLATE "C", w."Id" COLLATE "C";
 
 -- M34 Gate overdue ageing — open gates past their due day as of the display-zone day, oldest due day first, with business days overdue and the bucket 1-2, 3-5, 6-10 or 11+ (the Gate board's overdue rows; ignores the period) (REOS-215)
 -- name: gate_overdue_ageing
@@ -735,7 +735,7 @@ WITH overdue AS (
 SELECT gate_id AS "GateId", train_id AS "TrainId", title AS "Title", release_key AS "ReleaseKey", gate_name AS "GateName", gate_class AS "GateClass", owner AS "Owner", status AS "Status", due_on AS due_on,
        days_overdue, bdays AS business_days,
        CASE WHEN bdays IS NULL THEN '' WHEN bdays <= 2 THEN '1-2' WHEN bdays <= 5 THEN '3-5' WHEN bdays <= 10 THEN '6-10' ELSE '11+' END AS bucket
-FROM overdue ORDER BY due_on, title, seq, gate_id;
+FROM overdue ORDER BY due_on COLLATE "C", title COLLATE "C", seq, gate_id COLLATE "C";
 
 -- M35 Gate overdue buckets — the open overdue gates of M34 counted by business days overdue (ignores the period) (REOS-215)
 -- name: gate_overdue_buckets
@@ -763,4 +763,4 @@ SELECT g."Id" AS "GateId", g."ReleaseTrainId" AS "TrainId", t."Title", t."Releas
 FROM "StageGates" g JOIN "ReleaseTrains" t ON t."Id" = g."ReleaseTrainId" LEFT JOIN "Users" u ON u."Id" = g."OwnerUserId" LEFT JOIN "Teams" tm ON tm."Id" = g."OwnerTeamId"
 WHERE t."WorkspaceId" IN (SELECT value FROM app_json_each(@ws)) AND (@type IS NULL OR t."ReleaseTypeId" = @type)
   AND t."ArchivedAt" IS NULL AND g."Status" NOT IN ('Certified', 'Waived') AND g."DueOn" >= @localday AND g."DueOn" <= to_char(CAST(@localday AS date) + 14, 'YYYY-MM-DD')
-ORDER BY g."DueOn", t."Title", g."SequenceOrder", g."Id";
+ORDER BY g."DueOn" COLLATE "C", t."Title" COLLATE "C", g."SequenceOrder", g."Id" COLLATE "C";

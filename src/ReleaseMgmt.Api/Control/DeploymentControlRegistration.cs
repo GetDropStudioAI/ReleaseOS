@@ -43,6 +43,11 @@ public static class DeploymentControlRegistration
         services.AddSingleton<ApprovalPolicyService>();
         services.AddSingleton<ApprovalService>();
         services.AddSingleton<ExceptionService>();
+        // REOS-238: signed head anchors outside the database (docs/QUESTIONS.md Q-238). The key is Data Protection protected under the credentials directory, never in SQLite.
+        services.AddSingleton(AuditAnchorOptions.From(config));
+        services.AddSingleton(sp => new AuditAnchorKeys(sp.GetRequiredService<Microsoft.AspNetCore.DataProtection.IDataProtectionProvider>(),
+            Path.Combine(sp.GetRequiredService<ReleaseMgmt.Infrastructure.Sync.SyncOptions>().CredentialsDirectory, "audit-anchor"), sp.GetRequiredService<TimeProvider>()));
+        services.AddSingleton<AuditAnchorService>();
         services.AddSingleton<AuditChainService>();
         services.AddHostedService<AuditChainWorker>();
         // REOS-201: on the durable queue (default off: the loop runs and the schedules list nothing)

@@ -2,6 +2,10 @@ using System.Globalization;
 using System.Text;
 using nietras.SeparatedValues;
 using ReleaseMgmt.Api.Auth;
+using Microsoft.EntityFrameworkCore;
+using ReleaseMgmt.Domain.Common;
+using ReleaseMgmt.Domain.Services;
+using ReleaseMgmt.Infrastructure.Persistence;
 using ReleaseMgmt.Infrastructure.Services;
 
 namespace ReleaseMgmt.Api.Endpoints;
@@ -15,7 +19,7 @@ public static class AuditEndpoints
     /// <summary>Config key Audit:CsvMaxRows (default 50 000): the most rows one CSV export contains.</summary>
     public const int DefaultCsvMaxRows = 50_000;
     private static readonly string[] Columns = ["Id", "OccurredAt", "Actor", "ActorUserId", "Train", "ReleaseTrainId", "EntityType", "EntityId", "Action", "BeforeJson", "AfterJson"];
-    public const string TruncatedHeader = "X-Audit-Truncated", TotalHeader = "X-Audit-Total-Rows";
+    public const string TruncatedHeader = "X-Audit-Truncated", TotalHeader = "X-Audit-Total-Rows", HeadIdHeader = "X-Audit-Chain-Head-Id", HeadHashHeader = "X-Audit-Chain-Head-Hash";
 
     public static void MapAudit(this RouteGroupBuilder api)
     {
@@ -39,6 +43,18 @@ public static class AuditEndpoints
         api.MapGet("/audit/integrity", async (bool? recheck, AuditQueryService s, AuditChainService chain, TimeProvider time, CancellationToken ct) =>
             Results.Ok(await s.IntegrityAsync(time, ct, chain, recheck == true))).RequireAuthorization(Policies.AuditRead);
 
+        // GET /audit/anchors -> { check{status,detail,count,headId,headHash,at,badId,keyed}, recent[{seq,kind,headId,headHash,sealedCount,at,kid}] } (REOS-238): the signed head anchors kept outside the database and what they say about THIS workspace's chain.
+        // status is Verified, Failed (detail says what), NotAnchored (no anchor yet) or NotConfigured; the screen shows the word, never colour alone. recheck is always live: the anchor files are read and every signature checked.
+        api.MapGet("/audit/anchors", async (AuditAnchorService anchors, IDbContextFactory<ReleaseDbContext> dbf, CancellationToken ct) =>
+        {
+            var chain = AuditChain.ChainOf(WorkspaceScope.Current);
+            await using var db = await dbf.CreateDbContextAsync(ct);
+            await db.Database.OpenConnectionAsync(ct);
+            var check = await anchors.CheckChainAsync(db.Database.GetDbConnection(), chain, ct);
+            var recent = anchors.Recent(chain).Select(a => new { a.Seq, a.Kind, a.HeadId, a.HeadHash, a.SealedCount, a.At, a.Kid });
+            return Results.Ok(new { check, recent, intervalMinutes = (int)anchors.Options.Interval.TotalMinutes, sink = anchors.Options.SinkDirectory is not null });
+        }).RequireAuthorization(Policies.AuditRead);
+
         // GET /audit/{id} -> one event (a shared link to an event that is not on the loaded page), 404 when it is not in this workspace
         api.MapGet("/audit/{id}", async (string id, AuditQueryService s, CancellationToken ct) =>
             long.TryParse(id, NumberStyles.None, CultureInfo.InvariantCulture, out var n) && await s.GetAsync(n, ct) is { } row ? Results.Ok(row) : Results.NotFound(new { guard = "NotFound", message = "No such audit event" }))
@@ -48,7 +64,7 @@ public static class AuditEndpoints
         api.MapGet("/audit/entity-types", async (AuditQueryService s, CancellationToken ct) => Results.Ok(await s.EntityTypesAsync(ct))).RequireAuthorization(Policies.AuditRead);
 
         // GET /audit.csv?<same filter> -> RFC 4180 CSV, newest first, at most Audit:CsvMaxRows rows (Q-038c: a cut is announced in headers and a final row)
-        api.MapGet("/audit.csv", async (HttpContext http, AuditQueryService s, IConfiguration cfg, TimeProvider time, CancellationToken ct) =>
+        api.MapGet("/audit.csv", async (HttpContext http, AuditQueryService s, AuditChainService chain, IConfiguration cfg, TimeProvider time, CancellationToken ct) =>
         {
             if (!TryFilter(http.Request, out var f, out var bad)) { await bad!.ExecuteAsync(http); return; }
             var max = Math.Max(1, cfg.GetValue("Audit:CsvMaxRows", DefaultCsvMaxRows));
@@ -60,6 +76,7 @@ public static class AuditEndpoints
             res.Headers.CacheControl = "no-store";
             res.Headers[TotalHeader] = total.ToString(CultureInfo.InvariantCulture);
             res.Headers[TruncatedHeader] = truncated ? "true" : "false";
+            if (await chain.HeadAsync(ct) is { } head) { res.Headers[HeadIdHeader] = head.Id.ToString(CultureInfo.InvariantCulture); res.Headers[HeadHashHeader] = head.Hash; }   // REOS-238: the export names the chain head it was cut at, so a printed or saved export anchors the chain too
             var sb = new StringBuilder();
             using var writer = Sep.New(',').Writer(o => o with { Escape = true })   // Escape: RFC 4180 quoting of separators, quotes and line breaks (off by default in Sep)
                 .To(new StringWriter(sb));

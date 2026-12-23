@@ -35,10 +35,11 @@ if (args is ["restore", var backupFile, var targetDb])
 
 // CLI verb: `ReleaseMgmt.Api verify-audit <database file>` (REOS-114) checks the audit hash chain of a database file, or of a copy, without starting the app.
 // Prints each chain and, for a broken one, the first row that does not verify; exit code 0 when every chain verifies, 1 when one does not.
-if (args is ["verify-audit", var auditDb])
+if (args is ["verify-audit", _, ..] && (args.Length == 2 || (args.Length == 4 && args[2] == "--anchors")))   // REOS-238: --anchors <audit-anchors.jsonl> also checks the signed head anchors (structure and rows; signatures need the key, see tools/verify_audit_chain.py --key-file)
 {
+    var auditDb = args[1]; var anchorsFile = args.Length == 4 ? args[3] : null;
     if (DbSettings.SqliteOnlyVerbRefusal(new ConfigurationBuilder().AddEnvironmentVariables().Build(), "verify-audit") is { } verifyRefusal) { Console.Error.WriteLine(verifyRefusal); return 2; }
-    var chains = await ReleaseMgmt.Infrastructure.Services.AuditChainService.VerifyFileAsync(auditDb);
+    var chains = await ReleaseMgmt.Infrastructure.Services.AuditChainService.VerifyFileAsync(auditDb, default, anchorsFile);
     foreach (var c in chains)
         Console.WriteLine(c.Status == "Verified"
             ? $"{(c.ChainId == "*" ? "host-wide rows" : c.ChainId)}: verified, {c.SealedRows} sealed rows, {c.PendingRows} pending"

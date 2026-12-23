@@ -16,7 +16,21 @@ import './audit.css'
  * (`/audit?event=123`) so it can be shared; in the table Up and Down move the selection, Enter opens the details, Esc closes them. Read-only: nothing here writes.
  */
 interface AuditPageDto { items: AuditItem[]; nextCursor: string | null; limit: number; total: number | null }
-interface Integrity { appendOnly: boolean; missingTriggers: string[]; hashChained: boolean; retainedEvents: number; oldestAt: string | null; newestAt: string | null; checkedAt: string }
+interface Anchor { status: 'Verified' | 'Failed' | 'NotAnchored' | 'NotConfigured'; detail: string; count: number; headId: number | null; at: string | null }
+interface Integrity { appendOnly: boolean; missingTriggers: string[]; hashChained: boolean; retainedEvents: number; oldestAt: string | null; newestAt: string | null; checkedAt: string; status?: string; anchor?: Anchor | null }
+
+/** REOS-238: what the signed head anchors (kept outside the database) say. The word and a mark carry the state, never colour alone. */
+function AnchorFact({ anchor }: { anchor?: Anchor | null }) {
+  if (!anchor) return null
+  const label = { Verified: '✓ Verified', Failed: '✕ Failed', NotAnchored: '– Not anchored yet', NotConfigured: '– Off' }[anchor.status]
+  return (
+    <div className={`au-anchor ${anchor.status === 'Failed' ? 'broken' : ''}`}>
+      <dt>Signed anchors</dt>
+      <dd><span className="mono">{label}</span>{anchor.status === 'Verified' && anchor.at ? <> · latest <Stamp iso={anchor.at} /></> : null}
+        {anchor.status === 'Failed' ? <span role="alert"> {anchor.detail} Tell an administrator.</span> : null}</dd>
+    </div>
+  )
+}
 
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec']
 const pad = (n: number) => String(n).padStart(2, '0')
@@ -57,6 +71,7 @@ function IntegrityBanner({ integrity, error, onRetry }: { integrity: Integrity |
         <div><dt>Retained events</dt><dd className="mono">{integrity.retainedEvents.toLocaleString('en-US')}</dd></div>
         <div><dt>Retention</dt><dd>Kept indefinitely</dd></div>
         <div><dt>Archive</dt><dd>None configured</dd></div>
+        <AnchorFact anchor={integrity.anchor} />
         <div><dt>Last checked</dt><dd className="mono">{checked}</dd></div>
       </dl>
     </section>

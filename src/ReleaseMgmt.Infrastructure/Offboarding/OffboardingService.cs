@@ -66,7 +66,7 @@ public sealed record MaintenanceReport(int DeletionsQueued, int ExportsQueued, i
 /// explicitly and only for holds), and the tenant's region is honoured (REOS-204): a tenant pinned to another region is refused here, and its export files live inside its own region.
 /// </summary>
 public sealed class OffboardingService(IDbContextFactory<ReleaseDbContext> dbf, TimeProvider time, OffboardingOptions options, JobQueueService queue, SyncAlertWriter alerts, ResidencyPolicy? residency = null,
-    AttachmentOptions? attachments = null, ExportOptions? exportOptions = null, BackupOptions? backups = null, PgSchemaSource? pgSchema = null) : ServiceBase(dbf, time)
+    AttachmentOptions? attachments = null, ExportOptions? exportOptions = null, BackupOptions? backups = null, PgSchemaSource? pgSchema = null, AuditAnchorService? auditAnchors = null) : ServiceBase(dbf, time)
 {
     public const string OffEntity = "TenantOffboarding", StepEntity = "OffboardingStep", ExportEntity = "TenantExport", HoldEntity = "TenantLegalHold", CertEntity = "TenantDeletionCertificate";
     public const string ExportJob = "tenant.export", DeleteJob = "tenant.delete", MaintenanceJob = "offboarding.maintenance";
@@ -720,6 +720,7 @@ public sealed class OffboardingService(IDbContextFactory<ReleaseDbContext> dbf, 
         using var _ = TenantScope.HostWide(); using var __ = WorkspaceScope.HostWide();
         await RequireSqliteAsync("The audit purge", ct);
         string? refused = null;
+        var purgedChains = new List<string>();   // REOS-238: the workspace chains this purge removes, retired in the anchor log once it commits (the host-wide chain is REOS-239's)
         var r = await RunAsync<bool>(async db =>
         {
             var o = await db.Set<TenantOffboardings>().SingleOrDefaultAsync(x => x.Id == offboardingId, ct);
@@ -731,6 +732,8 @@ public sealed class OffboardingService(IDbContextFactory<ReleaseDbContext> dbf, 
             await db.SaveChangesAsync(ct);   // the trigger re-checks the retention end and the holds
             var conn = db.Database.GetDbConnection(); var tx = db.Database.CurrentTransaction!.GetDbTransaction();
             var rules = await RuleSuspension.SuspendAsync(conn, tx, ct);
+            await using (var q = TenantDataMap.Command(conn, tx, "SELECT DISTINCT WorkspaceId FROM AuditEvents WHERE TenantId = @t AND WorkspaceId IS NOT NULL", ("@t", o.TenantId)))
+            await using (var rd = await q.ExecuteReaderAsync(ct)) while (await rd.ReadAsync(ct)) purgedChains.Add(rd.GetString(0));
             await using (var d1 = TenantDataMap.Command(conn, tx, "DELETE FROM AuditChainHeads WHERE ChainId IN (SELECT DISTINCT WorkspaceId FROM AuditEvents WHERE TenantId = @t AND WorkspaceId IS NOT NULL)", ("@t", o.TenantId))) await d1.ExecuteNonQueryAsync(ct);
             long n;
             await using (var d2 = TenantDataMap.Command(conn, tx, "DELETE FROM AuditEvents WHERE TenantId = @t", ("@t", o.TenantId))) n = await d2.ExecuteNonQueryAsync(ct);
@@ -741,6 +744,7 @@ public sealed class OffboardingService(IDbContextFactory<ReleaseDbContext> dbf, 
             return ServiceResult<bool>.Ok(true);
         }, ct);
         if (!r.IsOk) return string.Join(" | ", r.Failures.Select(f => f.Message));
+        if (refused is null && auditAnchors is not null && purgedChains.Count > 0) await auditAnchors.RetireChainsAsync(purgedChains, ct);
         return refused;
     }
 }

@@ -96,18 +96,32 @@ public sealed class GitHubProtectionDecisionService(IDbContextFactory<ReleaseDbC
                           where r.AppRowId == appRowId && r.Status == "Active" && repo.Status == "Active" && repo.FullName == req.Repository && r.EnvironmentName == env
                           select r).FirstOrDefaultAsync(ct);
         if (rule is null) return new(null, null, null, null, GitHubProtectionDecider.NoRule(req.Repository, env));
-        var tag = req.Ref is { } rf ? (rf.StartsWith("refs/tags/", StringComparison.Ordinal) ? rf["refs/tags/".Length..] : rf) : null;
+        // INTEG-01 (REOS-237): the commit decides, never the name. The ref is only used to FIND the manifests worth reading (and to say why a commit is refused);
+        // a deployment is placed only on a release whose latest manifest for this repository ends at exactly this commit. No SHA, or another SHA: rejected.
         var sha = req.Sha;
-        var trainIds = await db.Set<GitHubManifests>().AsNoTracking().Where(m => m.RepositoryId == rule.RepositoryId && ((tag != null && m.ToTag == tag) || (sha != null && m.ToSha == sha))).Select(m => m.ReleaseTrainId).Distinct().ToListAsync(ct);
-        var trains = await db.Set<ReleaseTrains>().AsNoTracking().Where(t => trainIds.Contains(t.Id) && t.ArchivedAt == null).ToListAsync(ct);
-        if (trains.Count == 0) return new(rule.Id, null, null, null, GitHubProtectionDecider.NoRelease(req.Ref, req.Sha));
+        if (sha is null) return new(rule.Id, null, null, null, GitHubProtectionDecider.NoSha(req.Ref));
+        var tag = req.Ref is { } rf ? (rf.StartsWith("refs/tags/", StringComparison.Ordinal) ? rf["refs/tags/".Length..] : rf) : null;
+        var candidateTrainIds = await db.Set<GitHubManifests>().AsNoTracking().Where(m => m.RepositoryId == rule.RepositoryId && ((tag != null && m.ToTag == tag) || m.ToSha == sha)).Select(m => m.ReleaseTrainId).Distinct().ToListAsync(ct);
+        var manifests = await db.Set<GitHubManifests>().AsNoTracking().Where(m => m.RepositoryId == rule.RepositoryId && candidateTrainIds.Contains(m.ReleaseTrainId)).ToListAsync(ct);
+        // Only a release's newest manifest is the one its gate certifies: an older build of the same release does not vouch for an older commit.
+        var latest = manifests.GroupBy(m => m.ReleaseTrainId).Select(g => g.OrderByDescending(m => m.BuiltAt).ThenByDescending(m => m.Id, StringComparer.Ordinal).First()).ToList();
+        var live = (await db.Set<ReleaseTrains>().AsNoTracking().Where(t => candidateTrainIds.Contains(t.Id) && t.ArchivedAt == null).ToListAsync(ct)).ToDictionary(t => t.Id);
+        var matching = latest.Where(m => live.ContainsKey(m.ReleaseTrainId) && string.Equals(m.ToSha, sha, StringComparison.OrdinalIgnoreCase)).ToList();
+        var trains = matching.Select(m => live[m.ReleaseTrainId]).ToList();
+        if (trains.Count == 0)
+        {
+            var other = latest.Where(m => live.ContainsKey(m.ReleaseTrainId) && tag != null && m.ToTag == tag).ToList();
+            return other.Count > 0
+                ? new(rule.Id, null, null, null, GitHubProtectionDecider.CommitMismatch(tag!, sha, other.Select(m => m.ToSha).Distinct().ToList()))
+                : new(rule.Id, null, null, null, GitHubProtectionDecider.NoRelease(req.Ref, req.Sha));
+        }
         if (trains.Count > 1) return new(rule.Id, null, null, null, GitHubProtectionDecider.Ambiguous(req.Ref, req.Sha, trains.Count));
         var t0 = trains[0];
         var gates = await db.Set<StageGates>().AsNoTracking().Where(g => g.ReleaseTrainId == t0.Id).OrderBy(g => g.SequenceOrder).ToListAsync(ct);
         var gate = gates.FirstOrDefault(g => string.Equals(g.GateName, rule.GateName, StringComparison.OrdinalIgnoreCase));
         if (gate is null) return new(rule.Id, t0.Id, t0.Title, null, GitHubProtectionDecider.NoGate(t0.Title, rule.GateName));
         var pg = new ProtectedGate(t0.Id, t0.Title, t0.CurrentStatus, gate.Id, gate.GateName, gate.Status);
-        return new(rule.Id, t0.Id, t0.Title, pg, GitHubProtectionDecider.Decide(pg));
+        return new(rule.Id, t0.Id, t0.Title, pg, GitHubProtectionDecider.WithCommit(GitHubProtectionDecider.Decide(pg), sha));
     }
 
     /// <summary>A held deployment, looked at again: the same release and gate it waited for, read now. A gate or release that has gone rejects (nothing is left to wait for).</summary>
@@ -116,7 +130,7 @@ public sealed class GitHubProtectionDecisionService(IDbContextFactory<ReleaseDbC
         var t = d.ReleaseTrainId is null ? null : await db.Set<ReleaseTrains>().AsNoTracking().SingleOrDefaultAsync(x => x.Id == d.ReleaseTrainId, ct);
         var g = d.GateId is null ? null : await db.Set<StageGates>().AsNoTracking().SingleOrDefaultAsync(x => x.Id == d.GateId, ct);
         if (t is null || g is null) return (new(GitHubProtectionStates.Rejected, "The release or the gate this deployment was waiting for no longer exists in ReleaseOS.", null), t?.Title);
-        return (GitHubProtectionDecider.Decide(new ProtectedGate(t.Id, t.Title, t.CurrentStatus, g.Id, g.GateName, g.Status)), t.Title);
+        return (GitHubProtectionDecider.WithCommit(GitHubProtectionDecider.Decide(new ProtectedGate(t.Id, t.Title, t.CurrentStatus, g.Id, g.GateName, g.Status)), d.Sha), t.Title);
     }
 
     // ---- the pass: held deployments and unanswered decisions ----------------------------------------------------------------------------

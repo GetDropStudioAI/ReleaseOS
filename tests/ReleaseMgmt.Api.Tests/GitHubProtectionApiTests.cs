@@ -376,6 +376,80 @@ public class GitHubProtectionApiTests
         Assert.Contains("No release in ReleaseOS is linked", Scalar(w.F, "SELECT Reason FROM GitHubProtectionDecisions WHERE DeliveryId='d-archived'"));
     }
 
+    // ---- REOS-237 (INTEG-01): the commit decides, a name alone never approves ----------------------------------------------------------------
+
+    [Fact]
+    public async Task A_deployment_of_the_certified_commit_is_approved_and_the_record_the_audit_row_and_the_comment_say_the_commit_matched()
+    {
+        using var w = await Make();
+        CertifyGate(w);
+        await Ok(await Deliver(w, Body(), delivery: "d-match"));
+        Assert.Equal("Approved", StateOf(w, "d-match"));
+        var review = Assert.Single(w.Gh.Reviews);
+        Assert.True(review.Approved);
+        Assert.Contains($"Commit {Sha[..7]} is the commit in the release manifest", review.Comment);
+        Assert.Contains($"Commit {Sha[..7]}", Scalar(w.F, "SELECT Reason FROM GitHubProtectionDecisions WHERE DeliveryId='d-match'"));
+        Assert.Equal(1, Count(w.F, $"SELECT COUNT(*) FROM AuditEvents WHERE EntityType='GitHubProtectionDecision' AND Action='Approve' AND AfterJson LIKE '%{Sha}%' AND AfterJson LIKE '%is the commit in the release manifest%'"));
+        // a branch run of the same commit (the ref is a branch name) is the same commit and is approved too
+        await Ok(await Deliver(w, Body(@ref: "main", deployment: 502, run: 9_000_000_002), delivery: "d-branch"));
+        Assert.Equal("Approved", StateOf(w, "d-branch"));
+    }
+
+    [Theory]
+    [InlineData("v4.5.0")]          // the tag was moved to another commit
+    [InlineData("refs/tags/v4.5.0")]
+    public async Task A_deployment_whose_ref_names_the_certified_tag_but_whose_commit_differs_is_rejected_with_the_reason_even_when_the_gate_is_Certified(string reference)
+    {
+        using var w = await Make();
+        CertifyGate(w);
+        var other = new string('c', 40);
+        var r = await Ok(await Deliver(w, Body(@ref: reference, sha: other), delivery: "d-moved"));
+        Assert.Equal("rejected", r.GetProperty("status").GetString());
+        Assert.Equal("Rejected", StateOf(w, "d-moved"));
+        var review = Assert.Single(w.Gh.Reviews);
+        Assert.False(review.Approved);
+        Assert.Contains($"commit {other[..7]}", review.Comment);
+        Assert.Contains($"certified commit {Sha[..7]}", review.Comment);
+        Assert.Contains("different commit", Scalar(w.F, "SELECT Reason FROM GitHubProtectionDecisions WHERE DeliveryId='d-moved'"));
+        Assert.Equal(1, Count(w.F, $"SELECT COUNT(*) FROM AuditEvents WHERE EntityType='GitHubProtectionDecision' AND Action='Reject' AND AfterJson LIKE '%{other}%' AND AfterJson LIKE '%{Sha[..7]}%'"));
+    }
+
+    [Fact]
+    public async Task A_deployment_with_no_commit_SHA_fails_closed_and_a_tag_or_branch_name_alone_never_approves()
+    {
+        using var w = await Make();
+        CertifyGate(w);
+        foreach (var (reference, delivery, id) in new[] { ("v4.5.0", "d-nosha-tag", 601L), ("main", "d-nosha-branch", 602L), (Sha, "d-sha-as-ref", 603L) })
+        {
+            var body = JsonSerializer.Serialize(new
+            {
+                action = "requested", environment = "production", deployment_callback_url = $"https://api.github.com/repos/acme/shop/actions/runs/{9_000_000_100 + id}/deployment_protection_rule",
+                deployment = new { id, @ref = reference }, repository = new { full_name = "acme/shop" }, installation = new { id = 1001 },
+            });
+            var r = await Ok(await Deliver(w, body, delivery: delivery));
+            Assert.Equal("rejected", r.GetProperty("status").GetString());
+            Assert.Contains("no commit SHA", Scalar(w.F, $"SELECT Reason FROM GitHubProtectionDecisions WHERE DeliveryId='{delivery}'"));
+        }
+        // a malformed SHA is a missing SHA
+        await Ok(await Deliver(w, Body(sha: "not-a-sha", deployment: 604, run: 9_000_000_204), delivery: "d-badsha"));
+        Assert.Equal("Rejected", StateOf(w, "d-badsha"));
+        Assert.DoesNotContain(w.Gh.Reviews, x => x.Approved);
+        Assert.Equal(4, w.Gh.Reviews.Count);
+    }
+
+    [Fact]
+    public async Task Only_the_newest_manifest_of_a_release_is_the_certified_commit_so_an_older_build_does_not_vouch_for_its_commit()
+    {
+        using var w = await Make();
+        var older = new string('d', 40);
+        Sql(w.F, $"INSERT INTO GitHubManifests(Id,ReleaseTrainId,RepositoryId,FromTag,ToTag,FromSha,ToSha,CommitCount,PullRequestCount,BuiltByUserId,BuiltAt) VALUES('gm0','t1','gr1','v4.3.0','v4.5.0-rc1','{new string('b', 40)}','{older}',1,1,'{w.RteId}','2026-10-01T00:00:00Z')");
+        CertifyGate(w);
+        await Ok(await Deliver(w, Body(@ref: "v4.5.0-rc1", sha: older), delivery: "d-older"));
+        Assert.Equal("Rejected", StateOf(w, "d-older"));
+        await Ok(await Deliver(w, Body(deployment: 502, run: 9_000_000_002), delivery: "d-newest"));
+        Assert.Equal("Approved", StateOf(w, "d-newest"));
+    }
+
     [Fact]
     public async Task A_redelivery_is_answered_200_and_counted_and_never_decided_or_sent_twice()
     {

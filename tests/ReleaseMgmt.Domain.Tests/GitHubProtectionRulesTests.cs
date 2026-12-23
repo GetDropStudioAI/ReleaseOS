@@ -28,13 +28,20 @@ public class GitHubProtectionRulesTests
         Assert.Contains("pending", GitHubProtectionDecider.Decide(Gate("Pending")).Reason);
         Assert.Contains("waived", GitHubProtectionDecider.Decide(Gate("Waived")).Reason);
         foreach (var v in new[] { GitHubProtectionDecider.NoRelease("v1.2.3", null), GitHubProtectionDecider.NoRelease("main", new string('a', 40)), GitHubProtectionDecider.NoRelease(null, new string('a', 40)), GitHubProtectionDecider.Ambiguous("v1", null, 2),
-                                  GitHubProtectionDecider.NoGate("R26.10", "CERT"), GitHubProtectionDecider.NoRule("acme/shop", "production") })
+                                  GitHubProtectionDecider.NoGate("R26.10", "CERT"), GitHubProtectionDecider.NoRule("acme/shop", "production"),
+                                  GitHubProtectionDecider.NoSha("v1.2.3"), GitHubProtectionDecider.NoSha(null), GitHubProtectionDecider.CommitMismatch("v1.2.3", new string('c', 40), [new string('a', 40)]) })
         {
             Assert.Equal("Rejected", v.State);   // fail closed
             Assert.True(v.Reason.Length > 40 && v.Reason.Length <= 500, v.Reason);
         }
         Assert.Contains("commit aaaaaaa", GitHubProtectionDecider.NoRelease(null, new string('a', 40)).Reason);
         Assert.Contains("\"v1.2.3\"", GitHubProtectionDecider.NoRelease("v1.2.3", null).Reason);
+        var mm = GitHubProtectionDecider.CommitMismatch("v1.2.3", new string('c', 40), [new string('a', 40)]).Reason;
+        Assert.Contains("commit ccccccc", mm); Assert.Contains("certified commit aaaaaaa", mm);
+        // a verdict that approves or holds says which commit was checked; a rejection is left as it is
+        Assert.Contains("Commit aaaaaaa is the commit in the release manifest", GitHubProtectionDecider.WithCommit(GitHubProtectionDecider.Decide(Gate("Certified")), new string('a', 40)).Reason);
+        var rej = GitHubProtectionDecider.Decide(Gate("Failed"));
+        Assert.Equal(rej, GitHubProtectionDecider.WithCommit(rej, new string('a', 40)));
     }
 
     [Fact]

@@ -138,6 +138,20 @@ public static class GitHubProtectionDecider
     public static ProtectionVerdict NoRelease(string? reference, string? sha) =>
         new(GitHubProtectionStates.Rejected, $"No release in ReleaseOS is linked to {Describe(reference, sha)}. Build a release manifest that ends at this tag (Release, GitHub manifest), then run the deployment again.", null);
 
+    /// <summary>Fail closed: a deployment without a commit cannot be compared with the certified commit (REOS-237).</summary>
+    public static ProtectionVerdict NoSha(string? reference) =>
+        new(GitHubProtectionStates.Rejected, $"The deployment request carries no commit SHA{(reference is null ? "" : $" for {Describe(reference, null)}")}, so ReleaseOS cannot check it against the commit its release certified. A tag or branch name alone is never approved.", null);
+
+    /// <summary>The name is in a manifest but the commit is not the certified one (a moved tag, or a branch named like a tag).</summary>
+    public static ProtectionVerdict CommitMismatch(string reference, string sha, IReadOnlyList<string> certified) =>
+        new(GitHubProtectionStates.Rejected, $"\"{GitHubNames.Cut(reference, 80)}\" is in a release manifest, but this deployment is commit {Short(sha)} and the release certified {(certified.Count == 1 ? "commit " + Short(certified[0]) : "commits " + string.Join(", ", certified.Select(Short)))}. The tag or branch now points at a different commit; deploy the certified commit or build a new manifest and certify it.", null);
+
+    /// <summary>States which commit was checked, so the decision record, the audit row and the GitHub comment all say it matched.</summary>
+    public static ProtectionVerdict WithCommit(ProtectionVerdict v, string? sha) =>
+        v.State == GitHubProtectionStates.Rejected || sha is null ? v : v with { Reason = $"{v.Reason} Commit {Short(sha)} is the commit in the release manifest." };
+
+    private static string Short(string sha) => sha.Length > 7 ? sha[..7] : sha;
+
     public static ProtectionVerdict Ambiguous(string? reference, string? sha, int releases) =>
         new(GitHubProtectionStates.Rejected, $"{releases} releases in ReleaseOS list {Describe(reference, sha)}, so ReleaseOS cannot tell which gate applies. Keep one manifest for this tag and run the deployment again.", null);
 
